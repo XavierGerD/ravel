@@ -1,0 +1,17 @@
+[package]
+name = "score_core"
+version = "0.1.0"
+edition = "2021"
+description = "The Score Editor's score engine (model, layout, pages), ported from its Lua"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+score_host = { path = "../score_host" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true

@@ -1,0 +1,9 @@
+[package]
+name = "score_host"
+version = "0.1.0"
+edition = "2021"
+description = "The DAW behind a trait (Host): docs/HOSTS.md, phase 2"
+
+[lib]
+
+[dependencies]

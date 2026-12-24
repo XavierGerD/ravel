@@ -1,0 +1,18 @@
+[package]
+name = "reaper_mac"
+version = "0.1.0"
+edition = "2021"
+description = "REAPER's extension on macOS, its Rust: the editor's window and drawing (macos/score_mac) on REAPER's host"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+score_mac = { path = "../../../macos/score_mac" }
+reaper_host = { path = "../reaper_host" }
+
+[profile.release]
+opt-level = 3
+lto = true
+# (no panic = "abort": score_ffi catches a panic in the core, which then errs and leaves the project as it is)

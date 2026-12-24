@@ -1,0 +1,233 @@
+{
+  "format": "ScoreEditor MIDI profile",
+  "name": "Sample",
+  "rules": {
+    "accent": {
+      "cc": 25,
+      "type": "cc",
+      "value": 8
+    },
+    "arco": {
+      "cc": 18,
+      "type": "cc",
+      "value": 0
+    },
+    "bucket_mute": {
+      "cc": 16,
+      "type": "cc",
+      "value": 52
+    },
+    "col_legno": {
+      "cc": 18,
+      "type": "cc",
+      "value": 15
+    },
+    "con_sord": {
+      "cc": 16,
+      "type": "cc",
+      "value": 55
+    },
+    "cup_mute": {
+      "cc": 16,
+      "type": "cc",
+      "value": 51
+    },
+    "dyn_source": {
+      "cc": 11,
+      "type": "cc"
+    },
+    "f": {
+      "cc": 11,
+      "type": "cc",
+      "value": 96
+    },
+    "ff": {
+      "cc": 11,
+      "type": "cc",
+      "value": 112
+    },
+    "fff": {
+      "cc": 11,
+      "type": "cc",
+      "value": 127
+    },
+    "flutter": {
+      "cc": 18,
+      "type": "cc",
+      "value": 17
+    },
+    "fp": {
+      "after": 49,
+      "cc": 11,
+      "type": "cc",
+      "value": 127
+    },
+    "hairpin": {
+      "cc": 11,
+      "ramp": true,
+      "type": "cc"
+    },
+    "harmon_mute": {
+      "cc": 16,
+      "type": "cc",
+      "value": 53
+    },
+    "harmonics": {
+      "cc": 18,
+      "type": "cc",
+      "value": 16
+    },
+    "let_ring": {
+      "cc": 103,
+      "type": "cc",
+      "value": 1
+    },
+    "marcato": {
+      "cc": 25,
+      "type": "cc",
+      "value": 9
+    },
+    "mf": {
+      "cc": 11,
+      "type": "cc",
+      "value": 80
+    },
+    "molto_vib": {
+      "cc": 20,
+      "type": "cc",
+      "value": 18
+    },
+    "mp": {
+      "cc": 11,
+      "type": "cc",
+      "value": 64
+    },
+    "open": {
+      "cc": 16,
+      "type": "cc",
+      "value": 0
+    },
+    "p": {
+      "cc": 11,
+      "type": "cc",
+      "value": 49
+    },
+    "pedal": {
+      "cc": 64,
+      "type": "cc",
+      "value": 127
+    },
+    "pizzicato": {
+      "cc": 18,
+      "type": "cc",
+      "value": 12
+    },
+    "plunger": {
+      "cc": 16,
+      "type": "cc",
+      "value": 54
+    },
+    "portamento": {
+      "cc": 111,
+      "type": "cc",
+      "value": 1
+    },
+    "pp": {
+      "cc": 11,
+      "type": "cc",
+      "value": 33
+    },
+    "ppp": {
+      "cc": 11,
+      "type": "cc",
+      "value": 16
+    },
+    "senza_vib": {
+      "cc": 20,
+      "type": "cc",
+      "value": 6
+    },
+    "sfz": {
+      "cc": 25,
+      "type": "cc",
+      "value": 8
+    },
+    "slur": {
+      "cc": 19,
+      "type": "cc",
+      "value": 1
+    },
+    "snap_pizz": {
+      "cc": 18,
+      "type": "cc",
+      "value": 14
+    },
+    "staccatissimo": {
+      "cc": 15,
+      "length": 25,
+      "type": "shorten",
+      "value": 4
+    },
+    "staccato": {
+      "cc": 15,
+      "length": 50,
+      "type": "shorten",
+      "value": 3
+    },
+    "straight_mute": {
+      "cc": 16,
+      "type": "cc",
+      "value": 50
+    },
+    "sul_pont": {
+      "cc": 18,
+      "type": "cc",
+      "value": 70
+    },
+    "sul_tasto": {
+      "cc": 18,
+      "type": "cc",
+      "value": 19
+    },
+    "tenuto": {
+      "cc": 24,
+      "type": "cc",
+      "value": 1
+    },
+    "tremolo_1": {
+      "rate": "8ths",
+      "type": "repeat"
+    },
+    "tremolo_2": {
+      "rate": "16ths",
+      "type": "repeat"
+    },
+    "tremolo_3": {
+      "rate": "32nds",
+      "type": "repeat"
+    },
+    "tremolo_unmeasured": {
+      "rate": "unmeasured",
+      "type": "repeat"
+    },
+    "vibrato": {
+      "cc": 20,
+      "type": "cc",
+      "value": 5
+    }
+  },
+  "settings": {
+    "late": {
+      "param": 0,
+      "plugin": "Sample Player",
+      "seconds": {
+        "0": 0.012,
+        "104": 0.032,
+        "65": 0.028
+      }
+    },
+    "note_timing": true,
+    "other_values": true
+  },
+  "version": 1
+}

@@ -1,0 +1,17 @@
+[package]
+name = "reaper_host"
+version = "0.1.0"
+edition = "2021"
+description = "REAPER behind the core's Host trait: docs/HOSTS.md, phase 2"
+
+[lib]
+# (the cdylib: the core's ScoreCore_* and the fake REAPER put under them, for the Python tests: tools/luaenv.py)
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+score_host = { path = "../../../core/score_host" }
+score_ffi = { path = "../../../core/score_ffi" }
+
+[profile.release]
+opt-level = 3
+lto = true

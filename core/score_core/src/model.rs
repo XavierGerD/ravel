@@ -1,0 +1,1840 @@
+//! The notation model: timed MIDI notes into bars of notated events (chords and rests with note
+//! values, dots, ties, accidentals, stems, beam groups, tuplets, two voices, grace notes and the
+//! markings the notation lanes carry). hosts/reaper/scripts/ScoreEditor/score/model.lua, built from scratch each
+//! time (no staves kept between builds: what the Lua keeps, it hands out the same).
+
+use std::collections::{HashMap, HashSet};
+
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+
+use crate::drums::DrumMap;
+use crate::codes::{self, Cc, Mark, Pin, Region};
+use crate::theory::{self as t, Info, Trans, TPQ};
+use crate::util::{idiv, imod, lua_sort, round, SmallMap};
+
+// ---- inputs (as S.collect reads them, or as a test scenario gives them) ----
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash)]
+pub struct NoteId {
+    pub take: std::rc::Rc<str>,
+    pub index: i64,
+}
+
+fn truthy(v: &Option<Value>) -> bool {
+    !matches!(v, None | Some(Value::Null) | Some(Value::Bool(false)))
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct InNote {
+    pub s: i64,
+    pub e: i64,
+    pub p: i64,
+    pub sel: Option<bool>,
+    pub id: Option<NoteId>,
+    pub spell: Option<i64>,
+    pub cross: Option<i64>,
+    pub diff: Option<bool>,
+    pub look: Option<String>,
+    pub orn: Option<String>,
+    pub orn_end: Option<i64>,
+    pub voice: Option<i64>,
+    /// the second of two notes of a pitch in its voice
+    #[serde(default)]
+    pub twin: bool,
+    pub play_s: Option<i64>,
+    pub play_e: Option<i64>,
+    #[serde(default)]
+    pub cuts: Vec<i64>,
+    pub grace: Option<Value>,
+}
+
+/// CC lanes by number; voice 2's of their own
+#[derive(Clone, Debug, Default)]
+pub struct Lanes {
+    pub by_cc: HashMap<i64, Vec<Cc>>,
+    pub v2: Option<Box<Lanes>>,
+}
+impl Lanes {
+    pub fn from_value(v: &Value) -> Lanes {
+        let mut out = Lanes::default();
+        if let Value::Object(m) = v {
+            for (k, lane) in m {
+                if k == "v2" {
+                    out.v2 = Some(Box::new(Lanes::from_value(lane)));
+                } else if let Ok(n) = k.parse::<i64>() {
+                    let list: Vec<Cc> = serde_json::from_value(lane.clone()).unwrap_or_default();
+                    out.by_cc.insert(n, list);
+                }
+            }
+        }
+        out
+    }
+    fn get(&self, cc: i64) -> Option<&[Cc]> { self.by_cc.get(&cc).map(|v| v.as_slice()) }
+}
+
+fn de_lanes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Lanes, D::Error> {
+    Ok(Lanes::from_value(&Value::deserialize(d)?))
+}
+
+/// a syllable of lyrics under the note at tick (F27): a hyphen after it, an extender after it, its verse
+/// (from 2 on; 0: the first)
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Lyric {
+    pub tick: i64,
+    pub text: String,
+    #[serde(default)]
+    pub hyphen: bool,
+    #[serde(default)]
+    pub extend: bool,
+    #[serde(default)]
+    pub verse: i64,
+}
+impl Lyric {
+    /// how many rows of lyrics are over its own
+    pub fn row(&self) -> usize { (self.verse - 1).max(0) as usize }
+}
+
+/// an 8va (dir 1) / 8vb (-1), 15ma (2) / 15mb (-2) line from tick t1 to t2 (F29)
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Ottava {
+    pub t1: i64,
+    pub t2: i64,
+    pub dir: i64,
+}
+fn ottava_at(list: &[Ottava], tick: i64) -> i64 {
+    list.iter().find(|o| tick >= o.t1 && tick < o.t2).map_or(0, |o| o.dir)
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ClefChange {
+    pub tick: i64,
+    pub clef: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct InInfo {
+    pub clef: Option<String>,
+    #[serde(default)]
+    pub shift: i64,
+    #[serde(default)]
+    pub grand: bool,
+    pub octave_mark: Option<String>,
+    pub perc: Option<i64>,
+    pub upper_clef: Option<String>,
+    pub lower_clef: Option<String>,
+    pub clef_changes: Option<Vec<ClefChange>>,
+    pub upper_changes: Option<Vec<ClefChange>>,
+    pub lower_changes: Option<Vec<ClefChange>>,
+    pub ottavas: Option<Vec<Ottava>>,
+    pub upper_ottavas: Option<Vec<Ottava>>,
+    pub lower_ottavas: Option<Vec<Ottava>>,
+    pub lyrics: Option<Vec<Lyric>>,
+    // (markings moved up or down by hand: L.mark_key -> spaces)
+    pub mark_dy: Option<HashMap<String, f64>>,
+    pub upper_mark_dy: Option<HashMap<String, f64>>,
+    pub lower_mark_dy: Option<HashMap<String, f64>>,
+}
+impl From<Info> for InInfo {
+    fn from(i: Info) -> Self {
+        InInfo { clef: i.clef, shift: i.shift, grand: i.grand, octave_mark: i.octave_mark, perc: i.perc,
+                 upper_clef: i.upper_clef, lower_clef: i.lower_clef, ..Default::default() }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Input {
+    #[serde(default)]
+    pub name: String,
+    /// its abbreviation as set (Instrument setup), else none: the usual one (t::abbreviation)
+    pub short: Option<String>,
+    #[serde(default)]
+    pub notes: Vec<InNote>,
+    pub key: Option<i64>,
+    pub minor: Option<bool>,
+    pub transposition: Option<Trans>,
+    pub info: Option<InInfo>,
+    #[serde(default, deserialize_with = "de_lanes")]
+    pub cc: Lanes,
+    pub dyn_cc: Option<i64>,
+    pub track: Option<String>,
+    pub guid: Option<String>, // (its track's GUID: the staves' ids, S.staff_id)
+    pub folder: Option<String>,
+    pub group: Option<String>,
+    pub perc_pitch: Option<i64>,
+    /// a drum set's own drum map, as it's kept (drums.rs)
+    pub drums: Option<String>,
+    pub dynamics: Option<bool>,
+    pub pedals: Option<bool>,
+    pub dynamics_staff: Option<HashMap<i64, i64>>,
+    pub hand_index: Option<i64>,
+    #[serde(default)]
+    pub custom_marks: Vec<CustomMark>,
+    /// the hairpins written as text (cresc. / decresc.), by where they start (S.text_pins)
+    #[serde(default)]
+    pub pin_text: Vec<i64>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Measure {
+    pub start: i64,
+    pub len: i64,
+    pub num: i64,
+    pub den: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct KeyChange {
+    pub bar: i64,
+    pub fifths: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Piece {
+    pub take: String,
+    pub index: i64,
+    pub tick: i64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Opts {
+    #[serde(default)]
+    pub grid: i64,
+    pub keys: Option<Vec<KeyChange>>,
+    pub piece: Option<Piece>,
+    pub key: Option<i64>,
+    pub minor: Option<bool>,
+    #[serde(default)]
+    pub written: bool,
+}
+
+// ---- the model ----
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tuplet {
+    pub s: i64,
+    pub e: i64,
+    pub num: i64,
+    pub normal: i64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Note {
+    pub pitch: i64,
+    /// the second of two notes of a pitch in its voice (InNote's)
+    pub twin: bool,
+    pub step: i64,
+    pub alter: i64,
+    pub octave: i64,
+    pub dn: i64,
+    pub pos: i64,
+    pub tie_end: bool,
+    pub tie_start: bool,
+    pub sel: Option<bool>,
+    pub id: Option<NoteId>,
+    pub diff: Option<bool>,
+    pub play_s: Option<i64>,
+    pub play_e: Option<i64>,
+    pub acc: Option<&'static str>,
+    pub courtesy: bool,
+    pub head: Option<&'static str>,
+    /// a drum a foot plays: its stem down; the sign over it (open, closed: its glyph)
+    pub foot: bool,
+    pub sign: Option<&'static str>,
+    /// a drum's ghost note: in brackets
+    pub ghost: bool,
+    // (the layout's)
+    pub dx: f64,
+    pub acc_col: usize,
+    pub acc_x: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Grace {
+    pub pitch: i64,
+    pub step: i64,
+    pub alter: i64,
+    pub octave: i64,
+    pub dn: i64,
+    pub pos: i64,
+    pub acc: Option<&'static str>,
+    pub id: Option<NoteId>,
+    pub sel: Option<bool>,
+    pub grace: Option<Value>,
+    pub head: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Event {
+    pub chord: bool,
+    pub t: i64,
+    pub tick: i64,
+    pub dur: i64,
+    pub dots: i64,
+    pub base: i64,
+    pub tuplet: Option<Tuplet>,
+    pub notes: Vec<Note>,
+    pub whole_rest: bool,
+    pub cross: Option<i64>,
+    pub look: Option<String>,
+    pub orn: Option<String>,
+    pub orn_end: Option<i64>,
+    pub artic: Option<Vec<String>>,
+    /// its strokes: 1 to 3; 4 to 6: fingered, 1 to 3 between it and the next chord
+    pub tremolo: Option<i64>,
+    /// a fingered tremolo's first chord (1) or second (2): each written twice as long as it lasts; 0: neither
+    pub fingered: u8,
+    pub stem: Option<&'static str>,
+    pub layout_stem: Option<&'static str>,
+    pub beams: Option<i64>,
+    pub beam_group: Option<i64>,
+    pub graces: Option<Vec<Grace>>,
+    pub voice: Option<i64>,
+    pub two_voices: bool,
+    pub rest_pos: Option<i64>,
+    pub clear_above: Option<i64>,
+    pub clear_below: Option<i64>,
+    pub xoff: Option<f64>,
+    pub hidden: bool,
+    // (the layout's)
+    pub head: &'static str,
+    pub hw: f64,
+    pub x: Option<f64>,
+    pub top: Option<f64>,
+    pub cross_top: Option<f64>,
+    pub stem_x: Option<f64>,
+    pub tip: Option<f64>,
+    pub art_top: Option<f64>,
+    pub art_bot: Option<f64>,
+    pub beam_across: bool, // (its stem to a beam across the staves: layout::SlurFold's room)
+    pub beam_mid: f64,     // (the beams' middle at its stem there)
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Bar {
+    pub events: Vec<Event>,
+    pub key: i64,
+    pub key_change: bool,
+    pub clef: String,
+    pub clef_change: bool,
+    pub clefs: Vec<(i64, i64, String)>, // (t, tick, clef)
+}
+
+impl Event {
+    /// the undotted value it's written as (a fingered tremolo's chords: the whole tremolo's)
+    pub fn written_base(&self) -> i64 { if self.fingered > 0 { self.base * 2 } else { self.base } }
+}
+
+/// the chord a fingered tremolo from chord i of a bar goes to: the next one of its voice, just as long,
+/// neither tied nor in a tuplet, an 8th to a half note each (none: no such chord)
+pub fn fingered_to(events: &[Event], i: usize) -> Option<usize> {
+    let (a, b) = (events.get(i)?, events.get(i + 1)?);
+    let fits = |e: &Event| e.chord && e.tuplet.is_none() && !e.notes.iter().any(|n| n.tie_start || n.tie_end);
+    (fits(a) && fits(b) && a.voice == b.voice && a.t + a.dur == b.t && (a.dur, a.base, a.dots) == (b.dur, b.base, b.dots)
+        && (TPQ / 2..=2 * TPQ).contains(&a.base)).then_some(i + 1)
+}
+
+/// an event of a staff: (bar index, event index)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EvRef {
+    pub mi: usize,
+    pub ei: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct Text {
+    pub tick: i64,
+    pub text: String,
+    pub class: Option<String>,
+    pub ev: EvRef,
+    pub cc: i64,
+    pub value: i64,
+    pub voice: Option<i64>,
+    pub custom_mark: Option<CustomMark>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
+pub struct CustomMark {
+    pub tick: i64,
+    pub ppq: f64,
+    pub pitch: i64,
+    pub text: String,
+    pub class: Option<String>,
+    pub effect: Option<String>,
+    pub effect_cc: Option<i64>,
+    pub effect_value: Option<i64>,
+    /// a staccato text: the tick its span ends at (its notes drawn without dots up to there)
+    #[serde(default)]
+    pub upto: Option<i64>,
+    /// a staccato text: the ticks of the notes in its span with a dot written on them
+    #[serde(default)]
+    pub keep: Vec<i64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Slur {
+    pub first: EvRef,
+    pub last: EvRef,
+    pub long: bool,
+    pub t1: i64,
+    pub t2: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Staff {
+    /// which staff this is, as the core hands staves out again (0: none): a new one when it's built
+    /// again, the layout's parts drawn from it taken again while it's the same (the Lua's table identity)
+    pub version: u64,
+    pub name: String,
+    pub short: Option<String>,
+    pub clef: String,
+    pub key: i64,
+    pub minor: Option<bool>,
+    pub group: Option<String>,
+    pub folder: Option<String>,
+    pub octave_mark: Option<String>,
+    pub track: Option<String>,
+    pub part: i64,
+    pub shift: i64,
+    pub perc_pitch: Option<i64>,
+    /// a drum set's drum map
+    pub drums: DrumMap,
+    pub clef_changes: Vec<ClefChange>,
+    /// 8va / 8vb lines over it (F29)
+    pub ottavas: Vec<Ottava>,
+    /// lyrics under it (F27), and their first verse's row (spaces under the staff: the layout's)
+    pub lyrics: Vec<Lyric>,
+    pub lyric_row: Option<f64>,
+    pub measures: Vec<Bar>,
+    pub trans: Option<Trans>,
+    pub texts: Vec<Text>,
+    pub slurs: Vec<Slur>,
+    pub dynamics: Vec<Mark>,
+    pub hairpins: Vec<Pin>,
+    pub dynamics2: Option<Vec<Mark>>,
+    pub hairpins2: Option<Vec<Pin>>,
+    pub pedals: Vec<Region>,
+    pub brace: Option<i64>,
+    pub grand_part: Option<i64>,
+    // (the editor's: slurs reshaped and flipped by hand, by tick)
+    pub slur_shapes: HashMap<i64, Vec<f64>>,
+    pub slur_flips: HashMap<i64, bool>,
+    /// its markings moved up or down by hand (layout::mark_key -> spaces)
+    pub mark_dy: HashMap<String, f64>,
+    /// its hairpins written as text, by where they start
+    pub pin_text: HashSet<i64>,
+    // (the layout's)
+    pub text_row: f64,
+    pub dyn_row: f64,
+    pub dyn_up_row: f64,
+    pub ped_row: Option<f64>,
+}
+
+impl Staff {
+    pub fn ev(&self, r: EvRef) -> &Event { &self.measures[r.mi].events[r.ei] }
+    pub fn ev_mut(&mut self, r: EvRef) -> &mut Event { &mut self.measures[r.mi].events[r.ei] }
+    /// its name abbreviated (page mode, after the first page): as set, else the usual one
+    pub fn short_name(&self) -> String { self.short.clone().unwrap_or_else(|| t::abbreviation(&self.name)) }
+}
+
+// ---- building ----
+
+// (with the double-dotted values, as model.lua's: they were left out here, a double-dotted note
+// drawn dotted and tied, 2026-12-13; no dotted 64th, it would need 128ths)
+const VALUES: [(i64, i64); 17] = [
+    (4 * TPQ, 0), (7 * TPQ / 2, 2), (3 * TPQ, 1), (2 * TPQ, 0), (7 * TPQ / 4, 2), (3 * TPQ / 2, 1), (TPQ, 0),
+    (7 * TPQ / 8, 2), (3 * TPQ / 4, 1), (TPQ / 2, 0), (7 * TPQ / 16, 2), (3 * TPQ / 8, 1), (TPQ / 4, 0),
+    (7 * TPQ / 32, 2), (3 * TPQ / 16, 1), (TPQ / 8, 0), (TPQ / 16, 0),
+];
+/// a value's undotted base (model.lua's base_duration)
+fn base_duration(d: i64, dots: i64) -> i64 {
+    match dots { 1 => idiv(d * 2, 3), 2 => idiv(d * 4, 7), _ => d }
+}
+
+pub fn compound(num: i64, den: i64) -> bool { (den == 8 || den == 16) && imod(num, 3) == 0 }
+pub fn beat_ticks(num: i64, den: i64) -> i64 {
+    let unit = idiv(4 * TPQ, den);
+    if compound(num, den) { unit * 3 } else { unit }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PieceOut {
+    t: i64,
+    dur: i64,
+    dots: i64,
+    base: i64,
+    tuplet: Option<Tuplet>,
+}
+
+/// a span at offset o of length len cut into notatable pieces that show the beat
+// (sub: a beat's subdivision, its own grid inside it: compound time's 8th, so 6/8 is two beats of
+// three, not 3/4: B50)
+fn pieces(mut o: i64, mut len: i64, beat: i64, bar: i64, is_rest: bool, sub: Option<i64>) -> Vec<PieceOut> {
+    let mut out = Vec::new();
+    while len > 0 {
+        // (a note that is one value: that value, wherever it starts, as it was entered: B49)
+        let mut chosen = if is_rest { None } else { VALUES.iter().copied().find(|&(d, _)| d == len) };
+        for &(d, dots) in if chosen.is_some() { &VALUES[..0] } else { &VALUES[..] } {
+            let base = base_duration(d, dots);
+            let mut ok = d <= len;
+            if ok && d == 4 * TPQ { ok = o == 0 && bar == 4 * TPQ }
+            if ok {
+                let on_beat = imod(o, beat) == 0;
+                if d >= beat {
+                    ok = on_beat && (imod(o + d, beat) == 0
+                        || ((dots == 1 && d * 2 == beat * 3) || (dots == 2 && d * 4 == beat * 7)) && !is_rest);
+                    if ok && is_rest { ok = (dots == 0 && imod(o, d) == 0) || (dots == 1 && d == beat) }
+                } else if is_rest {
+                    ok = dots == 0 && imod(imod(o, beat), d) == 0 && o + d <= (idiv(o, beat) + 1) * beat;
+                } else {
+                    ok = imod(imod(o, beat), sub.map_or(base, |s| base.min(s))) == 0 && (on_beat || o + d <= (idiv(o, beat) + 1) * beat);
+                }
+            }
+            if ok { chosen = Some((d, dots)); break }
+        }
+        let (d, dots) = chosen.unwrap_or((len, 0));
+        out.push(PieceOut { t: o, dur: d, dots, base: base_duration(d, dots), tuplet: None });
+        o += d;
+        len -= d;
+    }
+    out
+}
+
+const AUTO_GRIDS: [i64; 7] = [TPQ, TPQ / 2, TPQ / 4, TPQ / 3, TPQ / 6, TPQ / 8, TPQ / 16];
+
+pub fn snap_auto(t: i64, len: i64) -> i64 {
+    for g in [TPQ as f64 / 5.0, TPQ as f64 / 7.0] {
+        let r = (t as f64 / g + 0.5).floor() * g;
+        if (t as f64 - r).abs() <= 1.0 { return round(r) as i64 }
+    }
+    for g in AUTO_GRIDS {
+        let r = idiv(t + idiv(g, 2), g) * g;
+        if (t - r).abs() <= idiv(g, 4).min(idiv(len, 4)) { return r }
+    }
+    let g = TPQ / 16;
+    idiv(t + idiv(g, 2), g) * g
+}
+
+#[derive(Clone, Debug)]
+struct QNote<'a> {
+    s: i64,
+    e: i64,
+    p: i64,
+    cuts: Vec<i64>,
+    src: &'a InNote,
+}
+
+fn quantize<'a>(notes: &[&'a InNote], grid: i64, shift: i64) -> Vec<QNote<'a>> {
+    let mut out: Vec<QNote> = notes.iter().map(|n| {
+        let (s, mut e) = if grid > 0 {
+            (idiv(n.s + idiv(grid, 2), grid) * grid, idiv(n.e + idiv(grid, 2), grid) * grid)
+        } else {
+            let len = (n.e - n.s).max(1);
+            let s = snap_auto(n.s, len);
+            // (a double-dotted value exactly: an 8th's, as entered, isn't a quarter played short)
+            (s, if s == n.s && [7, 14, 28].iter().any(|&k| len * 16 == k * TPQ) { n.e } else { snap_auto(n.e, len) })
+        };
+        let step = if grid > 0 { grid } else { TPQ / 16 };
+        if e <= s { e = s + step }
+        let mut cuts = Vec::new();
+        let len = (n.e - n.s).max(1);
+        for &c in &n.cuts {
+            let t = if grid > 0 { idiv(c + idiv(grid, 2), grid) * grid } else { snap_auto(c, len) };
+            if t > s && t < e { cuts.push(t) }
+        }
+        QNote { s, e, p: n.p + shift, cuts, src: n }
+    }).collect();
+    lua_sort(&mut out, |a, b| if a.s != b.s { a.s < b.s } else { a.p < b.p });
+    out
+}
+
+/// a voice's drums (in time order): those hit together as long as the longest of them, none past the next
+/// hit (a drum isn't written tied on under the others)
+fn to_next_hit(notes: &mut [QNote<'_>]) {
+    let mut i = 0;
+    while i < notes.len() {
+        let j = i + notes[i..].iter().take_while(|n| n.s == notes[i].s).count();
+        let end = notes[i..j].iter().map(|n| n.e).fold(i64::MIN, i64::max).min(notes.get(j).map_or(i64::MAX, |n| n.s));
+        for n in &mut notes[i..j] { n.e = end; n.cuts.retain(|&c| c < end) }
+        i = j;
+    }
+}
+
+struct Seg {
+    chord: bool,
+    s: i64,
+    e: i64,
+    notes: Vec<usize>,
+}
+
+/// contiguous chord / rest segments covering [first, last) in one voice
+fn segments(notes: &mut [QNote<'_>], first: i64, last: i64) -> Vec<Seg> {
+    let mut by_pitch: HashMap<(i64, bool), Vec<usize>> = HashMap::new();
+    for (i, n) in notes.iter().enumerate() { by_pitch.entry((n.p, n.src.twin)).or_default().push(i) }
+    for l in by_pitch.values_mut() {
+        lua_sort(l, |&a, &b| notes[a].s < notes[b].s);
+        for k in 0..l.len().saturating_sub(1) {
+            let (a, b) = (l[k], l[k + 1]);
+            if notes[b].s > notes[a].s && notes[a].e > notes[b].s { notes[a].e = notes[b].s }
+        }
+    }
+    let (mut list, mut bounds, mut seen) = (Vec::new(), Vec::new(), std::collections::HashSet::new());
+    let mut bound = |t: i64, bounds: &mut Vec<i64>| {
+        if t > first && t < last && seen.insert(t) { bounds.push(t) }
+    };
+    for (i, n) in notes.iter().enumerate() {
+        if n.e > first && n.s < last {
+            list.push(i);
+            bound(n.s, &mut bounds);
+            bound(n.e, &mut bounds);
+            for &c in &n.cuts { bound(c, &mut bounds) }
+        }
+    }
+    lua_sort(&mut list, |&a, &b| notes[a].s < notes[b].s);
+    bounds.sort();
+    bounds.insert(0, first);
+    bounds.push(last);
+    let (mut segs, mut active, mut nxt): (Vec<Seg>, Vec<usize>, usize) = (Vec::new(), Vec::new(), 0);
+    for i in 0..bounds.len() - 1 {
+        let (a, b) = (bounds[i], bounds[i + 1]);
+        let mut still: Vec<usize> = active.iter().copied().filter(|&n| notes[n].e > a).collect();
+        while nxt < list.len() && notes[list[nxt]].s <= a {
+            if notes[list[nxt]].e > a { still.push(list[nxt]) }
+            nxt += 1;
+        }
+        active = still;
+        if active.is_empty() {
+            match segs.last_mut() {
+                Some(prev) if !prev.chord => prev.e = b,
+                _ => segs.push(Seg { chord: false, s: a, e: b, notes: Vec::new() }),
+            }
+        } else {
+            let mut here = active.clone();
+            lua_sort(&mut here, |&x, &y| (notes[x].p, notes[x].src.twin) < (notes[y].p, notes[y].src.twin));
+            segs.push(Seg { chord: true, s: a, e: b, notes: here });
+        }
+    }
+    segs
+}
+
+/// a bar's tuplet spans from the note edges in it (offsets from its start)
+pub fn tuplet_spans(bounds: &[i64], beat: i64, len: i64) -> Vec<Tuplet> {
+    let mut spans = Vec::new();
+    if (beat != TPQ && beat != 2 * TPQ) || bounds.is_empty() { return spans }   // (no edges inside: no tuplet)
+    let inside = |a: i64, b: i64| -> Vec<i64> { bounds.iter().copied().filter(|&o| o > a && o < b).collect() };
+    let on = |o: i64, a: i64, span: i64, n: i64| {
+        let u = span as f64 / n as f64;
+        let d = (o - a) as f64;
+        (d - (d / u + 0.5).floor() * u).abs() <= 1.0
+    };
+    let holds = |ins: &[i64], a: i64, span: i64, n: i64| {
+        let (mut ok, mut odd) = (!ins.is_empty(), false);
+        for &o in ins {
+            if !on(o, a, span, n) { ok = false }
+            if imod(o - a, idiv(beat, 8)) != 0 { odd = true }
+        }
+        ok && odd
+    };
+    let mut b = 0;
+    while b + beat <= len {
+        let mut found = false;
+        if b + 2 * beat <= len {
+            let (ins, third) = (inside(b, b + 2 * beat), idiv(2 * beat, 3));
+            let (mut ok, mut odd, mut middle) = (!ins.is_empty(), false, false);
+            for &o in &ins {
+                if imod(o - b, third) != 0 { ok = false }
+                if imod(o - b, idiv(beat, 2)) != 0 { odd = true }
+                if (o - b - beat).abs() <= 1 { middle = true }
+            }
+            if ok && odd {
+                spans.push(Tuplet { s: b, e: b + 2 * beat, num: 3, normal: 2 });
+                b += 2 * beat;
+                found = true;
+            } else if !middle {
+                for n in [5, 7] {
+                    if holds(&ins, b, 2 * beat, 2 * n) {
+                        spans.push(Tuplet { s: b, e: b + 2 * beat, num: n, normal: 4 });
+                        b += 2 * beat;
+                        found = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if !found {
+            let ins = inside(b, b + beat);
+            let (mut ok, mut odd, mut six) = (!ins.is_empty(), false, false);
+            for &o in &ins {
+                if imod(o - b, idiv(beat, 6)) != 0 { ok = false }
+                if imod(o - b, idiv(beat, 8)) != 0 { odd = true }
+                if imod(o - b, idiv(beat, 3)) != 0 { six = true }
+            }
+            if ok && odd {
+                spans.push(Tuplet { s: b, e: b + beat, num: if six { 6 } else { 3 }, normal: if six { 4 } else { 2 } });
+            } else {
+                for n in [5, 7] {
+                    if holds(&ins, b, beat, n) {
+                        spans.push(Tuplet { s: b, e: b + beat, num: n, normal: 4 });
+                        break;
+                    }
+                }
+            }
+            b += beat;
+        }
+    }
+    spans
+}
+
+fn stem_dir(minpos: i64, maxpos: i64) -> &'static str {
+    if (maxpos - 4) >= (4 - minpos) { "down" } else { "up" }
+}
+
+/// drums' stems in one voice: up, but for the feet's alone
+fn drum_stem_dir(events: &[Event], idxs: &[usize]) -> &'static str {
+    if idxs.iter().flat_map(|&i| &events[i].notes).all(|n| n.foot) { "down" } else { "up" }
+}
+
+fn acc_name(alter: i64) -> &'static str {
+    match alter { -2 => "doubleFlat", -1 => "flat", 0 => "natural", 1 => "sharp", _ => "doubleSharp" }
+}
+
+/// what one voice of a staff is built from
+#[derive(Clone, Default)]
+struct VoiceIn<'a> {
+    name: String,
+    short: Option<String>,
+    notes: Vec<&'a InNote>,
+    clef: String,
+    key: i64,
+    minor: Option<bool>,
+    shift: i64,
+    pedals: Option<bool>,
+    dynamics: Option<bool>,
+    clef_changes: Vec<ClefChange>,
+    ottavas: Vec<Ottava>,
+    lyrics: Vec<Lyric>,
+    mark_dy: HashMap<String, f64>,
+    track: Option<String>,
+    part: i64,
+    cc: Option<&'a Lanes>,
+    dyn_cc: Option<i64>,
+    dynamics_staff: Option<&'a HashMap<i64, i64>>,
+    hand_index: Option<i64>,
+    custom_marks: Option<&'a [CustomMark]>,
+    pin_text: Option<&'a [i64]>,
+    keys: Vec<KeyChange>,
+    folder: Option<String>,
+    group: Option<String>,
+    perc_pitch: Option<i64>,
+    drums: DrumMap,
+    octave_mark: Option<String>,
+    trans: Option<Trans>,
+    voice_stem: Option<&'static str>,
+    gid_base: i64,
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum BeatKey {
+    Tuplet(i64),
+    Beat(i64),
+}
+
+struct Group {
+    evs: Vec<usize>,
+    beat: BeatKey,
+    rest: bool,
+}
+
+fn build_voice(input: &VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: Option<&Piece>) -> Staff {
+    let mut in_clef = input.clef.clone();
+    let mut clef = t::clef(&in_clef);
+    let first_tick = measures[0].start;
+    let mut clef_changes: Vec<ClefChange> = Vec::new();
+    if !clef.one_line {
+        for c in &input.clef_changes {
+            if c.tick <= first_tick {
+                in_clef = c.clef.clone();
+                clef = t::clef(&in_clef);
+            } else if c.clef != clef_changes.last().map_or(in_clef.as_str(), |x| x.clef.as_str()) {
+                clef_changes.push(c.clone());
+            }
+        }
+    }
+    fn clef_in<'b>(first: &'b str, changes: &'b [ClefChange], tick: i64) -> &'b str {
+        let mut name = first;
+        for c in changes { if c.tick <= tick { name = &c.clef } else { break } }
+        name
+    }
+    let clef_at = |tick: i64| -> &str { clef_in(&in_clef, &clef_changes, tick) };
+    let empty = Lanes::default();
+    let lanes = input.cc.unwrap_or(&empty);
+    let (plain, mut graces): (Vec<&InNote>, Vec<&InNote>) = input.notes.iter().copied().partition(|n| !truthy(&n.grace));
+    let mut notes = quantize(&plain, grid, input.shift);
+    if clef.drum { to_next_hit(&mut notes) }
+    let first = measures[0].start;
+    let last = measures[measures.len() - 1].start + measures[measures.len() - 1].len;
+    let segs = segments(&mut notes, first, last);
+    // the key in each bar
+    let mut changes: HashMap<usize, i64> = HashMap::new();
+    for kc in &input.keys {
+        changes.insert((kc.bar + 1) as usize, t::move_key(kc.fifths, input.trans.as_ref().map_or(0, |t| t.fifths)));
+    }
+    let (mut cur, mut changed) = (input.key, false);
+    let (mut keyof, mut minorof) = (vec![0; measures.len() + 1], vec![false; measures.len() + 1]);
+    for mi in 1..=measures.len() {
+        if let Some(&k) = changes.get(&mi) { cur = k; changed = true }
+        keyof[mi] = if clef.one_line || clef.drum { 0 } else { cur };
+        minorof[mi] = !changed && input.minor.unwrap_or(false);
+    }
+    let mut staff = Staff {
+        name: input.name.clone(), short: input.short.clone(), clef: in_clef.clone(), key: keyof[1], minor: input.minor, group: input.group.clone(),
+        folder: input.folder.clone(), octave_mark: input.octave_mark.clone(), track: input.track.clone(), part: input.part,
+        shift: input.shift, perc_pitch: input.perc_pitch, drums: input.drums.clone(), clef_changes: clef_changes.clone(), trans: input.trans.clone(),
+        ottavas: input.ottavas.clone(), lyrics: input.lyrics.clone(), mark_dy: input.mark_dy.clone(),
+        pin_text: input.pin_text.map(|l| l.iter().copied().collect()).unwrap_or_default(), ..Default::default()
+    };
+
+    let mut si = 0usize;
+    let mut prev_caution = SmallMap::default();
+    let mut tremolos = codes::Cursor::new(lanes.get(codes::CC_TREMOLO));
+    let trem_tol = lane_tol(grid);
+    for (mi0, m) in measures.iter().enumerate() {
+        let mi = mi0 + 1;
+        let (ms, me) = (m.start, m.start + m.len);
+        let beat = beat_ticks(m.num, m.den);
+        let mut events: Vec<Event> = Vec::with_capacity(8);
+        let mut has_chord = false;
+        while si < segs.len() && segs[si].e <= ms { si += 1 }
+        let mut bounds = Vec::new();
+        let mut k2 = si;
+        while k2 < segs.len() && segs[k2].s < me {
+            let sg = &segs[k2];
+            if sg.s > ms { bounds.push(sg.s - ms) }
+            if sg.e < me { bounds.push(sg.e - ms) }
+            k2 += 1;
+        }
+        let spans = if grid > 0 { Vec::new() } else { tuplet_spans(&bounds, beat, m.len) };
+        let cut = |o: i64, len: i64, is_rest: bool| -> Vec<PieceOut> {
+            let (mut out, mut a, stop) = (Vec::new(), o, o + len);
+            while a < stop {
+                if let Some(sp) = spans.iter().find(|s| a >= s.s && a < s.e).copied() {
+                    let b = stop.min(sp.e);
+                    let w = idiv((sp.e - sp.s) * sp.num, sp.normal);
+                    let unit = idiv(w, if sp.num == 6 { 3 } else { sp.num });
+                    let q = idiv(unit, 8).max(1);
+                    let written = |x: i64| -> i64 {
+                        ((((x - sp.s) * sp.num) as f64 / sp.normal as f64 / q as f64 + 0.5).floor() as i64) * q
+                    };
+                    let wa = written(a);
+                    for p in pieces(wa, written(b) - wa, unit, w, is_rest, None) {
+                        let pt = sp.s + round((p.t * sp.normal) as f64 / sp.num as f64) as i64;
+                        out.push(PieceOut { t: pt, tuplet: Some(sp), ..p });
+                    }
+                    a = b;
+                } else {
+                    let mut b = stop;
+                    for s in &spans { if s.s > a && s.s < b { b = s.s } }
+                    out.extend(pieces(a, b - a, beat, m.len, is_rest, if compound(m.num, m.den) { Some(idiv(beat, 3)) } else { None }));
+                    a = b;
+                }
+            }
+            out
+        };
+        let mut k = si;
+        while k < segs.len() && segs[k].s < me {
+            let seg = &segs[k];
+            let (ps, pe) = (seg.s.max(ms), seg.e.min(me));
+            if pe > ps {
+                let parts = cut(ps - ms, pe - ps, !seg.chord);
+                let np = parts.len();
+                for (pi, p) in parts.into_iter().enumerate() {
+                    let mut ev = Event { chord: seg.chord, t: p.t, tick: ms + p.t, dur: p.dur, dots: p.dots, base: p.base,
+                                         tuplet: p.tuplet, ..Default::default() };
+                    let ev_clef = t::clef(clef_at(ev.tick));
+                    if seg.chord {
+                        has_chord = true;
+                        for &ni in &seg.notes {
+                            let n = &notes[ni];
+                            let tie_in = pi > 0 || n.s < ps;
+                            let tie_out = pi + 1 < np || n.e > pe;
+                            let (mut step, mut alter, mut octave) = (0, None, 0);
+                            let (mut head, mut foot, mut sign, mut ghost) = (None, false, None, false);
+                            if clef.drum {
+                                let d = input.drums.at(n.p - input.shift);
+                                let dn = ev_clef.bottom + d.pos;
+                                step = imod(dn, 7);
+                                alter = Some(0);
+                                octave = (dn - step) / 7;
+                                head = d.head;
+                                foot = d.foot;
+                                sign = d.sign.filter(|_| !tie_in);
+                                ghost = n.src.spell == Some(crate::drums::GHOST) && !tie_in;
+                            } else if clef.one_line {
+                                if !ev.notes.is_empty() { continue }
+                                step = 6; alter = Some(0); octave = 4;
+                            } else if let Some(sp) = n.src.spell.filter(|s| (0..7).contains(s)) {
+                                step = match &input.trans { Some(tr) => imod(sp + tr.steps, 7), None => sp };
+                                if let Some((a, o)) = t::spell_as(n.p, step) { alter = Some(a); octave = o }
+                            }
+                            if alter.is_none() {
+                                let (s, a, o) = t::spell(n.p, keyof[mi], minorof[mi]);
+                                step = s; alter = Some(a); octave = o;
+                            }
+                            let alter = alter.unwrap();
+                            if !clef.one_line && !clef.drum { octave -= ottava_at(&input.ottavas, n.s) }   // (under an 8va / 8vb line)
+                            let dn = t::diatonic(step, octave);
+                            let mut sel = n.src.sel;
+                            if let (Some(true), Some(pc), Some(id)) = (sel, piece_sel, n.src.id.as_ref()) {
+                                if *id.take == *pc.take && id.index == pc.index && !(pc.tick >= ev.tick && pc.tick < ev.tick + ev.dur) {
+                                    sel = Some(false);
+                                }
+                            }
+                            ev.notes.push(Note {
+                                pitch: n.p, twin: n.src.twin, step, alter, octave, dn, pos: dn - ev_clef.bottom, tie_end: tie_in, tie_start: tie_out,
+                                sel, id: n.src.id.clone(), diff: n.src.diff,
+                                play_s: if !tie_in { n.src.play_s } else { None }, play_e: n.src.play_e, head, foot, sign, ghost, ..Default::default()
+                            });
+                            if let Some(c) = n.src.cross { if c != 0 { ev.cross = Some(c) } }
+                            if let Some(l) = &n.src.look { if !tie_in { ev.look = Some(ev.look.take().unwrap_or_default() + l) } }
+                            if n.src.orn.is_some() && !tie_in { ev.orn = n.src.orn.clone(); ev.orn_end = n.src.orn_end }
+                        }
+                        lua_sort(&mut ev.notes, |a, b| (a.pos, a.twin) < (b.pos, b.twin));
+                    }
+                    events.push(ev);
+                }
+            }
+            if seg.e <= me { k += 1 } else { break }
+        }
+        si = k;
+        if !has_chord {
+            events = vec![Event { chord: false, t: 0, dur: m.len, dots: 0, base: m.len, whole_rest: true, ..Default::default() }];
+        }
+        // accidentals
+        let alters = t::key_alters(keyof[mi]);
+        let mut state = SmallMap::default();
+        let mut caution = std::mem::take(&mut prev_caution);
+        for ev in events.iter_mut().filter(|e| e.chord) {
+            for n in ev.notes.iter_mut() {
+                let ka = alters[n.step as usize];
+                if n.tie_end {
+                    if !state.contains_key(&n.dn) && n.alter != ka { caution.insert(n.dn, n.alter); }
+                } else if !clef.drum {
+                    let current = *state.get(&n.dn).unwrap_or(&ka);
+                    if n.alter != current {
+                        n.acc = Some(acc_name(n.alter));
+                        state.insert(n.dn, n.alter);
+                    } else if !state.contains_key(&n.dn) && caution.get(&n.dn).map_or(false, |&c| c != n.alter) {
+                        n.acc = Some(acc_name(n.alter));
+                        n.courtesy = true;
+                        state.insert(n.dn, n.alter);
+                    }
+                }
+            }
+        }
+        prev_caution = SmallMap::default();
+        for &(dn, a) in &state.0 {
+            if a != alters[imod(dn, 7) as usize] { prev_caution.insert(dn, a); }
+        }
+        // stems and beams
+        let mut gid = 0;
+        let mut group: Option<Group> = None;
+        let voice_stem = input.voice_stem;
+        let one_line = clef.one_line;
+        let gid_base = input.gid_base;
+        let close = |group: &mut Option<Group>, events: &mut Vec<Event>, gid: &mut i64| {
+            if let Some(g) = group.take() {
+                if g.evs.len() > 1 {
+                    *gid += 1;
+                    let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+                    for &e in &g.evs {
+                        let ns = &events[e].notes;
+                        lo = lo.min(ns[0].pos);
+                        hi = hi.max(ns[ns.len() - 1].pos);
+                    }
+                    let mut dir = voice_stem.unwrap_or(if one_line { "up" } else if clef.drum { drum_stem_dir(events, &g.evs) } else { stem_dir(lo, hi) });
+                    let layout_stem = dir;
+                    for &e in &g.evs {
+                        let look = events[e].look.as_deref().unwrap_or("");
+                        if look.contains('u') { dir = "up" } else if look.contains('d') { dir = "down" }
+                    }
+                    for &e in &g.evs {
+                        events[e].beam_group = Some(*gid + gid_base);
+                        events[e].stem = Some(dir);
+                        events[e].layout_stem = Some(layout_stem);
+                    }
+                }
+            }
+        };
+        let strokes: Vec<i64> = events.iter().map(|e| if e.chord { tremolos.at(e.tick, trem_tol) } else { 0 }).collect();
+        for i in 0..events.len() {
+            // a fingered tremolo: its two chords beamed together by its strokes
+            if events[i].fingered > 0 { continue }
+            if let Some(j) = fingered_to(&events, i).filter(|&j| (4..=6).contains(&strokes[i]) && !(1..=3).contains(&strokes[j])) {
+                close(&mut group, &mut events, &mut gid);
+                group = Some(Group { evs: vec![i, j], beat: BeatKey::Beat(-1), rest: false });
+                close(&mut group, &mut events, &mut gid);
+                for (e, part) in [(i, 1), (j, 2)] {
+                    let ev = &mut events[e];
+                    ev.fingered = part;
+                    ev.beams = Some(strokes[i] - 3);
+                    if ev.written_base() >= 4 * TPQ { ev.stem = None; ev.layout_stem = None }
+                }
+                continue
+            }
+            if events[i].chord {
+                let look = events[i].look.clone().unwrap_or_default();
+                let default_stem = if one_line { "up" } else if clef.drum {
+                    drum_stem_dir(&events, &[i])
+                } else {
+                    stem_dir(events[i].notes[0].pos, events[i].notes[events[i].notes.len() - 1].pos)
+                };
+                let ev = &mut events[i];
+                ev.stem = if ev.base < 4 * TPQ {
+                    Some(voice_stem.unwrap_or(default_stem))
+                } else { None };
+                ev.layout_stem = ev.stem;
+                if ev.stem.is_some() && look.contains('u') { ev.stem = Some("up") } else if ev.stem.is_some() && look.contains('d') { ev.stem = Some("down") }
+                ev.beams = Some(0);
+                if ev.base <= TPQ / 2 {
+                    ev.beams = Some(match ev.base { 480 => 1, 240 => 2, 120 => 3, 60 => 4, _ => 4 });
+                    let b = match ev.tuplet { Some(tp) => BeatKey::Tuplet(tp.s), None => BeatKey::Beat(idiv(ev.t, beat)) };
+                    if look.contains('n') {
+                        close(&mut group, &mut events, &mut gid);
+                    } else if group.is_some() && look.contains('j') {
+                        let g = group.as_mut().unwrap();
+                        g.evs.push(i);
+                        g.beat = b;
+                    } else if group.as_ref().map_or(false, |g| g.beat == b && !look.contains('b') && !g.rest) {
+                        group.as_mut().unwrap().evs.push(i);
+                    } else {
+                        close(&mut group, &mut events, &mut gid);
+                        group = Some(Group { evs: vec![i], beat: b, rest: false });
+                    }
+                    if let Some(g) = group.as_mut() { g.rest = false }
+                } else {
+                    close(&mut group, &mut events, &mut gid);
+                }
+            } else if let Some(g) = group.as_mut() {
+                g.rest = true;
+            }
+        }
+        close(&mut group, &mut events, &mut gid);
+        // the clef at the bar's start, the changes inside it
+        let bar_clef = clef_at(ms).to_string();
+        let inside: Vec<(i64, i64, String)> = clef_changes.iter().filter(|c| c.tick > ms && c.tick < me)
+            .map(|c| (c.tick - ms, c.tick, c.clef.clone())).collect();
+        staff.measures.push(Bar {
+            events, key: keyof[mi], key_change: mi > 1 && keyof[mi] != keyof[mi - 1],
+            clef_change: mi > 1 && bar_clef != clef_at(ms - 1), clef: bar_clef, clefs: inside,
+        });
+    }
+    // grace notes: on the first chord at or after each (within a half note)
+    if !graces.is_empty() && !clef.one_line {
+        lua_sort(&mut graces, |a, b| a.s < b.s);
+        for g in &graces {
+            let mut target: Option<EvRef> = None;
+            'bars: for (mi, mm) in staff.measures.iter().enumerate() {
+                for (ei, ev) in mm.events.iter().enumerate() {
+                    if ev.chord && ev.tick >= g.s - 1 && ev.tick - g.s <= 2 * TPQ { target = Some(EvRef { mi, ei }); break 'bars }
+                }
+            }
+            if let Some(r) = target {
+                let p = g.p + input.shift;
+                let tick = staff.ev(r).tick;
+                let gclef = t::clef(clef_at(tick));
+                let drum = clef.drum.then(|| input.drums.at(g.p));
+                let (step, alter, octave) = match drum {
+                    Some(d) => { let dn = gclef.bottom + d.pos; (imod(dn, 7), 0, idiv(dn, 7)) }
+                    None => {
+                        let (step, alter, octave) = t::spell(p, keyof[r.mi + 1], minorof[r.mi + 1]);
+                        (step, alter, octave - ottava_at(&input.ottavas, g.s))
+                    }
+                };
+                let dn = t::diatonic(step, octave);
+                let acc = if alter != t::key_alters(keyof[r.mi + 1])[step as usize] { Some(acc_name(alter)) } else { None };
+                staff.ev_mut(r).graces.get_or_insert_with(Vec::new).push(Grace {
+                    pitch: p, step, alter, octave, dn, pos: dn - gclef.bottom, acc, id: g.id.clone(), sel: g.sel, grace: g.grace.clone(), head: drum.and_then(|d| d.head),
+                });
+            }
+        }
+    }
+    attach_notation(&mut staff, lanes, input.dyn_cc, input.dynamics != Some(false), grid,
+                    input.dynamics_staff, input.hand_index, input.custom_marks);
+    staff.pedals = if input.pedals != Some(false) { codes::pedal_regions(lanes.get(codes::CC_PEDAL)) } else { Vec::new() };
+    staff
+}
+
+/// a staff, with a second voice when some of its notes are in voice 2
+fn build_staff(input: VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: Option<&Piece>) -> Staff {
+    let (v2, v1): (Vec<&InNote>, Vec<&InNote>) = input.notes.iter().copied().partition(|n| n.voice == Some(2) && !truthy(&n.grace));
+    if v2.is_empty() { return build_voice(&input, measures, grid, piece_sel) }
+    let mut staff = build_voice(&VoiceIn { notes: v1, voice_stem: Some("up"), ..input.clone() }, measures, grid, piece_sel);
+    let v2_cc = input.cc.and_then(|c| c.v2.as_deref());
+    let other = build_voice(&VoiceIn { notes: v2, voice_stem: Some("down"), gid_base: 10000, cc: v2_cc, pedals: Some(false), ..input.clone() },
+                            measures, grid, piece_sel);
+    let base_len: Vec<usize> = staff.measures.iter().map(|m| m.events.len()).collect();
+    for tx in &other.texts {
+        let mut tx = tx.clone();
+        tx.voice = Some(2);
+        tx.ev = EvRef { mi: tx.ev.mi, ei: base_len[tx.ev.mi] + tx.ev.ei };
+        staff.texts.push(tx);
+    }
+    lua_sort(&mut staff.texts, |a, b| a.tick < b.tick);
+    if !other.dynamics.is_empty() || !other.hairpins.is_empty() {
+        staff.dynamics2 = Some(other.dynamics.clone());
+        staff.hairpins2 = Some(other.hairpins.clone());
+    }
+    let span = |ev: &Event| (ev.t, ev.t + ev.dur.max(1));
+    let clear = |ev: &Event, others: &[Event], above: bool| -> Option<i64> {
+        let (mut a, mut b) = span(ev);
+        if ev.whole_rest { a = i64::MIN; b = i64::MAX }
+        let mut lim: Option<i64> = None;
+        for o in others.iter().filter(|o| o.chord) {
+            let (c, d) = span(o);
+            if c < b && a < d {
+                let p = if above { o.notes[o.notes.len() - 1].pos } else { o.notes[0].pos };
+                lim = Some(match lim { Some(l) => if above { l.max(p) } else { l.min(p) }, None => p });
+            }
+        }
+        lim
+    };
+    for (mi, om) in other.measures.iter().enumerate() {
+        if !om.events.iter().any(|e| e.chord) { continue }
+        let mm = &mut staff.measures[mi];
+        for i in 0..mm.events.len() {
+            if !mm.events[i].chord {
+                let c = clear(&mm.events[i], &om.events, true);
+                let ev = &mut mm.events[i];
+                ev.rest_pos = Some(8);
+                ev.clear_above = c;
+            }
+            mm.events[i].two_voices = true;
+        }
+        for ev0 in &om.events {
+            let mut ev = ev0.clone();
+            ev.voice = Some(2);
+            ev.two_voices = true;
+            if !ev.chord {
+                ev.rest_pos = Some(0);
+                ev.clear_below = clear(&ev, &mm.events, false);
+            } else {
+                let low = ev.notes[ev.notes.len() - 1].pos;
+                for e1 in &mm.events {
+                    if e1.chord && e1.t == ev.t && e1.notes[0].pos - low <= 1 { ev.xoff = Some(1.3) }
+                }
+            }
+            mm.events.push(ev);
+        }
+    }
+    staff
+}
+
+/// how far after a note a lane's switch still is its own (ticks)
+fn lane_tol(grid: i64) -> i64 { if grid > 0 { idiv(grid, 2).max(1) } else { TPQ / 16 } }
+
+/// notation the lanes carry: articulations, technique texts, slurs, dynamics
+fn attach_notation(
+    staff: &mut Staff,
+    cc: &Lanes,
+    dyn_cc: Option<i64>,
+    with_dynamics: bool,
+    grid: i64,
+    dynamics_staff: Option<&HashMap<i64, i64>>,
+    hand_index: Option<i64>,
+    custom_marks: Option<&[CustomMark]>,
+) {
+    let tol = lane_tol(grid);
+    let mut chords: Vec<EvRef> = Vec::new();
+    for (mi, m) in staff.measures.iter().enumerate() {
+        for (ei, ev) in m.events.iter().enumerate() { if ev.chord { chords.push(EvRef { mi, ei }) } }
+    }
+    staff.texts = Vec::new();
+    let mut lanes: HashMap<i64, codes::Cursor> = HashMap::new();
+    for c in [15, 24, 25, 18, 16, 20, 111, codes::CC_TREMOLO, codes::CC_RING] { lanes.insert(c, codes::Cursor::new(cc.get(c))); }
+    let mut prev: HashMap<i64, i64> = [(18, 0), (16, 0), (20, 0), (111, 0), (codes::CC_RING, 0)].into_iter().collect();
+    let mut state_of: HashMap<EvRef, [i64; 3]> = HashMap::new();   // (each struck chord's CC15, 24 and 25: the articulation texts)
+    for &r in &chords {
+        let struck = staff.ev(r).notes.iter().any(|n| !n.tie_end);
+        if !struck { continue }
+        let tick = staff.ev(r).tick;
+        let mut st = |c: i64| lanes.get_mut(&c).unwrap().at(tick, tol);
+        let (len, ten, acc) = (st(15), st(24), st(25));
+        state_of.insert(r, [len, ten, acc]);
+        let trem = st(codes::CC_TREMOLO);
+        let mut texts = Vec::new();
+        for c in [18, 16, 20, 111, codes::CC_RING] {
+            let v = st(c);
+            // (a technique written again on purpose: shown though it doesn't change, model.lua's repeated_at)
+            let repeated = cc.get(c).unwrap_or(&[]).iter().any(|p| p.repeated && (p.t - tick).abs() <= tol);
+            if let Some(text) = codes::technique_text(c, prev[&c], v, repeated) {
+                texts.push(Text { tick, text: text.into(), class: None, ev: r, cc: c, value: v, voice: None, custom_mark: None });
+            }
+            prev.insert(c, v);
+        }
+        let ev = staff.ev_mut(r);
+        ev.artic = Some(codes::articulations(len, ten, acc));
+        ev.tremolo = if (1..=6).contains(&trem) && ev.fingered != 2 { Some(trem) } else { None };
+        staff.texts.extend(texts);
+    }
+    staff.slurs = Vec::new();
+    for rg in codes::legato_regions(cc.get(codes::CC_LEGATO)) {
+        let inside: Vec<EvRef> = chords.iter().copied().filter(|&r| {
+            let tk = staff.ev(r).tick;
+            tk >= rg.t1 - tol && rg.t2.map_or(true, |t2| tk < t2)
+        }).collect();
+        if inside.len() >= 2 {
+            let (first, last) = (inside[0], inside[inside.len() - 1]);
+            let long = inside.len() > 48 || (staff.ev(last).tick - staff.ev(first).tick) > 8 * 4 * TPQ;
+            staff.slurs.push(Slur { first, last, long, t1: rg.t1, t2: rg.t2 });
+        }
+    }
+    staff.dynamics = Vec::new();
+    staff.hairpins = Vec::new();
+    if with_dynamics {
+        if let Some(lane) = dyn_cc.and_then(|d| cc.get(d)) {
+            let (m, p) = codes::dynamics(lane, TPQ);
+            staff.dynamics = m;
+            staff.hairpins = p;
+            if let Some(hand) = hand_index {
+                let belongs = |tick: i64| dynamics_staff.and_then(|owners| owners.get(&tick)).map_or(hand == 1, |owner| *owner == hand);
+                staff.dynamics.retain(|m| belongs(m.t));
+                staff.hairpins.retain(|p| belongs(p.t1));
+            }
+        }
+    }
+    for custom in custom_marks.unwrap_or_default() {
+        let target_pitch = custom.pitch + staff.shift;
+        let event = chords.iter().copied().find(|&r| {
+            (staff.ev(r).tick - custom.tick).abs() <= tol
+                && staff.ev(r).notes.iter().any(|n| n.pitch == target_pitch)
+        });
+        if let Some(ev) = event {
+            if custom.effect.as_deref() == Some("sfz") {
+                if let Some(artic) = &mut staff.ev_mut(ev).artic {
+                    artic.retain(|name| name != "accent");
+                }
+            }
+            // an articulation's text: the notes it makes staccato (accented...) are drawn without the
+            // sign, from its note to where it ends (upto, see input.rs), but one written by hand (keep)
+            let sets = match custom.effect.as_deref().unwrap_or("") {
+                "staccato" => Some((0, 3)), "staccatissimo" => Some((0, 4)), "tenuto" => Some((1, 1)),
+                "accent" => Some((2, 8)), "marcato" => Some((2, 9)), _ => None,
+            };
+            if let (Some(upto), Some((lane, value)), Some(name)) = (custom.upto, sets, custom.effect.as_deref()) {
+                for &r in &chords {
+                    let tick = staff.ev(r).tick;
+                    if tick >= custom.tick - tol && tick < upto - tol && state_of.get(&r).is_some_and(|s| s[lane] == value)
+                        && !custom.keep.iter().any(|&t| (t - tick).abs() <= tol) {
+                        if let Some(artic) = &mut staff.ev_mut(r).artic { artic.retain(|a| a != name); }
+                    }
+                }
+            }
+            if let (Some(cc), Some(value)) = (custom.effect_cc, custom.effect_value) {
+                let replace_state_text = custom.effect.as_deref().map_or(false, |effect| {
+                    matches!(
+                        effect,
+                        "pizzicato" | "arco" | "snap_pizz" | "col_legno" | "harmonics" | "flutter"
+                            | "sul_tasto" | "sul_pont" | "con_sord" | "straight_mute" | "cup_mute"
+                            | "bucket_mute" | "harmon_mute" | "plunger" | "vibrato" | "senza_vib"
+                            | "molto_vib"
+                    )
+                });
+                staff.texts.retain(|tx| {
+                    !(tx.tick == custom.tick && tx.cc == cc && (replace_state_text || tx.value == value))
+                });
+                if dyn_cc == Some(cc) {
+                    let last_tick = if custom.effect.as_deref() == Some("fp") {
+                        custom.tick + TPQ / 2
+                    } else {
+                        custom.tick
+                    };
+                    staff.dynamics.retain(|m| m.t < custom.tick - tol || m.t > last_tick + tol);
+                }
+            }
+            staff.texts.push(Text {
+                tick: custom.tick,
+                text: custom.text.clone(),
+                class: custom.class.clone(),
+                ev,
+                cc: custom.effect_cc.unwrap_or(-1),
+                value: custom.effect_value.unwrap_or(0),
+                voice: None,
+                custom_mark: Some(custom.clone()),
+            });
+        }
+    }
+}
+
+/// the staves of one instrument: one, or two for a grand staff (the first has brace = 2)
+fn build_part(inp: &Input, part: i64, mut key: i64, minor: Option<bool>, measures: &[Measure], grid: i64, opts: &Opts) -> Vec<Staff> {
+    let mut info: InInfo = match &inp.info {
+        Some(i) => i.clone(),
+        None => t::instrument(&inp.name, &inp.notes.iter().map(|n| n.p).collect::<Vec<_>>()).into(),
+    };
+    let trans = if opts.written { inp.transposition.clone().or_else(|| if !info.grand { t::transposition(&inp.name) } else { None }) } else { None };
+    if let Some(tr) = &trans {
+        info.shift += tr.semis;
+        key = t::move_key(key, tr.fifths);
+    }
+    let cc = &inp.cc;
+    let keys = opts.keys.clone().unwrap_or_default();
+    let piece = opts.piece.as_ref();
+    let base = VoiceIn {
+        name: inp.name.clone(), short: inp.short.clone(), key, minor, shift: info.shift, track: inp.track.clone(), part, cc: Some(cc), dyn_cc: inp.dyn_cc,
+        dynamics_staff: inp.dynamics_staff.as_ref(), hand_index: inp.hand_index,
+        custom_marks: Some(&inp.custom_marks), pin_text: Some(&inp.pin_text), trans: trans.clone(),
+        keys, folder: inp.folder.clone(), ..Default::default()
+    };
+    if info.grand {
+        let (upper, lower): (Vec<&InNote>, Vec<&InNote>) = inp.notes.iter().partition(|n| n.p + info.shift - trans.as_ref().map_or(0, |tr| tr.semis) >= 60);
+        let mut s1 = build_staff(VoiceIn {
+            notes: upper, clef: info.upper_clef.clone().unwrap_or("treble".into()), pedals: Some(false),
+            clef_changes: info.upper_changes.clone().unwrap_or_default(), ottavas: info.upper_ottavas.clone().unwrap_or_default(),
+            lyrics: info.lyrics.clone().unwrap_or_default(), mark_dy: info.upper_mark_dy.clone().unwrap_or_default(),
+            hand_index: Some(1), ..base.clone()
+        }, measures, grid, piece);
+        let mut s2 = build_staff(VoiceIn {
+            name: String::new(), short: None, notes: lower, clef: info.lower_clef.clone().unwrap_or("bass".into()),
+            clef_changes: info.lower_changes.clone().unwrap_or_default(), ottavas: info.lower_ottavas.clone().unwrap_or_default(),
+            mark_dy: info.lower_mark_dy.clone().unwrap_or_default(), hand_index: Some(2), ..base
+        }, measures, grid, piece);
+        s1.brace = Some(2);
+        s1.grand_part = Some(1);
+        s2.grand_part = Some(2);
+        return vec![s1, s2];
+    }
+    vec![build_staff(VoiceIn {
+        notes: inp.notes.iter().collect(), clef: info.clef.clone().unwrap_or("treble".into()), perc_pitch: inp.perc_pitch,
+        drums: inp.drums.as_deref().map(DrumMap::parse).unwrap_or_default(),
+        dynamics: inp.dynamics, pedals: inp.pedals, clef_changes: info.clef_changes.clone().unwrap_or_default(),
+        ottavas: info.ottavas.clone().unwrap_or_default(), lyrics: info.lyrics.clone().unwrap_or_default(),
+        mark_dy: info.mark_dy.clone().unwrap_or_default(), octave_mark: info.octave_mark.clone(), trans, group: inp.group.clone(), ..base
+    }, measures, grid, piece)]
+}
+
+/// the score's key (where an instrument has none of its own): the options', else the notes'
+pub fn score_key<'a>(inputs: impl Iterator<Item = &'a Input> + Clone, opts: &Opts) -> (i64, Option<bool>) {
+    match opts.key {
+        Some(k) => (k, opts.minor),
+        None => {
+            let all = inputs.filter(|i| i.key.is_none()).flat_map(|i| i.notes.iter().map(|n| (n.s, n.e, n.p)));
+            let (k, m) = t::detect_key(all);
+            (k, Some(m))
+        }
+    }
+}
+
+/// instrument `part` (1-based) of the score: its staves (a grand staff's two), its key and minor
+/// its own or the score's
+pub fn part_staves(inp: &Input, part: i64, score: (i64, Option<bool>), measures: &[Measure], opts: &Opts) -> Vec<Staff> {
+    let (key, minor) = match inp.key { Some(k) => (k, inp.minor), None => score };
+    build_part(inp, part, key, minor, measures, opts.grid, opts)
+}
+
+/// inputs and bars to staves (a grand staff's instrument two)
+pub fn build(inputs: &[Input], measures: &[Measure], opts: &Opts) -> Vec<Staff> {
+    let score = score_key(inputs.iter(), opts);
+    let mut staves = Vec::new();
+    for (i, inp) in inputs.iter().enumerate() {
+        staves.extend(part_staves(inp, (i + 1) as i64, score, measures, opts));
+    }
+    join(&mut staves);
+    staves
+}
+
+/// the staves of the score's instruments put together: neighbouring tracks grouped by the user
+/// braced (under the first's name), cross-staff chords
+pub fn join(staves: &mut [Staff]) {
+    let mut i = 0;
+    while i < staves.len() {
+        let g = staves[i].group.clone();
+        if g.is_some() && staves[i].brace.is_none() {
+            let mut j = i;
+            while j + 1 < staves.len() && staves[j + 1].group == g && staves[j + 1].brace.is_none() { j += 1 }
+            if j > i {
+                staves[i].brace = Some((j - i + 1) as i64);
+                for k in i + 1..=j { staves[k].name = String::new() }
+            }
+            i = j + 1;
+        } else {
+            i += staves[i].brace.unwrap_or(1) as usize;
+        }
+    }
+    cross_staves(staves);
+}
+
+fn staff_clef_at(st: &Staff, tick: i64) -> String {
+    let mut name = st.clef.clone();
+    for c in &st.clef_changes { if c.tick <= tick { name = c.clef.clone() } else { break } }
+    name
+}
+
+/// cross-staff chords: placed by the other staff's clef, its rests under them hidden, stems there
+pub fn cross_staves(staves: &mut [Staff]) {
+    for i in 0..staves.len() {
+        for mi in 0..staves[i].measures.len() {
+            for ei in 0..staves[i].measures[mi].events.len() {
+                let Some(cross) = staves[i].measures[mi].events[ei].cross else { continue };
+                let oi = i as i64 + cross;
+                let same = oi >= 0 && (oi as usize) < staves.len() && {
+                    let (st, other) = (&staves[i], &staves[oi as usize]);
+                    (st.track.is_some() && other.track == st.track && st.grand_part.is_some() && other.grand_part.is_some())
+                        || (st.group.is_some() && other.group == st.group)
+                };
+                if !same {
+                    staves[i].measures[mi].events[ei].cross = None;
+                    continue;
+                }
+                let oi = oi as usize;
+                let (tick, t0, dur) = { let ev = &staves[i].measures[mi].events[ei]; (ev.tick, ev.t, ev.dur) };
+                let bottom = t::clef(&staff_clef_at(&staves[oi], tick)).bottom;
+                {
+                    let ev = &mut staves[i].measures[mi].events[ei];
+                    for n in ev.notes.iter_mut() { n.pos = n.dn - bottom }
+                    lua_sort(&mut ev.notes, |a, b| (a.pos, a.twin) < (b.pos, b.twin));
+                }
+                let (s2, e2) = (tick, tick + dur);
+                let start = tick - t0; // (m.start is not kept on a bar: the chord's bar starts there)
+                if let Some(om) = staves[oi].measures.get_mut(mi) {
+                    for r in om.events.iter_mut().filter(|r| !r.chord) {
+                        let rs = if r.whole_rest { start } else { r.tick };
+                        let re = if r.whole_rest { i64::MAX } else { r.tick + r.dur };
+                        if r.whole_rest || (rs < e2 && re > s2) { r.hidden = true }
+                    }
+                }
+            }
+            // stems: a chord, or a beam group, all on the other staff
+            let mut groups: Vec<(i64, Vec<usize>)> = Vec::new();
+            let m = &mut staves[i].measures[mi];
+            for ei in 0..m.events.len() {
+                let ev = &m.events[ei];
+                if ev.chord && ev.stem.is_some() {
+                    if let Some(g) = ev.beam_group {
+                        match groups.iter_mut().find(|x| x.0 == g) { Some(x) => x.1.push(ei), None => groups.push((g, vec![ei])) }
+                    } else if ev.cross.is_some() {
+                        let look = ev.look.as_deref().unwrap_or("");
+                        let d = if look.contains('u') { "up" } else if look.contains('d') { "down" }
+                            else { stem_dir(ev.notes[0].pos, ev.notes[ev.notes.len() - 1].pos) };
+                        m.events[ei].stem = Some(d);
+                    }
+                }
+            }
+            for (_, g) in groups {
+                let c0 = m.events[g[0]].cross;
+                if g.iter().all(|&e| m.events[e].cross.is_some() && m.events[e].cross == c0) {
+                    let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+                    for &e in &g { let ns = &m.events[e].notes; lo = lo.min(ns[0].pos); hi = hi.max(ns[ns.len() - 1].pos) }
+                    let mut dir = stem_dir(lo, hi);
+                    for &e in &g {
+                        let look = m.events[e].look.as_deref().unwrap_or("");
+                        if look.contains('u') { dir = "up" } else if look.contains('d') { dir = "down" }
+                    }
+                    for &e in &g { m.events[e].stem = Some(dir) }
+                }
+            }
+        }
+    }
+}
+
+// ---- as the golden dumps have it (tools/golden.lua's keys) ----
+
+fn put<T: serde::Serialize>(m: &mut Map<String, Value>, k: &str, v: T) { m.insert(k.into(), json!(v)); }
+fn opt<T: serde::Serialize>(m: &mut Map<String, Value>, k: &str, v: &Option<T>) {
+    if let Some(x) = v { m.insert(k.into(), json!(x)); }
+}
+fn flag(m: &mut Map<String, Value>, k: &str, v: bool) { if v { m.insert(k.into(), json!(true)); } }
+
+fn id_value(id: &Option<NoteId>) -> Option<Value> { id.as_ref().map(|i| json!({ "take": i.take, "index": i.index })) }
+
+pub fn note_value(n: &Note) -> Value {
+    let mut m = Map::new();
+    for (k, v) in [("pitch", n.pitch), ("step", n.step), ("alter", n.alter), ("octave", n.octave), ("dn", n.dn), ("pos", n.pos)] { put(&mut m, k, v) }
+    put(&mut m, "tie_end", n.tie_end);
+    put(&mut m, "tie_start", n.tie_start);
+    opt(&mut m, "sel", &n.sel);
+    opt(&mut m, "id", &id_value(&n.id));
+    opt(&mut m, "diff", &n.diff);
+    opt(&mut m, "play_s", &n.play_s);
+    opt(&mut m, "play_e", &n.play_e);
+    opt(&mut m, "acc", &n.acc);
+    flag(&mut m, "courtesy", n.courtesy);
+    opt(&mut m, "head", &n.head);
+    opt(&mut m, "sign", &n.sign);
+    Value::Object(m)
+}
+
+pub fn event_value(ev: &Event) -> Value {
+    let mut m = Map::new();
+    put(&mut m, "kind", if ev.chord { "chord" } else { "rest" });
+    for (k, v) in [("t", ev.t), ("dur", ev.dur), ("dots", ev.dots), ("base", ev.base)] { put(&mut m, k, v) }
+    if !ev.whole_rest { put(&mut m, "tick", ev.tick) }   // (a whole bar's rest has no tick of its own)
+    if let Some(tp) = ev.tuplet { put(&mut m, "tuplet", json!({ "s": tp.s, "e": tp.e, "num": tp.num, "normal": tp.normal })) }
+    if ev.chord { put(&mut m, "notes", ev.notes.iter().map(note_value).collect::<Vec<_>>()) }
+    flag(&mut m, "whole_rest", ev.whole_rest);
+    opt(&mut m, "cross", &ev.cross);
+    opt(&mut m, "look", &ev.look);
+    opt(&mut m, "orn", &ev.orn);
+    opt(&mut m, "orn_end", &ev.orn_end);
+    opt(&mut m, "artic", &ev.artic);
+    opt(&mut m, "tremolo", &ev.tremolo);
+    if ev.fingered > 0 { put(&mut m, "fingered", ev.fingered) }
+    opt(&mut m, "stem", &ev.stem);
+    opt(&mut m, "beams", &ev.beams);
+    opt(&mut m, "beam_group", &ev.beam_group);
+    if let Some(gs) = &ev.graces {
+        put(&mut m, "graces", gs.iter().map(|g| {
+            let mut gm = Map::new();
+            for (k, v) in [("pitch", g.pitch), ("step", g.step), ("alter", g.alter), ("octave", g.octave), ("dn", g.dn), ("pos", g.pos)] { put(&mut gm, k, v) }
+            opt(&mut gm, "acc", &g.acc);
+            opt(&mut gm, "id", &id_value(&g.id));
+            opt(&mut gm, "sel", &g.sel);
+            opt(&mut gm, "grace", &g.grace);
+            Value::Object(gm)
+        }).collect::<Vec<_>>());
+    }
+    opt(&mut m, "voice", &ev.voice);
+    flag(&mut m, "two_voices", ev.two_voices);
+    opt(&mut m, "rest_pos", &ev.rest_pos);
+    opt(&mut m, "clear_above", &ev.clear_above);
+    opt(&mut m, "clear_below", &ev.clear_below);
+    opt(&mut m, "xoff", &ev.xoff);
+    flag(&mut m, "hidden", ev.hidden);
+    Value::Object(m)
+}
+
+pub fn staff_value(st: &Staff) -> Value {
+    let mut m = Map::new();
+    put(&mut m, "name", &st.name);
+    put(&mut m, "clef", &st.clef);
+    put(&mut m, "key", st.key);
+    opt(&mut m, "minor", &st.minor);
+    opt(&mut m, "group", &st.group);
+    opt(&mut m, "folder", &st.folder);
+    opt(&mut m, "octave_mark", &st.octave_mark);
+    opt(&mut m, "track", &st.track);
+    put(&mut m, "part", st.part);
+    put(&mut m, "shift", st.shift);
+    opt(&mut m, "perc_pitch", &st.perc_pitch);
+    put(&mut m, "clef_changes", st.clef_changes.iter().map(|c| json!({ "tick": c.tick, "clef": c.clef })).collect::<Vec<_>>());
+    put(&mut m, "measures", st.measures.iter().map(|b| {
+        let mut bm = Map::new();
+        put(&mut bm, "events", b.events.iter().map(event_value).collect::<Vec<_>>());
+        put(&mut bm, "key", b.key);
+        flag(&mut bm, "key_change", b.key_change);
+        put(&mut bm, "clef", &b.clef);
+        flag(&mut bm, "clef_change", b.clef_change);
+        put(&mut bm, "clefs", b.clefs.iter().map(|(t, tk, c)| json!({ "t": t, "tick": tk, "clef": c })).collect::<Vec<_>>());
+        Value::Object(bm)
+    }).collect::<Vec<_>>());
+    opt(&mut m, "trans", &st.trans);
+    put(&mut m, "texts", st.texts.iter().map(|tx| {
+        let mut tm = Map::new();
+        put(&mut tm, "tick", tx.tick);
+        put(&mut tm, "text", &tx.text);
+        put(&mut tm, "ev", event_value(st.ev(tx.ev)));
+        put(&mut tm, "cc", tx.cc);
+        put(&mut tm, "value", tx.value);
+        opt(&mut tm, "voice", &tx.voice);
+        opt(&mut tm, "custom_mark", &tx.custom_mark);
+        Value::Object(tm)
+    }).collect::<Vec<_>>());
+    put(&mut m, "slurs", st.slurs.iter().map(|s| {
+        let mut sm = Map::new();
+        put(&mut sm, "first", event_value(st.ev(s.first)));
+        put(&mut sm, "last", event_value(st.ev(s.last)));
+        put(&mut sm, "long", s.long);
+        put(&mut sm, "t1", s.t1);
+        opt(&mut sm, "t2", &s.t2);
+        Value::Object(sm)
+    }).collect::<Vec<_>>());
+    put(&mut m, "dynamics", &st.dynamics);
+    put(&mut m, "hairpins", &st.hairpins);
+    opt(&mut m, "dynamics2", &st.dynamics2);
+    opt(&mut m, "hairpins2", &st.hairpins2);
+    put(&mut m, "pedals", &st.pedals);
+    opt(&mut m, "brace", &st.brace);
+    opt(&mut m, "grand_part", &st.grand_part);
+    Value::Object(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn abbreviation_as_set_else_the_usual_one() {
+        let measures = vec![Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }];
+        let mut input = Input {
+            name: "Piano".into(), key: Some(0),
+            notes: vec![InNote { s: 0, e: TPQ, p: 72, ..Default::default() }, InNote { s: 0, e: TPQ, p: 36, ..Default::default() }],
+            ..Default::default()
+        };
+        assert_eq!(build(&[input.clone()], &measures, &Opts::default())[0].short_name(), "Pno.");
+        input.short = Some("Pf.".into());
+        let staves = build(&[input], &measures, &Opts::default());
+        assert_eq!((staves[0].short_name(), staves[1].short.clone()), ("Pf.".to_string(), None));
+    }
+
+    #[test]
+    fn explicit_transposition_overrides_name_and_preserves_keyboard_hands() {
+        let measures = vec![Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }];
+        let mut input = Input {
+            name: "Clarinet".into(), key: Some(0),
+            notes: vec![InNote { s: 0, e: TPQ, p: 60, ..Default::default() }],
+            transposition: Some(Trans { semis: 3, steps: 2, fifths: -3 }), ..Default::default()
+        };
+        let written = Opts { written: true, ..Default::default() };
+        let staves = build(&[input.clone()], &measures, &written);
+        assert_eq!(staves[0].shift, 3);
+        assert_eq!(staves[0].key, -3);
+        assert_eq!(input.notes[0].p, 60);
+        assert_eq!(build(&[input.clone()], &measures, &Opts::default())[0].shift, 0);
+        input.transposition = Some(Trans { semis: 0, steps: 0, fifths: 0 });
+        assert_eq!(build(&[input.clone()], &measures, &written)[0].shift, 0);
+        input.transposition = None;
+        assert_eq!(build(&[input.clone()], &measures, &written)[0].shift, 2);
+        input.name = "Piano".into();
+        input.notes.push(InNote { s: 0, e: TPQ, p: 48, ..Default::default() });
+        input.transposition = Some(Trans { semis: 12, steps: 7, fifths: 0 });
+        let staves = build(&[input], &measures, &written);
+        assert_eq!(staves.len(), 2);
+        for staff in &staves {
+            assert_eq!(staff.shift, 12);
+            assert_eq!(staff.trans.as_ref().unwrap().semis, 12);
+            assert_eq!(staff.measures[0].events.iter().filter(|e| e.chord).count(), 1);
+        }
+    }
+
+    #[test]
+    fn tied_note_keeps_written_piece_values() {
+        let measures = vec![Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }];
+        let input = Input {
+            name: "Violin".into(),
+            notes: vec![InNote { s: 0, e: 2 * TPQ, p: 67, cuts: vec![TPQ / 2], ..Default::default() }],
+            ..Default::default()
+        };
+        let staves = build(&[input], &measures, &Opts::default());
+        let chords: Vec<_> = staves[0].measures[0].events.iter().filter(|e| e.chord).collect();
+        assert_eq!(chords.len(), 2);
+        assert_eq!(chords[0].dur, TPQ / 2);
+        assert_eq!(chords[0].dots, 0);
+        assert!(chords[0].notes[0].tie_start);
+        assert_eq!(chords[1].dur, 3 * TPQ / 2);
+        assert_eq!(chords[1].dots, 1);
+        assert!(chords[1].notes[0].tie_end);
+    }
+
+    #[test]
+    fn split_hand_dynamics_follow_their_explicit_owner() {
+        let lanes = Lanes {
+            by_cc: HashMap::from([(codes::CC_DYNAMICS, vec![Cc { t: 0, v: 96, shape: 0, repeated: false }])]),
+            v2: None,
+        };
+        let owners = HashMap::from([(0, 2)]);
+        let mut upper = Staff::default();
+        let mut lower = Staff::default();
+
+        attach_notation(&mut upper, &lanes, Some(codes::CC_DYNAMICS), true, 0, Some(&owners), Some(1), None);
+        attach_notation(&mut lower, &lanes, Some(codes::CC_DYNAMICS), true, 0, Some(&owners), Some(2), None);
+
+        assert!(upper.dynamics.is_empty());
+        assert_eq!(lower.dynamics, vec![Mark { t: 0, text: "f".into() }]);
+
+        let owners = HashMap::new();
+        attach_notation(&mut upper, &lanes, Some(codes::CC_DYNAMICS), true, 0, Some(&owners), Some(1), None);
+        attach_notation(&mut lower, &lanes, Some(codes::CC_DYNAMICS), true, 0, Some(&owners), Some(2), None);
+
+        assert_eq!(upper.dynamics, vec![Mark { t: 0, text: "f".into() }]);
+        assert!(lower.dynamics.is_empty());
+
+        attach_notation(&mut upper, &lanes, Some(codes::CC_DYNAMICS), true, 0, None, Some(1), None);
+        attach_notation(&mut lower, &lanes, Some(codes::CC_DYNAMICS), true, 0, None, Some(2), None);
+
+        assert_eq!(upper.dynamics, vec![Mark { t: 0, text: "f".into() }]);
+        assert!(lower.dynamics.is_empty());
+    }
+
+    #[test]
+    fn custom_text_mark_replaces_mapped_playback_text() {
+        let input = Input {
+            name: "Violin".into(),
+            notes: vec![InNote { s: 0, e: TPQ, p: 67, ..Default::default() }],
+            cc: Lanes {
+                by_cc: HashMap::from([(18, vec![Cc { t: 0, v: 12, shape: 0, repeated: false }])]),
+                v2: None,
+            },
+            custom_marks: vec![CustomMark {
+                tick: 0, ppq: 0.0, pitch: 67, text: "sempre staccato e leggiero".into(),
+                effect: Some("pizzicato".into()), effect_cc: Some(18), effect_value: Some(12), ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let staves = build(&[input], &[Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }], &Opts::default());
+        assert_eq!(staves[0].texts.len(), 1);
+        assert_eq!(staves[0].texts[0].text, "sempre staccato e leggiero");
+        assert!(staves[0].texts[0].custom_mark.is_some());
+    }
+
+    #[test]
+    fn sfz_text_replaces_only_its_accent_symbol() {
+        let input = Input {
+            name: "Violin".into(),
+            notes: vec![
+                InNote { s: 0, e: TPQ, p: 67, ..Default::default() },
+                InNote { s: TPQ, e: 2 * TPQ, p: 69, ..Default::default() },
+            ],
+            cc: Lanes {
+                by_cc: HashMap::from([(25, vec![Cc { t: 0, v: 8, shape: 0, repeated: false }])]),
+                v2: None,
+            },
+            custom_marks: vec![CustomMark {
+                tick: 0, ppq: 0.0, pitch: 67, text: "sfz".into(),
+                effect: Some("sfz".into()), effect_cc: Some(25), effect_value: Some(8), ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let staves = build(&[input], &[Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }], &Opts::default());
+        let chords: Vec<_> = staves[0].measures[0].events.iter().filter(|e| e.chord).collect();
+        assert!(!chords[0].artic.as_ref().unwrap().iter().any(|a| a == "accent"));
+        assert!(chords[1].artic.as_ref().unwrap().iter().any(|a| a == "accent"));
+        assert_eq!(staves[0].texts[0].text, "sfz");
+    }
+
+    #[test]
+    fn two_notes_of_one_pitch_in_a_voice() {
+        let n = |s: i64, e: i64, twin| InNote { s, e, p: 73, twin, ..Default::default() };
+        let notes = vec![n(0, TPQ, true), n(0, TPQ, false), n(2 * TPQ, 4 * TPQ, false), n(3 * TPQ, 4 * TPQ, true)];
+        let staves = build(&[Input { name: "Flute".into(), notes, ..Default::default() }], &[Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }], &Opts::default());
+        let ev: Vec<&Event> = staves[0].measures[0].events.iter().filter(|e| e.chord).collect();
+        assert_eq!(ev.iter().map(|e| (e.t / TPQ, e.dur / TPQ, e.notes.len())).collect::<Vec<_>>(), [(0, 1, 2), (2, 1, 1), (3, 1, 2)]);
+        assert!(ev[0].notes.iter().filter(|n| n.acc.is_some()).count() < 2, "no accidental twice");
+        assert_eq!(ev[2].notes.iter().map(|n| (n.twin, n.tie_end)).collect::<Vec<_>>(), [(false, true), (true, false)], "the held one tied, not cut");
+    }
+
+    #[test]
+    fn a_double_dotted_value_alone() {
+        let bar = 4 * TPQ;
+        let lens = [7 * TPQ / 16, 7 * TPQ / 8, 7 * TPQ / 4, 7 * TPQ / 2, 7 * TPQ / 8 - 20];
+        let notes = lens.iter().enumerate().map(|(i, &l)| InNote { s: i as i64 * bar, e: i as i64 * bar + l, p: 72, ..Default::default() }).collect();
+        let bars: Vec<Measure> = (0..5).map(|i| Measure { start: i * bar, len: bar, num: 4, den: 4 }).collect();
+        let staves = build(&[Input { name: "Flute".into(), notes, ..Default::default() }], &bars, &Opts::default());
+        let first: Vec<(i64, i64)> = staves[0].measures.iter().map(|m| (m.events[0].dur, m.events[0].dots)).collect();
+        assert_eq!(first[..4], [(lens[0], 2), (lens[1], 2), (lens[2], 2), (lens[3], 2)]);
+        assert_eq!(first[4], (TPQ, 0), "a quarter played short: a quarter");
+    }
+
+    #[test]
+    fn staccato_text_hides_the_dots_it_implies() {
+        let notes = (0..4).map(|i| InNote { s: i * TPQ, e: i * TPQ + TPQ / 2, p: 67 + i, ..Default::default() }).collect();
+        let input = Input {
+            name: "Violin".into(),
+            notes,
+            cc: Lanes { by_cc: HashMap::from([(15, vec![Cc { t: 0, v: 3, shape: 0, repeated: false }])]), v2: None },
+            custom_marks: vec![CustomMark {
+                tick: 0, ppq: 0.0, pitch: 67, text: "sempre stacc.".into(),
+                effect: Some("staccato".into()), effect_cc: Some(15), effect_value: Some(3),
+                upto: Some(3 * TPQ), keep: vec![TPQ - 1], ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let staves = build(&[input], &[Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }], &Opts::default());
+        let dotted: Vec<bool> = staves[0].measures[0].events.iter().filter(|e| e.chord)
+            .map(|e| e.artic.as_ref().unwrap().iter().any(|a| a == "staccato")).collect();
+        // the text's note and the next without, the one with a written dot (keep) and the one past
+        // where the text ends (upto) with
+        assert_eq!(dotted, vec![false, true, false, true]);
+        assert_eq!(staves[0].texts[0].text, "sempre stacc.");
+    }
+
+    #[test]
+    fn custom_text_mark_is_attached_to_a_grand_staff_lower_hand() {
+        let input = Input {
+            name: "Piano".into(),
+            notes: vec![InNote { s: 0, e: TPQ, p: 36, ..Default::default() }],
+            custom_marks: vec![CustomMark {
+                tick: 0, ppq: 0.0, pitch: 36, text: "sempre piano".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let staves = build(&[input], &[Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }], &Opts::default());
+        assert_eq!(staves.len(), 2);
+        assert!(staves[0].texts.is_empty());
+        assert_eq!(staves[1].texts[0].text, "sempre piano");
+    }
+
+    #[test]
+    fn custom_fp_hides_generated_dynamic_marks() {
+        let input = Input {
+            name: "Violin".into(),
+            notes: vec![InNote { s: TPQ, e: 2 * TPQ, p: 67, ..Default::default() }],
+            cc: Lanes {
+                by_cc: HashMap::from([(codes::CC_DYNAMICS, vec![
+                    Cc { t: TPQ - 1, v: 127, shape: 0, repeated: false },
+                    Cc { t: TPQ + 19, v: 127, shape: 1, repeated: false },
+                    Cc { t: TPQ + TPQ / 2 - 1, v: 49, shape: 0, repeated: false },
+                ])]),
+                v2: None,
+            },
+            dyn_cc: Some(codes::CC_DYNAMICS),
+            custom_marks: vec![CustomMark {
+                tick: TPQ, ppq: TPQ as f64, pitch: 67, text: "sempre fp".into(),
+                effect: Some("fp".into()), effect_cc: Some(codes::CC_DYNAMICS), effect_value: Some(127), ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let staves = build(&[input], &[Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }], &Opts::default());
+        assert!(staves[0].dynamics.is_empty());
+        assert_eq!(staves[0].texts.len(), 1);
+        assert_eq!(staves[0].texts[0].text, "sempre fp");
+    }
+
+    #[test]
+    fn drum_kit_uses_five_line_percussion_mapping() {
+        let input = Input {
+            name: "Drum Kit".into(),
+            notes: vec![
+                InNote { s: 0, e: TPQ, p: 36, ..Default::default() },
+                InNote { s: 0, e: TPQ, p: 38, ..Default::default() },
+                InNote { s: 0, e: TPQ, p: 42, ..Default::default() },
+                InNote { s: TPQ, e: 2 * TPQ, p: 53, ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let staves = build(&[input], &[Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }], &Opts::default());
+        assert_eq!(staves[0].clef, "drumset");
+        let chords: Vec<_> = staves[0].measures[0].events.iter().filter(|e| e.chord).collect();
+        assert_eq!(chords[0].notes.iter().map(|n| n.pos).collect::<Vec<_>>(), vec![1, 5, 9]);
+        assert_eq!(chords[0].notes[2].head, Some("drumX"));
+        assert_eq!(chords[1].notes[0].head, Some("drumDiamond"));
+    }
+
+    #[test]
+    fn drums_go_on_to_the_next_hit() {
+        // (a quarter's kick under two 8ths; a half note's cymbal over nothing, into the next bar)
+        let n = |s: i64, e: i64, p: i64| InNote { s, e, p, ..Default::default() };
+        let q = TPQ;
+        let input = |foot: Option<i64>| Input { name: "Drum Kit".into(), notes: vec![InNote { voice: foot, ..n(0, q, 36) }, n(0, q / 2, 42), n(q / 2, q, 42), n(3 * q, 5 * q, 49)], ..Default::default() };
+        let bars = [Measure { start: 0, len: 4 * q, num: 4, den: 4 }, Measure { start: 4 * q, len: 4 * q, num: 4, den: 4 }];
+        let hits = |i: Input| build(&[i], &bars, &Opts::default())[0].measures.iter().flat_map(|m| &m.events).filter(|e| e.chord)
+            .map(|e| (e.tick, e.dur, e.notes.len(), e.notes[0].tie_start, e.stem.unwrap())).collect::<Vec<_>>();
+        assert_eq!(hits(input(None)), [(0, q / 2, 2, false, "up"), (q / 2, q / 2, 1, false, "up"), (3 * q, q, 1, true, "up"), (4 * q, q, 1, false, "up")]);
+        // (in the second voice: its own length, its stem down)
+        assert!(hits(input(Some(2))).contains(&(0, q, 1, false, "down")));
+    }
+
+    #[test]
+    fn a_drum_map_and_a_flam() {
+        let input = Input {
+            name: "Drums".into(), drums: Some("24:1:o:f:-:36;46:9:c:h:c:46".into()),
+            notes: vec![InNote { s: 0, e: TPQ, p: 24, ..Default::default() }, InNote { s: TPQ, e: 2 * TPQ, p: 46, ..Default::default() },
+                        InNote { s: 2 * TPQ - 120, e: 2 * TPQ, p: 38, grace: Some(json!("a")), ..Default::default() }, InNote { s: 2 * TPQ, e: 3 * TPQ, p: 38, ..Default::default() }],
+            ..Default::default()
+        };
+        let staves = build(&[input], &[Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }], &Opts::default());
+        let chords: Vec<_> = staves[0].measures[0].events.iter().filter(|e| e.chord).collect();
+        assert_eq!((chords[0].notes[0].pos, chords[0].stem), (1, Some("down")));
+        assert_eq!((chords[1].notes[0].head, chords[1].notes[0].sign), (Some("drumCircleX"), Some("brassMuteClosed")));
+        assert_eq!((chords[2].graces.as_ref().unwrap()[0].pos, chords[2].graces.as_ref().unwrap()[0].acc), (5, None));
+    }
+}

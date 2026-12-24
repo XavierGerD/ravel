@@ -1,0 +1,10 @@
+[package]
+name = "score_scene"
+version = "0.1.0"
+edition = "2021"
+description = "What every window of the editor shares, whatever draws it: the pages' drawing read, where things are, pixel snapping, the mouse and keys"
+
+[lib]
+
+[dependencies]
+serde_json = "1"

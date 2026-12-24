@@ -1,0 +1,20 @@
+[package]
+name = "ravel_app"
+version = "0.1.0"
+edition = "2021"
+description = "Ravel on its own: the editor on a MIDI file, in a macOS app (docs/HOSTS.md, phase 8)"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+file_host = { path = "../../core/file_host" }
+score_ffi = { path = "../../core/score_ffi" }
+score_host = { path = "../../core/score_host" }
+score_mac = { path = "../../macos/score_mac" }
+
+[profile.release]
+opt-level = 3
+lto = true
+# (no panic = "abort": score_ffi catches a panic in the core, which then errs and leaves the project as it is)

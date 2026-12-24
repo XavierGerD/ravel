@@ -1,0 +1,11 @@
+[package]
+name = "file_host"
+version = "0.1.0"
+edition = "2021"
+description = "A project of its own behind the core's Host trait, on a MIDI file and no DAW: docs/HOSTS.md, phase 8"
+
+[lib]
+
+[dependencies]
+score_host = { path = "../score_host" }
+serde_json = { version = "1", features = ["float_roundtrip"] }    # (a place in seconds read back as it was written)

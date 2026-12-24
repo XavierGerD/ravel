@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Ravel for REAPER</title>
+    <!-- this user's REAPER only: no administrator's password -->
+    <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <volume-check><allowed-os-versions><os-version min="10.13"/></allowed-os-versions></volume-check>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <readme file="fonts.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <choices-outline><line choice="ravel"/></choices-outline>
+    <choice id="ravel" title="Ravel for REAPER"><pkg-ref id="@ID@"/></choice>
+    <pkg-ref id="@ID@" version="@VERSION@">ravel.pkg</pkg-ref>
+    <pkg-ref id="@ID@"><must-close><app id="com.cockos.reaper"/></must-close></pkg-ref>
+</installer-gui-script>

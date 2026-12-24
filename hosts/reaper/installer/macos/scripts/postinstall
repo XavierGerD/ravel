@@ -1,0 +1,21 @@
+#!/bin/sh
+# What an older install (install.sh, before Ravel's package) left in REAPER's resource folder is taken out: the
+# action's script and its block in __startup.lua. The extension has both itself now. The user's MIDI profiles and
+# settings (ScoreEditor/ beside Scripts/) stay. install.sh runs this too.
+# usage, as Installer calls it: postinstall PACKAGE .../REAPER/UserPlugins
+set -eu
+res=$(dirname "$2")
+case "$2" in */UserPlugins) ;; *) echo "not REAPER's UserPlugins folder: $2" >&2; exit 1 ;; esac
+
+if [ -f "$res/Scripts/ScoreEditor/Score Editor.lua" ]; then
+    rm -rf "$res/Scripts/ScoreEditor"
+fi
+startup="$res/Scripts/__startup.lua"
+# (only a whole block: without its last line, nothing says where the user's own lines begin)
+if grep -q '^-- >>> ScoreEditor' "$startup" 2>/dev/null && grep -q '^-- <<< ScoreEditor' "$startup"; then
+    tmp=$(mktemp)
+    awk '/^-- >>> ScoreEditor/ { skip = 1 } !skip { print } /^-- <<< ScoreEditor/ { skip = 0 }' "$startup" > "$tmp"
+    if [ -s "$tmp" ]; then cat "$tmp" > "$startup"; else rm -f "$startup"; fi
+    rm -f "$tmp"
+fi
+exit 0

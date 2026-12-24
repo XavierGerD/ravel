@@ -1,0 +1,19 @@
+[package]
+name = "score_ffi"
+version = "0.1.0"
+edition = "2021"
+description = "The Score Editor's core behind its ScoreCore_* C API, on any platform: docs/HOSTS.md, phase 0"
+
+[lib]
+
+[dependencies]
+score_core = { path = "../score_core" }
+score_host = { path = "../score_host" }
+serde_json = { version = "1", features = ["float_roundtrip"] }    # (numbers read as strtod reads them, as the Lua does)
+
+[dev-dependencies]
+file_host = { path = "../file_host" }     # (the editor on a project of its own: tests/file_host.rs)
+
+[profile.release]
+opt-level = 3
+lto = true
