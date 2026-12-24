@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ravel, a score editor for your DAW</title>
-<meta name="description" content="Ravel turns the MIDI in your DAW into engraved scores you can edit, and gives you control over the MIDI behind every marking. REAPER first, more DAWs to come.">
-<meta property="og:title" content="Ravel, a score editor for your DAW">
-<meta property="og:description" content="Engraved scores inside your DAW, with control over the MIDI behind every marking. REAPER first, more DAWs to come.">
+<title>Ravel, a score editor for your MIDI, in your DAW or on its own</title>
+<meta name="description" content="Ravel turns MIDI into engraved scores you can edit, and gives you control over the MIDI behind every marking. Use it inside REAPER or as a standalone MIDI editor, with more DAWs to come.">
+<meta property="og:title" content="Ravel, a score editor for your MIDI, in your DAW or on its own">
+<meta property="og:description" content="Engraved scores from your MIDI, with control over what’s behind every marking. Inside REAPER or as a standalone MIDI editor, with more DAWs to come.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff5f42'/%3E%3Cellipse cx='12.5' cy='22' rx='6' ry='4.3' transform='rotate(-22 12.5 22)' fill='%232a1030'/%3E%3Crect x='16.6' y='5' width='2' height='16' fill='%232a1030'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -115,13 +115,13 @@ footer p{max-width:62ch}
 </head>
 <body>
 <header class="hero"><div class="in">
-<nav aria-label="Page"><a href="#scores">Scores</a><a href="#midi">MIDI</a><a href="#releases">Releases</a><a href="https://github.com/XavierGerD/ReaperTools">GitHub</a></nav>
+<nav aria-label="Page"><a href="#scores">Scores</a><a href="#midi">MIDI</a><a href="#standalone">Standalone</a><a href="#releases">Releases</a><a href="https://github.com/XavierGerD/ReaperTools">GitHub</a></nav>
 <div class="top">
 <div class="say">
 <h1>Ravel</h1>
-<p class="lede">Beautiful scores, right inside your DAW. Ravel engraves your MIDI as finely drawn pages, ready to edit, print and play from, with full control over the MIDI behind every marking.</p>
+<p class="lede">Beautiful scores, inside your DAW or on their own. Ravel engraves your MIDI as finely drawn pages, ready to edit, print and play from, with full control over the MIDI behind every marking.</p>
 <div class="go"><a class="btn full" href="#releases">Get Ravel</a><a class="btn" href="https://github.com/XavierGerD/ReaperTools">Source on GitHub</a></div>
-<p class="fine">In alpha for REAPER, with more DAWs to come. macOS first, Windows in testing.</p>
+<p class="fine">In alpha for REAPER and as a standalone MIDI editor, with more DAWs to come. macOS first, Windows in testing for REAPER.</p>
 </div>
 <div class="sheet"><img src="score.svg" width="595" height="842" alt="A page engraved by Ravel: Petite valse, for flute, clarinet, harp and strings"></div>
 </div></div></header>
@@ -274,15 +274,25 @@ footer p{max-width:62ch}
 </div>
 </div></section>
 
+<section class="band" id="standalone"><div class="in">
+<h2>A MIDI editor on its own, too</h2>
+<p class="lede">No DAW open, or none at all? Ravel also works as a standalone MIDI editor. Open a MIDI file, edit it as a score, and save it back as MIDI.</p>
+<div class="cols">
+<div><h3>The same editor</h3><p>The same pages, note entry and markings as in REAPER, in a window of their own.</p></div>
+<div><h3>Your file stays a MIDI file</h3><p>Save writes ordinary MIDI that any DAW can open. The layout and markings that MIDI can’t hold go in a small file beside it.</p></div>
+<div><h3>Early days</h3><p>The app is new and runs on macOS. It doesn’t play sound yet: that comes next.</p></div>
+</div>
+</div></section>
+
 <section class="band rel" id="releases"><div class="in">
 <h2>Releases</h2>
 <div class="grid">
-<div id="list"><article><h3>The first release is on its way</h3><p>Ravel is in alpha and there is no download yet. The first version runs in REAPER; other DAWs will follow. Releases will appear here as soon as they are published on GitHub.</p><div class="go"><a class="btn full" href="https://github.com/XavierGerD/ReaperTools/releases">Releases on GitHub</a></div></article></div>
+<div id="list"><article><h3>The first release is on its way</h3><p>Ravel is in alpha and there is no download yet. It’s being built for REAPER and as a standalone app; other DAWs will follow. Releases will appear here as soon as they are published on GitHub.</p><div class="go"><a class="btn full" href="https://github.com/XavierGerD/ReaperTools/releases">Releases on GitHub</a></div></article></div>
 <div>
 <h3>Installing for REAPER on macOS</h3>
 <ol><li>Start REAPER once, then close it.</li><li>Unzip the release and open Terminal in its folder.</li><li>Run <code>./install.sh --only scoreeditor</code></li><li>Start REAPER. The editor opens with it, showing the MIDI items in your project.</li></ol>
 <h3 class="need">What you need today</h3>
-<p>REAPER on macOS 10.13 or later, on Apple silicon or Intel. The music fonts are installed with Ravel.</p>
+<p>macOS 10.13 or later, on Apple silicon or Intel. REAPER too, unless you use the standalone app. The music fonts come with Ravel.</p>
 </div>
 </div></div></section>
 </main>
