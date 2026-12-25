@@ -1,6 +1,6 @@
-# Tests Ravel and builds its two macOS installers: for REAPER, and the app. Each run keeps them as its artifacts.
-# A tag v<version> (the version of hosts/reaper/reaper_mac and hosts/app, in their Cargo.toml) also makes a
-# draft release with both; publishing it is done by hand, on GitHub.
+# Tests Ravel and builds its packages: on macOS for REAPER and the app, on Windows for REAPER. Each run keeps them
+# as its artifacts. A tag v<version> (the version of hosts/reaper/reaper_mac, hosts/reaper/score_view and hosts/app,
+# in their Cargo.toml) also makes a draft release with all three; publishing it is done by hand, on GitHub.
 name: Build
 
 on:
@@ -23,7 +23,7 @@ jobs:
       - name: Check the tag against the versions
         if: github.ref_type == 'tag'
         run: |
-          for crate in hosts/reaper/reaper_mac hosts/app; do
+          for crate in hosts/reaper/reaper_mac hosts/reaper/score_view hosts/app; do
             version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$crate/Cargo.toml" | head -1)
             [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::Tag $GITHUB_REF_NAME, but $crate is version $version"; exit 1; }
           done
@@ -56,16 +56,52 @@ jobs:
             hosts/app/build/*.pkg
           if-no-files-found: error
 
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      # (the core is tested on macOS; here what only Windows builds)
+      - name: Test
+        run: |
+          foreach ($crate in 'hosts/reaper/reaper_host', 'hosts/reaper/score_view') {
+            Write-Output "::group::$crate"
+            Push-Location $crate
+            cargo test --locked
+            $code = $LASTEXITCODE
+            Pop-Location
+            Write-Output "::endgroup::"
+            if ($code -ne 0) { exit $code }
+          }
+
+      - name: Build the REAPER package
+        run: ./hosts/reaper/installer/windows/build_zip.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ravel-Windows
+          path: hosts/reaper/installer/out/*.zip
+          if-no-files-found: error
+
   release:
     if: github.ref_type == 'tag'
-    needs: macos
+    needs: [macos, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Ravel-macOS
+          pattern: Ravel-*
           path: packages
 
       - name: Draft the release
@@ -73,5 +109,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          find packages -name '*.pkg' -print0 |
+          find packages \( -name '*.pkg' -o -name '*.zip' \) -print0 |
             xargs -0 gh release create "$GITHUB_REF_NAME" --draft --prerelease --verify-tag --generate-notes --title "Ravel ${GITHUB_REF_NAME#v}"

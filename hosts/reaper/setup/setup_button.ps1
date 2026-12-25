@@ -287,8 +287,10 @@ try {
     Wait-For 'the check' 120 $p { Test-Path (Join-Path $vout 'result.txt') } | Out-Null
     Start-Sleep -Seconds 2
     $main = [RW]::TopWindows([uint32]$p.Id) | Where-Object { [RW]::Class($_) -eq 'REAPERwnd' } | Select-Object -First 1
-    New-Item -ItemType Directory -Force (Join-Path $root 'tests\out') | Out-Null
-    if ($main) { [RW]::Capture($main, (Join-Path $root 'tests\out\toolbar.png')); 'Screenshot: tests\out\toolbar.png' }
+    # (in the repository, tests\out; from the release's zip, which has no tests, the work folder)
+    $shots = if (Test-Path (Join-Path $root 'tests')) { Join-Path $root 'tests\out' } else { $Work }
+    New-Item -ItemType Directory -Force $shots | Out-Null
+    if ($main) { $png = Join-Path $shots 'toolbar.png'; [RW]::Capture($main, $png); "Screenshot: $png" }
     Get-Content (Join-Path $vout 'result.txt')
 } finally {
     Stop-Throwaway $p (Join-Path $vout 'quit.txt')

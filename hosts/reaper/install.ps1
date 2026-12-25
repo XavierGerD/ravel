@@ -1,6 +1,8 @@
 # Copies the Score Editor into REAPER's resource folder and adds the startup block to
-# Scripts\__startup.lua (registers the action and opens the editor at startup).
-# -Uninstall takes the script and the startup block out.
+# Scripts\__startup.lua (registers the action and opens the editor at startup). Run from the repository
+# (builds the score view with Rust) or from the release's zip (installer\windows\build_zip.ps1: the score
+# view built, the fonts in fonts\ beside this script).
+# -Uninstall takes the script, the startup block and the score view out (the fonts stay).
 param([string]$ResourcePath = (Join-Path $env:APPDATA 'REAPER'), [switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
 $src = Join-Path $PSScriptRoot 'scripts'
@@ -20,6 +22,12 @@ function Remove-StartupBlock($name) {
 if ($Uninstall) {
     if (Test-Path $dest) { Remove-Item $dest -Recurse -Force; "Removed: $dest" }
     Remove-StartupBlock 'ScoreEditor'
+    # (a running REAPER holds it: renamed aside, taken out by the next install)
+    $view = Join-Path $ResourcePath 'UserPlugins\reaper_score_view.dll'
+    if (Test-Path $view) {
+        try { Remove-Item $view -Force -ErrorAction Stop; "Removed: $view" }
+        catch { Move-Item $view ($view + '.old' + (Get-Date -Format 'yyyyMMddHHmmss')) -Force; "REAPER is running: the score view goes at its next start" }
+    }
     'Done. The removed actions stay in the Action list until you remove them there.'
     return
 }
@@ -30,7 +38,9 @@ Copy-Item (Join-Path $src 'ScoreEditor') (Join-Path $ResourcePath 'Scripts') -Re
 
 # the bundled music fonts, installed per-user and loaded into this session, so that REAPER's gfx
 # (GDI) finds them now, not only from the next sign-in, as the native view (DirectWrite) does
-& (Join-Path $PSScriptRoot 'setup\install_fonts.ps1')
+$fonts = Join-Path $PSScriptRoot 'fonts'                # the zip's; else assets\fonts, in the repository
+if (Test-Path $fonts) { & (Join-Path $PSScriptRoot 'setup\install_fonts.ps1') -FontSrc $fonts }
+else { & (Join-Path $PSScriptRoot 'setup\install_fonts.ps1') }
 
 $text = if (Test-Path $startup) { [IO.File]::ReadAllText($startup) } else { '' }
 $block = [IO.File]::ReadAllText((Join-Path $src 'startup_block.lua'))
@@ -56,7 +66,7 @@ $view = Join-Path $PSScriptRoot 'score_view'
 $cargo = Get-Command cargo -ErrorAction SilentlyContinue
 if (-not $cargo -and (Test-Path (Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'))) { $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe' }
 $dll = Join-Path $PSScriptRoot 'dist\UserPlugins\reaper_score_view.dll'
-if ($cargo) {
+if ($cargo -and (Test-Path (Join-Path $view 'Cargo.toml'))) {   # (the zip has no sources: its copy is used)
     # (cargo's own progress shown: built quietly, the window looked finished and was closed halfway
     # through, leaving REAPER the old view, 2026-11-09)
     'Building the score view: a minute or more after an update. Keep this window open until the install ends.'
@@ -89,6 +99,8 @@ if (Test-Path $dll) {
         }
         "Installed: $to"
     }
+} else {
+    Write-Warning "No score view to install ($dll): install Rust (rustup.rs) and run this again, or use the release's zip"
 }
 
 # the toolbar button and a shortcut (Windows has no extension for REAPER's toolbar API): once

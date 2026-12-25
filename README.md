@@ -4,15 +4,17 @@ A score editor for your MIDI: it engraves it as pages you can edit, and writes y
 It works inside REAPER (there its action and button are called *Score Editor*) and as an app of its own, on MIDI files.
 In alpha; macOS first, Windows in testing for REAPER. The site: [docs/index.html](docs/index.html).
 
-## Install (macOS 10.13 or later)
+## Install
 
-Open a package from the [releases](https://github.com/XavierGerD/ravel/releases):
+From the [releases](https://github.com/XavierGerD/ravel/releases):
 
-- `Ravel-REAPER-<version>-macOS.pkg`: Ravel in REAPER. Start REAPER once before.
+- `Ravel-REAPER-<version>-macOS.pkg` (macOS 10.13 or later): Ravel in REAPER. Start REAPER once before.
 - `Ravel-<version>-macOS.pkg`: the app.
+- `Ravel-REAPER-<version>-Windows.zip` (64-bit Windows): Ravel in REAPER. Unzip it, start REAPER once and close it,
+  then run `Install.cmd`; its `README.txt` says the rest.
 
-They aren't signed yet, so macOS blocks a downloaded one the first time: System Settings > Privacy & Security >
-Open Anyway.
+They aren't signed yet, so macOS blocks a downloaded package the first time: System Settings > Privacy & Security >
+Open Anyway. Windows may warn about the zip's files the same way.
 
 ## Folders
 
@@ -56,13 +58,14 @@ With the Xcode command line tools and Rust, both macOS targets installed
 | `hosts/app/build_mac.sh` | the app, `hosts/app/build/Ravel.app` |
 | `hosts/app/installer/build_pkg.sh` | builds it and its package, in `hosts/app/build/` |
 
-On Windows, `hosts\reaper\install.ps1` builds the extension with Rust and installs it.
+On Windows, `hosts\reaper\install.ps1` builds the extension with Rust and installs it, and
+`hosts\reaper\installer\windows\build_zip.ps1` builds it and its zip, in `hosts\reaper\installer\out\`.
 
 ## Releasing
 
-GitHub tests and builds every push to `main`, and keeps both packages as the run's artifact. To release, set the same
-`version` in `hosts/reaper/reaper_mac/Cargo.toml` and `hosts/app/Cargo.toml`, commit, and push the tag `v<version>`:
-GitHub builds a draft release with both packages. Once published there, it shows on the site by itself.
+GitHub tests and builds every push to `main`, on macOS and Windows, and keeps the packages as the run's artifacts. To
+release, set the same `version` in `hosts/reaper/reaper_mac/Cargo.toml`, `hosts/reaper/score_view/Cargo.toml` and
+`hosts/app/Cargo.toml`, commit, and push the tag `v<version>`: GitHub builds a draft release with the three packages. Once published there, it shows on the site by itself.
 
 ## Tests
 
