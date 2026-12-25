@@ -141,6 +141,30 @@ thread_local! {
     static MENU_AT: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
 }
 
+/// Ravel's own app's window (hosts/app): a main window of its own (in the taskbar, minimized and maximized), with
+/// the app's menu bar, its icon, its close box asking the app first, in place of one REAPER owns
+#[derive(Clone, Copy)]
+pub struct Own {
+    /// its menu bar, made anew each time the window is (destroyed with it)
+    pub menu: fn() -> HMENU,
+    pub icon: HICON,
+    /// a command of the menu bar
+    pub command: fn(u16),
+    /// its close box (Alt+F4): whether it may close (the file saved, or not to be)
+    pub closing: fn() -> bool,
+    /// a menu of the bar about to open: its items brought up to date
+    pub opening: fn(HMENU),
+}
+
+thread_local! {
+    static OWN: Cell<Option<Own>> = const { Cell::new(None) };
+}
+
+/// The window from now on the app's own (`Own`)
+pub fn own(o: Own) {
+    OWN.set(Some(o))
+}
+
 /// (the real REAPER's check) the timer that looks for the menu shown over the window
 const MENU_TIMER: usize = 0x5E5;
 
@@ -595,9 +619,10 @@ fn open(o: &Open) {
     let title = wide(&o.title);
     let main = HWND(api().main as *mut c_void);
     unsafe {
-        let style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_CLIPCHILDREN;
+        let own = OWN.get();
+        let style = if own.is_some() { WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN } else { WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_CLIPCHILDREN };
         let mut r = RECT { left: 0, top: 0, right: o.w, bottom: o.h };
-        let _ = AdjustWindowRectEx(&mut r, style, false, WINDOW_EX_STYLE::default());
+        let _ = AdjustWindowRectEx(&mut r, style, own.is_some(), WINDOW_EX_STYLE::default());
         let made = CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             CLASS,
@@ -607,8 +632,8 @@ fn open(o: &Open) {
             o.y,
             r.right - r.left,
             r.bottom - r.top,
-            main,
-            HMENU::default(),
+            if own.is_some() { HWND::default() } else { main },
+            own.map_or(HMENU::default(), |o| (o.menu)()),
             HINSTANCE(HINST.get() as *mut c_void),
             None,
         );
@@ -616,6 +641,11 @@ fn open(o: &Open) {
             crate::log("couldn't make the editor's window");
             return;
         };
+        if let Some(o) = own.filter(|o| !o.icon.is_invalid()) {
+            for size in [ICON_BIG, ICON_SMALL] {
+                SendMessageW(h, WM_SETICON, WPARAM(size as usize), LPARAM(o.icon.0 as isize));
+            }
+        }
         WIN.set(h.0 as isize);
         hook(true);
         if o.docked && api().dock_add.is_some() {
@@ -734,10 +764,23 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
             LRESULT(0)
         }
-        // (its close box; a docker's close: IDCANCEL)
+        // (its close box; a docker's close: IDCANCEL; the app's: once it says so)
         WM_CLOSE => {
-            if h == hwnd() {
+            if h == hwnd() && OWN.get().is_none_or(|o| (o.closing)()) {
                 closed_by_user();
+            }
+            LRESULT(0)
+        }
+        // (the app's menu bar)
+        WM_COMMAND if lp.0 == 0 && wp.0 & 0xFFFF != 2 && OWN.get().is_some() => {
+            if let Some(o) = OWN.get() {
+                (o.command)((wp.0 & 0xFFFF) as u16);
+            }
+            LRESULT(0)
+        }
+        WM_INITMENUPOPUP if OWN.get().is_some() => {
+            if let Some(o) = OWN.get() {
+                (o.opening)(HMENU(wp.0 as *mut c_void));
             }
             LRESULT(0)
         }

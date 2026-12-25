@@ -8,8 +8,8 @@ fn main() {
         std::process::exit(2);
     }
     let text = std::fs::read_to_string(&args[1]).expect("couldn't read the dump");
-    let d = reaper_score_view::offscreen::parse_dump(&text);
-    if let Err(e) = reaper_score_view::offscreen::render_png(&d, &args[2]) {
+    let d = score_win::offscreen::parse_dump(&text);
+    if let Err(e) = score_win::offscreen::render_png(&d, &args[2]) {
         eprintln!("render failed: {e}");
         std::process::exit(1);
     }

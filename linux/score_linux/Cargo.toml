@@ -1,0 +1,21 @@
+[package]
+name = "score_linux"
+version = "0.1.0"
+edition = "2021"
+description = "The editor's drawing, its view and its window's mouse and keys on Linux, for any host (REAPER's extension, the app): drawn in software (tiny-skia), the fonts read by ttf-parser"
+publish = false
+
+[lib]
+
+[dependencies]
+score_core = { path = "../../core/score_core" }
+score_ffi = { path = "../../core/score_ffi" }
+score_scene = { path = "../../core/score_scene" }
+serde_json = "1"
+tiny-skia = "0.12"
+ttf-parser = "0.25"
+fontdb = "0.24"
+
+[dev-dependencies]
+file_host = { path = "../../core/file_host" }
+score_host = { path = "../../core/score_host" }

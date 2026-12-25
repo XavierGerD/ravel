@@ -11,8 +11,11 @@ members = [
     "macos/score_mac",
     "hosts/app",
     "hosts/reaper/reaper_host",
+    "hosts/reaper/reaper_linux",
     "hosts/reaper/reaper_mac",
     "hosts/reaper/score_view",
+    "windows/score_win",
+    "linux/score_linux",
 ]
 exclude = ["hosts/reaper/window_spike"]    # (a spike, built on its own)
 

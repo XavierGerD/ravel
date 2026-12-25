@@ -1,0 +1,18 @@
+[package]
+name = "reaper_linux"
+version = "0.1.0"
+edition = "2021"
+description = "REAPER's extension on Linux: the editor's window and drawing (linux/score_linux) in a SWELL window, on REAPER's host"
+publish = false
+
+[lib]
+# (hosts/reaper/build_linux.sh: libreaper_linux.so -> reaper_ScoreEditor.so)
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+score_core = { path = "../../../core/score_core" }
+score_ffi = { path = "../../../core/score_ffi" }
+score_scene = { path = "../../../core/score_scene" }
+score_linux = { path = "../../../linux/score_linux" }
+reaper_host = { path = "../reaper_host" }
+tiny-skia = "0.12"

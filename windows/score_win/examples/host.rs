@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use score_scene::geometry::{self, View};
 use score_scene::format;
-use reaper_score_view::{offscreen, window};
+use score_win::{offscreen, window};
 use windows::core::w;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;

@@ -1,7 +1,7 @@
 #!/bin/sh
 # What an older install (install.sh, before Ravel's package) left in REAPER's resource folder is taken out: the
 # action's script and its block in __startup.lua. The extension has both itself now. The user's MIDI profiles and
-# settings (ScoreEditor/ beside Scripts/) stay. install.sh runs this too.
+# settings (ScoreEditor/ beside Scripts/) stay. install.sh does the same.
 # usage, as Installer calls it: postinstall PACKAGE .../REAPER/UserPlugins
 set -eu
 res=$(dirname "$2")
