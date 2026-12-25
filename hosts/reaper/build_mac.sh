@@ -12,16 +12,16 @@ mkdir -p "$(dirname "$out")"
 root=$(cd "$here/../.." && pwd)
 CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s' "--remap-path-prefix=$HOME=/build" "--remap-path-prefix=$root=/ravel")
 export CARGO_ENCODED_RUSTFLAGS
-for target in aarch64-apple-darwin x86_64-apple-darwin; do
-    MACOSX_DEPLOYMENT_TARGET=10.13 cargo build --release --manifest-path "$here/reaper_mac/Cargo.toml" --target "$target"
-done
-lipo -create "$here/reaper_mac/target/aarch64-apple-darwin/release/libreaper_mac.a" \
-    "$here/reaper_mac/target/x86_64-apple-darwin/release/libreaper_mac.a" \
-    -output "$here/reaper_mac/target/libreaper_mac_universal.a"
+# (the architectures in one cargo: built side by side)
+MACOSX_DEPLOYMENT_TARGET=10.13 cargo build --release --manifest-path "$here/reaper_mac/Cargo.toml" \
+    --target aarch64-apple-darwin --target x86_64-apple-darwin
+lipo -create "$root/target/aarch64-apple-darwin/release/libreaper_mac.a" \
+    "$root/target/x86_64-apple-darwin/release/libreaper_mac.a" \
+    -output "$root/target/libreaper_mac_universal.a"
 clang -arch arm64 -arch x86_64 -mmacosx-version-min=10.13 -O2 -Wall -Wextra -fobjc-arc \
     -I "$mac" -dynamiclib -Wl,-S -install_name @rpath/reaper_ScoreEditor.dylib \
     -fvisibility=hidden -framework Cocoa -framework CoreText -framework ImageIO \
     -o "$out" "$here/extension/reaper_ScoreEditor.m" "$mac/score_mac.m" "$mac/score_window.m" "$mac/score_export.m" \
-    "$here/reaper_mac/target/libreaper_mac_universal.a"
+    "$root/target/libreaper_mac_universal.a"
 codesign --force --sign - "$out"
 echo "Built: $out"

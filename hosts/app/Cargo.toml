@@ -13,8 +13,3 @@ file_host = { path = "../../core/file_host" }
 score_ffi = { path = "../../core/score_ffi" }
 score_host = { path = "../../core/score_host" }
 score_mac = { path = "../../macos/score_mac" }
-
-[profile.release]
-opt-level = 3
-lto = true
-# (no panic = "abort": score_ffi catches a panic in the core, which then errs and leaves the project as it is)

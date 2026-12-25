@@ -13,7 +13,7 @@ from luaenv import runtime, to_lua, to_py  # noqa: E402
 CORE = ROOT / "core" / "score_core"
 cargo = Path.home() / ".cargo" / "bin" / "cargo.exe"
 subprocess.run([str(cargo), "build", "--release", "--example", "check", "-q"], cwd=CORE, check=True)
-exe = CORE / "target" / "release" / "examples" / "check.exe"
+exe = ROOT / "target" / "release" / "examples" / "check.exe"
 
 lua = runtime()
 T = lua.eval('(require("score_theory"))')

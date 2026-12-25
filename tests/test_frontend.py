@@ -144,7 +144,7 @@ MOCK.ext["ScoreEditor/page"] = "1"; MOCK.ext["ScoreEditor/no_smooth"] = "1"
     NV = LONG + "MOCK.native_view()\n"
     out_dir = tempfile.mkdtemp().replace("\\", "/")     # (forward slashes: the path goes into a Lua string)
     # what it was sent, drawn by the extension's own drawing into a PNG (when it's built)
-    render = ROOT / "hosts" / "reaper" / "score_view" / "target" / "release" / "examples" / "render.exe"
+    render = ROOT / "target" / "release" / "examples" / "render.exe"
     if render.exists():
         import subprocess
         lua, mock, err = run(NV + 'MOCK.projext["ScoreEditor/credit_title"] = "Symphony No. 1"', frames=12,
@@ -219,7 +219,7 @@ MOCK.native_view()
               and stems.count(round(0.12 * 27)) >= 8, (gaps, weights, sorted(set(offs)), sorted(stems)))
     # the view in a window of its own titled Score Editor, off the screen (examples/host): attached,
     # drawn on the GPU, the wheel, Ctrl+wheel, middle and Alt drags moving it, the rest the window's
-    host = ROOT / "hosts" / "reaper" / "score_view" / "target" / "release" / "examples" / "host.exe"
+    host = ROOT / "target" / "release" / "examples" / "host.exe"
     if render.exists() and host.exists():
         r = subprocess.run([str(host), f"{out_dir}/view.txt"], capture_output=True, text=True, timeout=60)
         check("...in a window: attached, drawn on the GPU, panned and zoomed there (examples/host)",

@@ -262,7 +262,8 @@ class CargoSuite(Suite):
         return found
 
     def prints(self, read):
-        out = {"(Python, packages, system, variables)": surroundings(), "(rustc)": tool_version("rustc", "-vV"), **tree("assets")}
+        out = {"(Python, packages, system, variables)": surroundings(), "(rustc)": tool_version("rustc", "-vV"), **tree("assets"),
+               **{p: file_print(p) for p in ("Cargo.toml", "Cargo.lock", ".cargo/config.toml")}}      # (the workspace's)
         for c in self.crates():
             out.update(tree(c.relative_to(ROOT).as_posix()))
         return out

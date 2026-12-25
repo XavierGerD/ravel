@@ -86,7 +86,7 @@ $results = Join-Path $out 'results.txt'
 New-Item -ItemType Directory -Force (Join-Path $root 'tests\out') | Out-Null
 if (Test-Path $results) { Get-Content $results -Encoding UTF8 } else { 'no results.txt' }
 $dump = Join-Path $out 'frame.txt'
-$render = Join-Path $root 'hosts\reaper\score_view\target\release\examples\render.exe'
+$render = Join-Path $root 'target\release\examples\render.exe'
 if ((Test-Path $dump) -and (Test-Path $render)) {
     $png = Join-Path $root 'tests\out\reaper_frame.png'
     & $render $dump $png | Out-Null

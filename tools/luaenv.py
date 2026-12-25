@@ -19,12 +19,12 @@ def core_crate():
     Rosetta, can't load an arm64 library)"""
     if sys.platform == "win32":
         crate = ROOT / "hosts" / "reaper" / "score_view"
-        return crate, crate / "target" / "release" / "reaper_score_view.dll", ["build", "--release"]
+        return crate, ROOT / "target" / "release" / "reaper_score_view.dll", ["build", "--release"]
     crate = ROOT / "hosts" / "reaper" / "reaper_host"
     if sys.platform == "darwin":
         target = {"x86_64": "x86_64-apple-darwin", "arm64": "aarch64-apple-darwin"}.get(platform.machine(), "aarch64-apple-darwin")
-        return crate, crate / "target" / target / "release" / "libreaper_host.dylib", ["build", "--release", "--target", target]
-    return crate, crate / "target" / "release" / "libreaper_host.so", ["build", "--release"]
+        return crate, ROOT / "target" / target / "release" / "libreaper_host.dylib", ["build", "--release", "--target", target]
+    return crate, ROOT / "target" / "release" / "libreaper_host.so", ["build", "--release"]
 
 
 CRATE, DLL, BUILD = core_crate()

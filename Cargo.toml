@@ -1,0 +1,22 @@
+# Ravel's crates, built together: one Cargo.lock and one target/ here, so what they share (the core, serde) is
+# compiled once for all of them. A crate is still built or tested from its own folder, or with --manifest-path.
+[workspace]
+resolver = "2"
+members = [
+    "core/file_host",
+    "core/score_core",
+    "core/score_ffi",
+    "core/score_host",
+    "core/score_scene",
+    "macos/score_mac",
+    "hosts/app",
+    "hosts/reaper/reaper_host",
+    "hosts/reaper/reaper_mac",
+    "hosts/reaper/score_view",
+]
+exclude = ["hosts/reaper/window_spike"]    # (a spike, built on its own)
+
+[profile.release]
+opt-level = 3
+lto = "thin"    # (some 10 s a library and an architecture; fat LTO, lto = true, took a minute)
+# (no panic = "abort": score_ffi catches a panic in the core, which then errs and leaves the project as it is)

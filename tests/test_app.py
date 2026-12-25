@@ -24,7 +24,7 @@ subprocess.run(native + ["/usr/bin/clang", "-arch", arch, "-mmacosx-version-min=
                 "-framework", "Cocoa", "-framework", "CoreText", "-framework", "ImageIO",
                 "-framework", "AVFoundation", "-framework", "AudioToolbox", "-framework", "CoreMIDI", "-o", str(out / "app_window"),
                 str(ROOT / "tests" / "app_window.m"), str(app / "appkit" / "ravel_app.m"), str(app / "appkit" / "ravel_sound.m"),
-                *[str(mac / f) for f in ("score_mac.m", "score_window.m", "score_export.m")], str(app / "target" / "libravel_app.a")], check=True)
+                *[str(mac / f) for f in ("score_mac.m", "score_window.m", "score_export.m")], str(ROOT / "target" / "libravel_app.a")], check=True)
 
 fails = 0
 def check(what, ok, got=""):

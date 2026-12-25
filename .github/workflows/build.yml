@@ -34,6 +34,13 @@ jobs:
           rustup default stable
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
+      # what earlier runs compiled of the crates.io crates (target/ and cargo's downloads), kept by GitHub: saved by
+      # main's runs, read by every run (Ravel's own crates still compiled, but once a kind of build: the workspace,
+      # Cargo.toml)
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Test
         run: |
           for crate in core/score_core core/score_host core/score_scene core/score_ffi core/file_host macos/score_mac; do
@@ -69,6 +76,13 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+
+      # what earlier runs compiled of the crates.io crates (target/ and cargo's downloads), kept by GitHub: saved by
+      # main's runs, read by every run (Ravel's own crates still compiled, but once a kind of build: the workspace,
+      # Cargo.toml)
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # (the core is tested on macOS; here what only Windows builds)
       - name: Test

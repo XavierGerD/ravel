@@ -13,14 +13,14 @@ $m = Select-String -Path (Join-Path $view 'Cargo.toml') -Pattern '^version = "(.
 $version = $m.Matches[0].Groups[1].Value
 
 if (-not $NoBuild) {
-    # from its folder, for its .cargo\config.toml (the C runtime linked in); the builder's own folders kept out of
+    # from its folder, under the repository's .cargo\config.toml (the C runtime linked in); the builder's own folders kept out of
     # the DLL (panic messages name source files), added to that file's flags
     $remap = "target.x86_64-pc-windows-msvc.rustflags=['--remap-path-prefix=$env:USERPROFILE=/build', '--remap-path-prefix=$repo=/ravel']"
     Push-Location $view
     try { cargo build --release --locked --config $remap } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
     New-Item -ItemType Directory -Force (Split-Path $dll) | Out-Null
-    Copy-Item (Join-Path $view 'target\release\reaper_score_view.dll') $dll -Force
+    Copy-Item (Join-Path $repo 'target\release\reaper_score_view.dll') $dll -Force
 }
 if (-not (Test-Path $dll)) { throw "No score view in ${dll}: leave out -NoBuild" }
 $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll))

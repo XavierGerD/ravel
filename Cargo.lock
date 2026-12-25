@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "file_host"
+version = "0.1.0"
+dependencies = [
+ "score_host",
+ "serde_json",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -33,11 +41,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "ravel_app"
+version = "0.1.0"
+dependencies = [
+ "file_host",
+ "score_ffi",
+ "score_host",
+ "score_mac",
+]
+
+[[package]]
 name = "reaper_host"
 version = "0.1.0"
 dependencies = [
  "score_ffi",
  "score_host",
+]
+
+[[package]]
+name = "reaper_mac"
+version = "0.1.0"
+dependencies = [
+ "reaper_host",
+ "score_mac",
 ]
 
 [[package]]
@@ -65,6 +91,7 @@ dependencies = [
 name = "score_ffi"
 version = "0.1.0"
 dependencies = [
+ "file_host",
  "score_core",
  "score_host",
  "serde_json",
@@ -73,6 +100,16 @@ dependencies = [
 [[package]]
 name = "score_host"
 version = "0.1.0"
+
+[[package]]
+name = "score_mac"
+version = "0.1.0"
+dependencies = [
+ "score_core",
+ "score_ffi",
+ "score_scene",
+ "serde_json",
+]
 
 [[package]]
 name = "score_scene"

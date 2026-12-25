@@ -1,4 +1,0 @@
-# the C runtime linked in: the DLL needs nothing installed beside REAPER; built the same
-# bytes from the same sources (no time stamp: the copy in dist changes only when they do)
-[target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/Brepro"]

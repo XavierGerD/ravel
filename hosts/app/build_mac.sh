@@ -15,19 +15,21 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$here/Cargo.toml" | head -1)
 # (the builder's own folders kept out of the binary, as hosts/reaper/build_mac.sh does)
 CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s' "--remap-path-prefix=$HOME=/build" "--remap-path-prefix=$root=/ravel")
 export CARGO_ENCODED_RUSTFLAGS
-libs= flags=
+targets= libs= flags=
 for a in $archs; do
     target=$([ $a = arm64 ] && echo aarch64 || echo x86_64)-apple-darwin
-    MACOSX_DEPLOYMENT_TARGET=10.13 cargo build --release --manifest-path "$here/Cargo.toml" --target "$target"
-    libs="$libs $here/target/$target/release/libravel_app.a"
+    targets="$targets --target $target"
+    libs="$libs $root/target/$target/release/libravel_app.a"
     flags="$flags -arch $a"
 done
+# (the architectures in one cargo: built side by side)
+MACOSX_DEPLOYMENT_TARGET=10.13 cargo build --release --manifest-path "$here/Cargo.toml" $targets
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-lipo -create $libs -output "$here/target/libravel_app.a"
+lipo -create $libs -output "$root/target/libravel_app.a"
 clang $flags -mmacosx-version-min=10.13 -O2 -Wall -Wextra -fobjc-arc -Wl,-S -framework Cocoa -framework CoreText -framework ImageIO \
     -framework AVFoundation -framework AudioToolbox -framework CoreMIDI \
     -o "$app/Contents/MacOS/Ravel" "$here/appkit/main.m" "$here/appkit/ravel_app.m" "$here/appkit/ravel_sound.m" "$mac/score_mac.m" "$mac/score_window.m" "$mac/score_export.m" \
-    "$here/target/libravel_app.a"
+    "$root/target/libravel_app.a"
 sed "s/@VERSION@/$version/g" "$here/appkit/Info.plist" > "$app/Contents/Info.plist"
 cp "$here/appkit/Ravel.icns" "$app/Contents/Resources/"
 cp "$here/../../assets/fonts/Leland-LICENSE.txt" "$here/../../assets/fonts/Lucide-LICENSE.txt" "$app/Contents/Resources/"

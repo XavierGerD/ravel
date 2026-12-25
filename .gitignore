@@ -14,3 +14,6 @@ hosts/*/installer/out/
 
 # the extensions, built (hosts/reaper/build_mac.sh, install.ps1)
 hosts/reaper/dist/
+
+# the crates, built (Cargo.toml: one target for all of them)
+/target/

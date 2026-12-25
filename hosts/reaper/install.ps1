@@ -79,7 +79,7 @@ if ($cargo -and (Test-Path (Join-Path $view 'Cargo.toml'))) {   # (the zip has n
         $remap = @('--config', "target.x86_64-pc-windows-msvc.rustflags=['--remap-path-prefix=$env:USERPROFILE=/build', '--remap-path-prefix=$repo=/ravel']")
     }
     try { & $cargo build --release @remap } finally { Pop-Location }
-    $built = Join-Path $view 'target\release\reaper_score_view.dll'
+    $built = Join-Path $repo 'target\release\reaper_score_view.dll'    # (the workspace's: Cargo.toml)
     if ($LASTEXITCODE -eq 0 -and (Test-Path $built)) { Copy-Item $built $dll -Force }
     else { Write-Warning "The score view didn't build: the copy in dist is installed" }
 }

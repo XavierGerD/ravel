@@ -13,8 +13,3 @@ score_ffi = { path = "../../core/score_ffi" }
 score_core = { path = "../../core/score_core" }
 score_scene = { path = "../../core/score_scene" }
 serde_json = "1"
-
-[profile.release]
-opt-level = 3
-lto = true
-# (no panic = "abort": score_ffi catches a panic in the core, which then errs and leaves the work to Lua)
