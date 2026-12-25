@@ -4,7 +4,7 @@
 //! read from, hashed, so a track is read again only when its key moved (its name, folders,
 //! Score Editor data, items and their takes, MIDI, selection; a hand's other hands'
 //! too; the tempo map; and how many times the profiles were read again, `profiles`: what differs
-//! from the MIDI and which notes are keyswitches go by them; 0 with the notation lanes off). tests/test_collect_core.py checks the keys move when what's read does.
+//! from the MIDI and which notes are keyswitches go by them; 0 with the notation lanes off). score_ffi/tests/collect.rs checks the keys move when what's read does.
 
 use std::hash::{Hash, Hasher};
 

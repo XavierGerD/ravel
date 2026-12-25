@@ -1,7 +1,7 @@
 """The score's right-click menus and T, K and Q's, opened and done by the core (docs/HOSTS.md phase 7
 step 3, the actions' sixteenth group; score_core/src/score_menus.rs): what each offers for what is under the
 mouse or selected, the item picked done as one step, nothing done when the menu is closed. The notes', the
-staves' and the bars' items themselves: test_editing.py, test_radial.py, test_native_menus.py."""
+staves' and the bars' items themselves: score_ffi/tests/edit_*.rs, test_radial.py, test_native_menus.py."""
 import sys
 
 from test_editing import SETUP, Session, bar_point, names_x

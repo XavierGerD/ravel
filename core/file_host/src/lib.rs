@@ -45,8 +45,8 @@ impl Ids {
     }
 }
 
-/// an undo step: its name, the project after it
-struct Step { name: String, song: Song }
+/// an undo step: its name, the project after it, what of REAPER's the edit said it keeps (every step here keeps all)
+struct Step { name: String, song: Song, flags: i32 }
 /// the undo steps kept
 const STEPS: usize = 500;
 
@@ -104,7 +104,7 @@ fn write_file(to: &Path, b: &[u8]) -> Result<(), String> {
 impl FileHost {
     fn with(song: Song, ids: Ids) -> FileHost {
         let inner = Inner {
-            steps: vec![Step { name: String::new(), song: song.clone() }], song, ids, project: Project::new(), settings: BTreeMap::new(),
+            steps: vec![Step { name: String::new(), song: song.clone(), flags: 0 }], song, ids, project: Project::new(), settings: BTreeMap::new(),
             settings_file: None, rev: 1, at: 0, changed: false, saved: 1, path: None, extra: Vec::new(), unread: false, cursor: 0.0,
             player: play::Player::default(), input: Default::default(), inputs: 0,
         };
@@ -222,6 +222,10 @@ impl FileHost {
     // ---- the undo ----
 
     pub fn undo_name(&self) -> Option<String> { let s = self.s.borrow(); (s.at > 0).then(|| s.steps[s.at].name.clone()) }
+    /// the steps done, by their names, the first first
+    pub fn undo_names(&self) -> Vec<String> { let s = self.s.borrow(); s.steps[1..=s.at].iter().map(|x| x.name.clone()).collect() }
+    /// ...the last one's flags (REAPER's undo_end's: what a host that keeps parts would have kept)
+    pub fn undo_flags(&self) -> i32 { let s = self.s.borrow(); s.steps[s.at].flags }
     pub fn redo_name(&self) -> Option<String> { let s = self.s.borrow(); s.steps.get(s.at + 1).map(|x| x.name.clone()) }
     /// the last step undone; whether there was one
     pub fn undo(&self) -> bool { let to = self.s.borrow().at.checked_sub(1); self.go_to(to) }
@@ -240,12 +244,12 @@ impl FileHost {
         s.rev += 1;
         true
     }
-    fn step(&self, name: &str) {
+    fn step(&self, name: &str, flags: i32) {
         let mut s = self.s.borrow_mut();
         if !std::mem::take(&mut s.changed) { return }
         let (at, song) = (s.at, s.song.clone());
         s.steps.truncate(at + 1);
-        s.steps.push(Step { name: name.into(), song });
+        s.steps.push(Step { name: name.into(), song, flags });
         if s.steps.len() > STEPS { s.steps.remove(0); }
         s.at = s.steps.len() - 1;
     }
@@ -641,8 +645,8 @@ impl Host for FileHost {
     }
     fn sample_rate(&self) -> Option<f64> { Some(RATE) }
 
-    fn undo_end(&self, name: &str, _flags: i32) { self.step(name) }
-    fn undo_point(&self, name: &str, _flags: i32) { self.step(name) }
+    fn undo_end(&self, name: &str, flags: i32) { self.step(name, flags) }
+    fn undo_point(&self, name: &str, flags: i32) { self.step(name, flags) }
     fn change_count(&self) -> Option<i64> { Some(self.s.borrow().rev) }
 }
 /// what the input's times are counted in, a second
