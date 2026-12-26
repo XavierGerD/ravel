@@ -42,6 +42,9 @@ tests/, tools/          the tests run the editor on a fake REAPER; tests/reaper_
 **The rule:** a host depends on the core, never the core on a host, nor one host on another. What a second host turns
 out to need from `hosts/reaper` moves to `core/`, or to a folder of its own if it belongs to a system.
 
+A MIDI profile's `settings` (what an instrument library needs beyond its markings' rules) are described in
+[core/score_core/profiles/SETTINGS.md](core/score_core/profiles/SETTINGS.md).
+
 (Comments that name `docs/HOSTS.md`, `docs/ROADMAP.md` or `docs/MIDI_PROFILES.md` mean working notes kept outside this
 repository.)
 

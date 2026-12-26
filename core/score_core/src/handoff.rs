@@ -263,7 +263,7 @@ pub fn input_json(text: &str, names: &Names) -> Result<Value, String> {
     if let Some(v) = inp.get("dyn_cc") { o.insert("dyn_cc".into(), wvalue(v)); }
     o.insert("track".into(), Value::String(names.track.clone()));
     if let Some(g) = &names.guid { o.insert("guid".into(), Value::String(g.clone())); }
-    for k in ["folder", "group", "perc_pitch", "drums", "dynamics", "hand_index"] {
+    for k in ["folder", "group", "perc_pitch", "drums", "kit", "dynamics", "hand_index"] {
         if let Some(v) = inp.get(k) { o.insert(k.into(), wvalue(v)); }
     }
     if let Some(v) = inp.get("dynamics_staff").filter(|v| !v.entries().is_empty()) { o.insert("dynamics_staff".into(), wvalue(v)); }

@@ -22,6 +22,7 @@ use crate::profile_files::{self, Listed};
 use crate::profiles::{self, Profile};
 use crate::setup_view::Warned;
 use crate::undo::TRACKS;
+use crate::drums::{self, Drum, DrumMap};
 use crate::{keyswitch, midi_rules, codes, theory, track, tracks};
 
 /// each table's columns: id, title, width (points)
@@ -60,6 +61,31 @@ fn clef_label(list: &[(&str, &str)], id: Option<&str>) -> String {
 /// a transposition as text (written pitch minus sounding pitch)
 fn semis_text(semis: i64) -> String { if semis == 0 { "0".into() } else { format!("{semis:+}") } }
 fn columns(cols: &[(&str, &str, i64)]) -> Value { cols.iter().map(|c| json!([c.0, c.1, c.2])).collect() }
+
+/// MIDI Setup's group for a drum set's kit: its title, its last row's label
+const KIT_TITLE: &str = "Drums: how the kit's MIDI notes are written";
+const KIT_ADD: &str = "Another MIDI note...";
+
+/// a profile's kit (drums.rs: its drum map), General MIDI's for what it doesn't say
+fn kit_map(p: &Profile) -> DrumMap { DrumMap::parse(&String::from_utf8_lossy(&drums::kit_of(p).unwrap_or_default())) }
+/// the notes the Drums group lists: General MIDI's drums and those the kit writes
+fn kit_notes(kit: &DrumMap) -> Vec<i64> { (0..=127).filter(|&p| kit.has(p) || (35..=81).contains(&p)).collect() }
+/// where on the staff a drum is written, said (0: the bottom line)
+fn place_text(pos: i64) -> String {
+    match pos {
+        p if p < 0 => format!("below the staff ({p})"),
+        p if p > 8 => format!("above the staff (+{})", p - 8),
+        p if p % 2 == 0 => format!("line {}", p / 2 + 1),
+        p => format!("space {}", (p + 1) / 2),
+    }
+}
+/// how a drum is written, said: its place, its head, who plays it, the sign over it
+fn drum_text(d: &Drum) -> String {
+    let head = drums::HEADS.iter().find(|h| h.1 == d.head).map_or("Normal", |h| h.2);
+    let mut t = format!("{}, {}, {}", place_text(d.pos), head.to_lowercase(), if d.foot { "feet" } else { "hands" });
+    if let Some(s) = drums::SIGNS.iter().find(|s| s.1.is_some() && s.1 == d.sign) { t.push_str(&format!(", {}", s.2.to_lowercase())) }
+    t
+}
 
 /// a profile's rules, as midi_rules.rs takes them
 fn rules_of(p: &Profile) -> Value {
@@ -308,6 +334,29 @@ impl Edits<'_> {
         w
     }
 
+    /// whether an instrument is a drum set (its clef: drums.rs's staves)
+    fn drum_set(&mut self, t: Track) -> bool {
+        let clef = kept(self.desk.act().h, t, CLEF).or_else(|| self.desk.default_clef(t));
+        clef.is_some_and(|c| theory::clef(&c).drum)
+    }
+    /// MIDI Setup's rows: a drum set's kit first (each its MIDI note: drum; and the row adding one: add), then the
+    /// markings' rules (midi_rules.rs's)
+    fn midi_rows(&mut self, t: Track, rules: &Value, profile: Option<&Profile>) -> Vec<Value> {
+        let mut out = Vec::new();
+        if self.drum_set(t) {
+            let kit = profile.map(kit_map).unwrap_or_default();
+            out.push(json!({ "title": KIT_TITLE }));
+            for p in kit_notes(&kit) {
+                let d = kit.at(p);
+                out.push(json!({ "drum": p, "label": format!("{p} ({})", midi_rules::note_name(p)), "changed": kit.has(p),
+                                 "type": drums::gm_name(d.like), "value": drum_text(&d) }));
+            }
+            out.push(json!({ "add": true, "label": KIT_ADD, "type": "", "value": "" }));
+        }
+        out.extend(midi_rules::rows(rules));
+        out
+    }
+
     fn midi_table(&mut self, t: Track, scale: f64) -> Value {
         let plays = self.plays(t);
         let on = match &plays { Plays::On(l) => Some(l), _ => None };
@@ -315,8 +364,18 @@ impl Edits<'_> {
         let own = on.filter(|l| !l.factory);
         let warned = own.map(|l| self.warned(t, &l.profile, &rules));
         let said = |k: &str| warned.as_ref().map_or(&Value::Null, |w| &w.said[k]);
-        let rows: Vec<Value> = midi_rules::rows(&rules).into_iter().map(|r| {
+        let all = self.midi_rows(t, &rules, on.map(|l| &l.profile));
+        let rows: Vec<Value> = all.into_iter().map(|r| {
             if !r["title"].is_null() { return r }
+            let label = json!({ "text": r["label"], "ink": "name", "enabled": false, "indent": points(12.0, scale) });
+            if r["add"] == true {
+                return json!({ "cells": [{ "text": r["label"], "enabled": own.is_some(), "indent": points(12.0, scale) }, { "text": "" }, { "text": "" }] })
+            }
+            if r["drum"].is_i64() {
+                let changed = if r["changed"] == true { " *" } else { "" };
+                return json!({ "cells": [label, { "text": format!("{}{changed}", r["type"].as_str().unwrap_or("")), "enabled": own.is_some() },
+                                         { "text": r["value"], "enabled": own.is_some() }] })
+            }
             let (value, warn) = (r["value"].as_str().unwrap_or(""), !said("rows")[r["id"].as_str().unwrap_or("")].is_null());
             let mut midi = json!({ "text": format!("{}{value}", if warn { "! " } else { "" }), "enabled": own.is_some() && !value.is_empty() });
             if warn { midi["ink"] = json!("warn") }                        // (a warning: in yellow, marked)
@@ -331,6 +390,7 @@ impl Edits<'_> {
             (None, Plays::Missing(name)) => format!("Its profile \"{name}\" was not found. Pick one for it."),
             (None, Plays::Nothing) => "No profile. Pick one, or make one with New profile.".into(),
             (None, Plays::On(l)) if l.factory => "Built in: it can't be changed. Duplicate it to set your own.".into(),
+            (None, Plays::On(_)) if self.drum_set(t) => "Click a drum, how it's written, a type or its MIDI to change it. * not as General MIDI has it.".into(),
             (None, Plays::On(_)) => "Click a type or its MIDI to change it.".into(),
         };
         let name = on.map_or(NONE.into(), |l| String::from_utf8_lossy(&l.profile.name).into_owned());
@@ -343,7 +403,13 @@ impl Edits<'_> {
         if col == "profile" { return self.midi_profile(&json!({})) }
         let Some(l) = self.own_profile() else { return Ok(false) };
         let rules = rules_of(&l.profile);
-        let Some(id) = row.and_then(|k| midi_rules::rows(&rules).into_iter().nth(k)).map(|r| r["id"].clone()).filter(Value::is_string) else { return Ok(false) };
+        let Some(t) = self.midi_track() else { return Ok(false) };
+        let Some(r) = row.and_then(|k| self.midi_rows(t, &rules, Some(&l.profile)).into_iter().nth(k)) else { return Ok(false) };
+        if r["add"] == true { return self.kit_add(&json!({})) }
+        if let Some(p) = r["drum"].as_i64() {
+            return match col { "type" => self.kit_drum(&json!({ "pitch": p })), "value" => self.kit_look(&json!({ "pitch": p })), _ => Ok(false) }
+        }
+        let Some(id) = Some(r["id"].clone()).filter(Value::is_string) else { return Ok(false) };
         match col {
             "type" => self.midi_type(&json!({ "mark": id })),
             "value" => self.midi_rule(&json!({ "mark": id, "t": rules[id.as_str().unwrap_or("")]["type"] })),
@@ -527,6 +593,72 @@ impl Edits<'_> {
         Ok(())
     }
 
+    // ---- a drum set's kit ----
+
+    /// the profile shown's kit with a note written so (none: as General MIDI has it), saved
+    fn set_kit(&mut self, l: &Listed, pitch: i64, drum: Option<Drum>) -> Result<bool, String> {
+        let text = kit_map(&l.profile).with(pitch, drum).text();
+        let mut p = l.profile.clone();
+        let mut settings = match p.settings.take() { Some(profiles::Value::Object(m)) => m, _ => Default::default() };
+        if text.is_empty() { settings.remove(drums::KIT_SETTING.as_bytes()); } else { settings.insert(drums::KIT_SETTING.as_bytes().to_vec(), profiles::Value::Str(text.into_bytes())); }
+        p.settings = (!settings.is_empty()).then_some(profiles::Value::Object(settings));
+        let (_, user) = self.desk.profile_dirs();
+        if let Err(e) = profile_files::save(&user, &profile_files::value(&p), Some(&l.file)) { return self.say_box(&format!("The profile could not be saved: {e}")) }
+        self.desk.profiles_changed();                 // (its drum sets' staves read again with it)
+        Ok(true)
+    }
+    /// a MIDI note (pitch) of the kit written as a General MIDI drum, picked (its place, head and the rest that drum's)
+    fn kit_drum(&mut self, op: &Value) -> Result<bool, String> {
+        let Some(l) = self.own_profile() else { return Ok(false) };
+        let pitch = int(op, "pitch").filter(|p| (0..=127).contains(p)).ok_or("act: no MIDI note")?;
+        let gms: Vec<i64> = (35..=81).collect();
+        let Some(k) = int(op, "picked") else {
+            let now = kit_map(&l.profile).at(pitch).like;
+            let items: Vec<String> = gms.iter().map(|&gm| format!("{}{}", if gm == now { "!" } else { "" }, drums::gm_name(gm))).collect();
+            return self.choose("kit_drum", json!({ "pitch": pitch }), &items)
+        };
+        let gm = *usize::try_from(k - 1).ok().and_then(|k| gms.get(k)).ok_or("act: no such drum")?;
+        self.set_kit(&l, pitch, Some(drums::usual(gm)))
+    }
+    /// how a MIDI note (pitch) of the kit is written, from a menu: its head, its place, who plays it, the sign over
+    /// it, or General MIDI's way again
+    fn kit_look(&mut self, op: &Value) -> Result<bool, String> {
+        let Some(l) = self.own_profile() else { return Ok(false) };
+        let pitch = int(op, "pitch").filter(|p| (0..=127).contains(p)).ok_or("act: no MIDI note")?;
+        let kit = kit_map(&l.profile);
+        let now = kit.at(pitch);
+        let check = |on: bool| if on { "!" } else { "" };
+        let (mut items, mut sets): (Vec<String>, Vec<Option<Drum>>) = (Vec::new(), Vec::new());
+        let mut sub = |title: &str, leaves: Vec<(String, bool, Option<Drum>)>| {
+            items.push(format!(">{title}"));
+            let n = leaves.len();
+            for (k, (label, on, d)) in leaves.into_iter().enumerate() {
+                items.push(format!("{}{}{label}", check(on), if k + 1 == n { "<" } else { "" }));
+                sets.push(d);
+            }
+        };
+        sub("Notehead", drums::HEADS.iter().map(|h| (h.2.to_string(), now.head == h.1, Some(Drum { head: h.1, ..now }))).collect());
+        sub("Place on the staff", vec![("Higher".into(), false, Some(Drum { pos: now.pos + 1, ..now })), ("Lower".into(), false, Some(Drum { pos: now.pos - 1, ..now }))]);
+        sub("Played by", vec![("Hands (stem up)".into(), !now.foot, Some(Drum { foot: false, ..now })), ("Feet (stem down)".into(), now.foot, Some(Drum { foot: true, ..now }))]);
+        sub("Sign over it", drums::SIGNS.iter().map(|s| (s.2.to_string(), now.sign == s.1, Some(Drum { sign: s.1, ..now }))).collect());
+        items.extend([String::new(), format!("{}As General MIDI has it", if kit.has(pitch) { "" } else { "#" })]);
+        sets.push(None);
+        let Some(k) = int(op, "picked") else { return self.choose("kit_look", json!({ "pitch": pitch }), &items) };
+        let d = *usize::try_from(k - 1).ok().and_then(|k| sets.get(k)).ok_or("act: no such item")?;
+        self.set_kit(&l, pitch, d)
+    }
+    /// another MIDI note for the kit, typed (a number, or a name: C4 is 60), then the drum it's written as picked
+    fn kit_add(&mut self, op: &Value) -> Result<bool, String> {
+        if self.own_profile().is_none() { return Ok(false) }
+        let Some(t) = typed(op) else {
+            return self.ask(json!({ "act": "kit_add", "facts": {}, "title": "A MIDI note of the kit (a number, or a name: C4 is 60)", "fields": [["MIDI note", "", 60]] }))
+        };
+        match midi_rules::parse_note(field(&t, 0)) {
+            Some(p) => self.kit_drum(&json!({ "pitch": p })),
+            None => self.problem("Not a MIDI note: a number from 0 to 127, or a name such as C1 or F#2."),
+        }
+    }
+
     /// these acts by their names (None: another's)
     pub(crate) fn setup_act(&mut self, act: &str, op: &Value) -> Option<Result<bool, String>> {
         Some(match act {
@@ -541,6 +673,9 @@ impl Edits<'_> {
             "midi_delete" => self.midi_delete(op),
             "midi_type" => self.midi_type(op),
             "midi_rule" => self.midi_rule(op),
+            "kit_drum" => self.kit_drum(op),
+            "kit_look" => self.kit_look(op),
+            "kit_add" => self.kit_add(op),
             _ => return self.share_act(act, op),
         })
     }
@@ -594,6 +729,17 @@ mod tests {
         assert_eq!([semis_text(0), semis_text(2), semis_text(-3)], ["0", "+2", "-3"]);
         assert_eq!([clef_label(&CLEF_CHOICES, Some("percussion")), clef_label(&CLEF_CHOICES, Some("single")), clef_label(&STAFF_CLEFS, None)],
                    ["Percussion (one line)", "Single", "?"]);
+    }
+
+    #[test]
+    fn a_kit_said() {
+        assert_eq!([-1, 0, 1, 4, 8, 10].map(place_text), ["below the staff (-1)", "line 1", "space 1", "line 3", "line 5", "above the staff (+2)"]);
+        assert_eq!([drum_text(&drums::usual(38)), drum_text(&drums::usual(36)), drum_text(&drums::usual(46))],
+                   ["space 3, normal, hands", "space 1, normal, feet", "above the staff (+1), x, hands, open (o)"]);
+        let mut p = profiles::blank(b"Kit");
+        assert_eq!(kit_notes(&kit_map(&p)), (35..=81).collect::<Vec<_>>(), "no kit: General MIDI's drums");
+        p.settings = profiles::decode(br#"{ "drum_map": "24:1:o:f:-:36" }"#).unwrap();
+        assert_eq!((kit_notes(&kit_map(&p))[0], kit_map(&p).at(24)), (24, drums::usual(36)), "and the kit's own notes");
     }
 
     #[test]

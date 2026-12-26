@@ -133,6 +133,7 @@ fn fill(h: &dyn Host, env: &mut dyn Env, clip: Clip, score: &Score, p: &Part, st
     for n in &notes {
         let (s, e) = (ppq(n.s)?, ppq(n.e)?.max(ppq(n.s)? + 1.0));
         let vel = levels.partition_point(|l| l.0 <= n.s).checked_sub(1).map_or(usual, |i| levels[i].1);
+        let vel = if n.ghost { crate::drums::ghost_vel(vel as i64) as i32 } else { vel };
         env.insert(clip, false, false, s, e, (n.voice == 2) as i32, n.pitch as i32, vel.clamp(1, 127), true);
         if !drums && theory::spell(n.pitch, key_at(score, n.s), false).0 as i64 != n.step { spell_set(&mut spell, format!("{}:{}", s as i64, n.pitch).into_bytes(), n.step) }
         if n.ghost { spell_set(&mut spell, format!("{}:{}", s as i64, n.pitch).into_bytes(), crate::drums::GHOST) }

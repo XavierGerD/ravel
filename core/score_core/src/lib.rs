@@ -80,6 +80,8 @@ pub mod model;
 pub mod notes;
 pub mod codes;
 pub mod late;
+pub mod by_plugin;
+pub mod fingered;
 pub mod palette;
 pub mod pages;
 pub mod parts;

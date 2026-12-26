@@ -8,7 +8,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::drums::DrumMap;
 use crate::layout::{self, Layout};
 use crate::model::{self, Input, Measure, Staff};
 use crate::pages::{self, PageIn, Pages};
@@ -435,7 +434,7 @@ fn moved_input(inp: &Input, steps: i64, fifths: i64) -> Option<Input> {
     if !inp.notes.iter().any(|n| n.sel == Some(true)) { return None }
     let mut c = inp.clone();
     let clef = match &inp.info { Some(i) => i.clef.clone(), None => crate::theory::instrument(&inp.name, &[]).clef };
-    let drums = (clef.as_deref() == Some("drumset")).then(|| DrumMap::parse(inp.drums.as_deref().unwrap_or("")));
+    let drums = (clef.as_deref() == Some("drumset")).then(|| inp.drum_map());
     for n in c.notes.iter_mut().filter(|n| n.sel == Some(true)) {
         n.p = match &drums { Some(m) => m.stepped(n.p, steps), None => crate::edits::pitch_after_steps(n.p, steps, fifths) };
         n.spell = None;

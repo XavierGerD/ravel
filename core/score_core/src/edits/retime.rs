@@ -355,9 +355,15 @@ impl Tremolos {
     }
 }
 
-/// the takes' tremolos played again where their instrument repeats them (all: and every other ornament played)
+/// the takes' tremolos played again where their instrument repeats them (all: and every other ornament played); and
+/// where it no longer does but notes were played for them (a plugin plays them now: its profile's `tremolo_switch`),
+/// those notes taken out, so the tremolo isn't heard twice
 pub fn retime_tremolos(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], all: bool) -> Result<Out, String> {
-    let list: Vec<usize> = (0..takes.len()).filter(|&t| all && !get(h, takes[t], GEN_KEY).is_empty() || !env.repeats(takes[t]).is_empty()).collect();
+    let list: Vec<usize> = (0..takes.len()).filter(|&t| {
+        let played = !get(h, takes[t], GEN_KEY).is_empty();
+        (all && played) || !env.repeats(takes[t]).is_empty()
+            || (played && [false, true].into_iter().any(|v2| lane_cc(h, env, takes[t], cc::CC_TREMOLO, v2).iter().any(|e| e.2 != 0)))
+    }).collect();
     retime_ornaments(h, env, takes, &list)?;
     Ok(Out::default())
 }

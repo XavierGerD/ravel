@@ -383,6 +383,11 @@ fn near(map: &SpellMap, s: f64, p: i64, tol: f64) -> (Option<i64>, Option<Vec<u8
     match best { Some((v, k, _)) => (Some(v), Some(k.clone())), None => (None, None) }
 }
 fn spell_tolerance(h: &dyn Host, clip: Clip) -> f64 { notes::tolerance(h, clip) / 2.0 }
+/// whether the take's note at ppq s with pitch p is a ghost note (a drum set's, in brackets)
+fn ghosts(h: &dyn Host, clip: Clip) -> impl Fn(f64, i64) -> bool {
+    let (map, tol) = (spell_map(h, clip), spell_tolerance(h, clip));
+    move |s, p| !map.is_empty() && near(&map, s, p, tol).0 == Some(crate::drums::GHOST)
+}
 /// written back: the spellings a note is still near (as it plays or as written)
 fn spell_save(h: &dyn Host, env: &mut dyn Env, clip: Clip, map: &SpellMap) {
     let mut near: HashMap<i64, Vec<f64>> = HashMap::new();
@@ -611,7 +616,8 @@ pub fn respell(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], fifths: i64) -> 
     Ok(Out::default())
 }
 
-/// a drum set's selected notes ghost notes (all of them already: not any more; drums.rs's GHOST)
+/// a drum set's selected notes ghost notes (all of them already: not any more; drums.rs's GHOST), played
+/// at GHOST_SHARE of their velocity (and back to it)
 pub fn ghost(h: &dyn Host, env: &mut dyn Env, takes: &[Clip]) -> Result<Out, String> {
     let mut maps: Vec<(usize, SpellMap)> = Vec::new();
     let mut list = Vec::new();
@@ -620,13 +626,16 @@ pub fn ghost(h: &dyn Host, env: &mut dyn Env, takes: &[Clip]) -> Result<Out, Str
         let mi = maps.iter().position(|(t, _)| *t == n.t).unwrap_or_else(|| { maps.push((n.t, spell_map(h, clip))); maps.len() - 1 });
         let ws = written_start(h, env, clip, &n);
         let (was, key) = near(&maps[mi].1, ws, n.pitch, spell_tolerance(h, clip));
-        list.push((mi, key, format!("{}:{}", round(ws), n.pitch).into_bytes(), was == Some(crate::drums::GHOST)));
+        list.push((mi, key, format!("{}:{}", round(ws), n.pitch).into_bytes(), was == Some(crate::drums::GHOST), (n.t, n.index, n.vel)));
     }
     let off = list.iter().all(|l| l.3);
-    for (mi, was, key, _) in list {
+    for (mi, was, key, ghost, (t, i, vel)) in list {
         let map = &mut maps[mi].1;
         if let Some(k) = was { map.retain(|(o, _)| *o != k) }
         if !off { spell_set(map, key, crate::drums::GHOST) }
+        // (only those it changes: a ghost note among them stays as soft as it was)
+        let vel = match (ghost, off) { (false, false) => Some(crate::drums::ghost_vel(vel)), (true, true) => Some(crate::drums::unghost_vel(vel)), _ => None };
+        if let Some(v) = vel { env.stage(takes[t]).set(i, None, None, None, None, None, None, Some(v as i32), true); }
     }
     for (t, map) in &maps { spell_save(h, env, takes[*t], map); }
     Ok(Out::default())

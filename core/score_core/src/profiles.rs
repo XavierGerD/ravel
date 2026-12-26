@@ -325,7 +325,10 @@ pub struct Profile {
     pub rules: Vec<(&'static str, Value)>,
     /// what isn't a marking's (its file's `settings`, kept as written): `note_timing` (true: slurs and let ring
     /// written in the notes' lengths), `other_values` (true: a lane's values no
-    /// marking has written as they are), `late` (how late its instruments sound: late.rs)
+    /// marking has written as they are), `late` (how late its instruments sound: late.rs), `tremolo_switch`
+    /// (true: the tremolos sent as the editor's own switch, for a plugin that plays them), `dynamics_from`
+    /// (the dynamics' controller chosen by a plugin's parameter) and `given_to` (the instruments it's given
+    /// the first time they're seen): by_plugin.rs. All of them: profiles/SETTINGS.md
     pub settings: Option<Value>,
 }
 impl Profile {
@@ -334,6 +337,10 @@ impl Profile {
     pub fn other_values(&self) -> bool { matches!(self.setting("other_values"), Some(Value::Bool(true))) }
     /// whether slurs and let ring are played by the notes' lengths too
     pub fn note_timing(&self) -> bool { matches!(self.setting("note_timing"), Some(Value::Bool(true))) }
+    /// whether the tremolos go to the MIDI as the editor's own switch (CC102: 1 to 3 strokes, 4 to 6 a fingered
+    /// one, its second chord's pitches beside it on CC104 to 109), for a plugin that plays them; the profile's
+    /// tremolo rules are then not used
+    pub fn tremolo_switch(&self) -> bool { matches!(self.setting("tremolo_switch"), Some(Value::Bool(true))) }
 }
 
 fn none_rule() -> Value { Value::Object(BTreeMap::from([(b"type".to_vec(), Value::Str(b"none".to_vec()))])) }

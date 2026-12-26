@@ -22,7 +22,7 @@ compiler = native + ['/usr/bin/clang']
 subprocess.run(compiler + ['-fobjc-arc', '-O2', '-Wall', '-Wextra', '-Werror',
                 '-framework', 'Cocoa', '-framework', 'CoreText', '-framework', 'ImageIO',
                 str(ROOT / 'tests' / 'mac_native.m'), str(crate / 'appkit' / 'score_window.m'),
-                str(crate / 'target' / 'release' / 'libscore_mac.a'),
+                str(ROOT / 'target' / 'release' / 'libscore_mac.a'),     # (the workspace's target/)
                 '-o', str(binary)], check=True)
 if '--host' in sys.argv:
     subprocess.run([str(binary), '--host'], check=True)

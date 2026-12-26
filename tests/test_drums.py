@@ -55,6 +55,11 @@ def midi(s):
     return [(n[1], n[3], n[6] or 0) for n in s.lua.eval("MOCK.tracks[1].items[1].notes").values()]
 
 
+def vels(s):
+    """the notes' velocities, in time order"""
+    return [n[1] for n in sorted((n[1], n[5]) for n in s.lua.eval("MOCK.tracks[1].items[1].notes").values())]
+
+
 def kept(s):
     return s.lua.eval("MOCK.tracks[1].ext and MOCK.tracks[1].ext['P_EXT:ScoreEditor.drum_map']") or ""
 
@@ -187,6 +192,7 @@ s.click(drawn(s)[1][1:])
 s.idle(2)
 steps = act(s, "ghost")
 check("a ghost note, in one step", steps == ["ghost notes"] and spelled(s) == f"{Q}:38:7", (steps, spelled(s)))
+check("...played at half its velocity, the other note as it was", vels(s) == [100, 50], vels(s))
 s.lua.execute(f'MOCK.user_input = [[{(folder / "ghost").as_posix()}|musicxml]]; MOCK.ribbon("export"); MOCK.user_input = nil')
 x = (folder / "ghost.musicxml").read_text(encoding="utf-8")
 check("...exported in brackets, it alone", x.count('<notehead parentheses="yes">normal</notehead>') == 1, x.count("<notehead"))
@@ -200,9 +206,80 @@ t.lua.execute(f'MOCK.user_file = [[{(folder / "ghost.musicxml").as_posix()}]]; M
 t.idle(3)
 check("imported: the file's own place for its drum, the brackets", kept(t) == "40:7:o:h:-:40" and [n[1] for n in midi(t)] == [40, 40] and spelled(t) == f"{Q}:40:7",
       (kept(t), midi(t), spelled(t)))
+check("...the ghost note at half the other's velocity", vels(t)[1] * 2 == vels(t)[0], vels(t))
 s.idle(2)                                   # (back from the other session: a frame first, as REAPER runs)
 act(s, "ghost")
-check("...and not one any more", spelled(s) == "", spelled(s))
+check("...and not one any more, as loud as before", spelled(s) == "" and vels(s) == [100, 100], (spelled(s), vels(s)))
+
+s = session([(0, Q, 38, 0), (Q, 2 * Q, 38, 0)])
+s.click(drawn(s)[1][1:])
+s.idle(2)
+act(s, "ghost")
+s.click(drawn(s)[0][1:])
+s.idle(2)
+act(s, "dynamic", '{ name = "p" }')
+check("a dynamic over a ghost note: it plays at half the dynamic's velocity", vels(s) == [49, 25], vels(s))
+
+# ---- a kit in the MIDI profile (MIDI Setup's Drums) ----
+import json
+import os
+
+
+def kit_session(tmp, notes, kit, lanes=True):
+    """a Drum Kit track on the user's profile "Kit", its drum map kit (lanes: the notation lanes on)"""
+    folder = os.path.join(tmp, "ScoreEditor", "MIDI Profiles")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "Kit.json"), "w", encoding="utf-8") as f:
+        json.dump({"format": "ScoreEditor MIDI profile", "name": "Kit", "rules": {}, "settings": {"drum_map": kit}, "version": 1}, f)
+    rows = ", ".join(f"{{ {a}, {b}, {p}, false, 100, 0 }}" for a, b, p in notes)
+    t = Session(f"""MOCK.resource_path = [[{tmp}]]
+MOCK.setup({{ {{ name = "Drum Kit", items = {{ {{ pos = 0, len = 8, notes = {{ {rows} }}, ccs = {{}} }} }} }} }}, {{ 1 }})
+MOCK.tracks[1].ext = {{ ["P_EXT:ScoreEditor.midi_profile"] = "Kit" }}
+MOCK.ext["ScoreEditor/no_smooth"] = "1"
+MOCK.ext["ScoreEditor/notation_lanes"] = "{1 if lanes else 0}" """)
+    t.mock.fs = t.lua.table_from({"mkdir": lambda path: os.makedirs(path, exist_ok=True),
+                                  "list": lambda path: t.lua.table(*sorted(os.listdir(path)) if os.path.isdir(path) else [])})
+    t.idle(3)
+    t.lua.execute(CAPTURE)
+    return t, os.path.join(folder, "Kit.json")
+
+
+def kit_kept(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f).get("settings", {}).get("drum_map", "")
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    gm = session([(0, Q, 36, 0), (Q, 2 * Q, 38, 0)])
+    k, path = kit_session(tmp, [(0, Q, 24), (Q, 2 * Q, 38)], "24:1:o:f:-:36;38:5:d:h:-:38")
+    g, d = drawn(gm), drawn(k)
+    check("a kit in the profile: its kick on 24 where General MIDI's goes, its snare a diamond",
+          [x[0] for x in d] == ["black", "diamond"] and abs(d[0][2] - g[0][2]) < 0.5, (d, g))
+    k.lua.execute("MOCK.PV.setup_open()")
+    k.setup_cell(1, "midi")
+    k.idle(2)
+    got = (k.setup_text(2, "type", "midi"), k.setup_text(2, "value", "midi"))
+    check("...MIDI Setup lists it first: the drum it's written as, how", got == ("Bass drum *", "space 1, normal, feet"), got)
+    k.lua.execute('MOCK.PV.act("kit_look", { pitch = 38, picked = 1 })')
+    k.idle(3)
+    check("...the snare's head made normal again: kept in the profile, drawn so", kit_kept(path) == "24:1:o:f:-:36"
+          and [x[0] for x in drawn(k)] == ["black", "black"], (kit_kept(path), drawn(k)))
+    k.lua.execute('MOCK.PV.act("kit_drum", { pitch = 40, picked = 8 })')
+    k.idle(2)
+    check("...another note written as a drum (40: the closed hi-hat)", kit_kept(path) == "24:1:o:f:-:36;40:9:x:h:-:42", kit_kept(path))
+    k.lua.execute('MOCK.PV.act("kit_look", { pitch = 24, picked = 15 })')
+    k.idle(2)
+    check("...a note as General MIDI has it again", kit_kept(path) == "40:9:x:h:-:42", kit_kept(path))
+
+with tempfile.TemporaryDirectory() as tmp:
+    k, path = kit_session(tmp, [(0, Q, 24), (Q, 2 * Q, 38)], "24:1:o:f:-:36;38:5:d:h:-:38", lanes=False)
+    k.lua.execute("MOCK.PV.setup_open()")
+    k.setup_cell(1, "midi")
+    k.idle(2)
+    k.lua.execute('MOCK.PV.act("kit_look", { pitch = 38, picked = 1 })')
+    k.idle(3)
+    check("the notation lanes off: the kit changed is drawn at once too", kit_kept(path) == "24:1:o:f:-:36"
+          and [x[0] for x in drawn(k)] == ["black", "black"], (kit_kept(path), drawn(k)))
 
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)
