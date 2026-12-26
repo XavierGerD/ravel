@@ -42,7 +42,7 @@ pub const LANE_RULE: f64 = 0.08;
 pub const GRACE_SCALE: f64 = 0.62;
 pub const GRACE_W: f64 = 1.25;
 /// a cue's notes, to the staff's, unless Page setup says otherwise (cues.rs)
-pub const CUE_SCALE: f64 = 0.35;
+pub const CUE_SCALE: f64 = 0.5;
 pub const FOLDER_GAP: f64 = 3.0;
 pub const CLEF_CHANGE_SCALE: f64 = 0.75;
 pub const CLEF_CHANGE_W: f64 = 2.9;

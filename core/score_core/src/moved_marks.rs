@@ -70,9 +70,9 @@ pub(crate) fn hidden(h: &dyn Host, c: &Change) -> Vec<u8> {
 fn lines(text: &[u8], c: &Change) -> Vec<u8> {
     each(text, b';', |e| {
         let f: Vec<&[u8]> = e.split(|&c| c == b':').collect();
-        let (Some(a), Some(b), 3) = (f.first().and_then(|x| number(x)), f.get(1).and_then(|x| number(x)), f.len()) else { return Some(e.to_vec()) };
+        let (Some(a), Some(b), 3..=4) = (f.first().and_then(|x| number(x)), f.get(1).and_then(|x| number(x)), f.len()) else { return Some(e.to_vec()) };
         let (a, b) = (c.place(a).unwrap_or(c.q), c.end(b));
-        (b > a + NEAR).then(|| [c_g(a, 6).as_bytes(), c_g(b, 6).as_bytes(), f[2]].join(&b':'))
+        (b > a + NEAR).then(|| [c_g(a, 6).as_bytes(), c_g(b, 6).as_bytes()].into_iter().chain(f[2..].iter().copied()).collect::<Vec<_>>().join(&b':'))
     })
 }
 /// a track's clef changes ("at:clef;..."): the last one the bars removed had is the one after them
@@ -284,6 +284,7 @@ mod tests {
         assert_eq!(moved("clefs", "4:bass;16:treble;20.5:alto", &IN), "4:bass;24:treble;28.5:alto");
         assert_eq!(moved("ottava", "8:16:1;12:20:-1;16:18:1;", &IN), "8:16:1;12:28:-1;24:26:1;", "one ending there stays, one through it goes on over the new bars");
         assert_eq!(moved("cues", "8:16:{G1};12:20:{G1},{G2};", &IN), "8:16:{G1};12:28:{G1},{G2};", "a cue as an 8va line");
+        assert_eq!(moved("cues", "12:20:{G1}:2;", &IN), "12:28:{G1}:2;", "...with its voice");
         assert_eq!(moved("lyrics", "15\t-\tla; 16\n16\t_2\tlu\n", &IN), "15\t-\tla; 16\n24\t_2\tlu\n");
         assert_eq!(moved("slurs", "4:0,0,0,0,1.5,0,0,0;17:1,0,0,0,0,0,0,0", &IN), "4:0,0,0,0,1.5,0,0,0;25:1,0,0,0,0,0,0,0");
         assert_eq!((moved("slurs_flip", "4 17", &IN), moved("pins_text", "4 15.99895833", &IN)), ("4 25".into(), "4 23.99895833".into()), "a hairpin a tick before its note");

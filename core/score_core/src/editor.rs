@@ -141,7 +141,7 @@ editor! {
     paper_h: Num = 297.0,
     margin: Num = 12.0,
     // a cue's notes, to a note (cues.rs)
-    cue_scale: Num = 0.35,
+    cue_scale: Num = 0.5,
     // note input: on, its caret (a tick) and staff, the value being entered (its length in ticks,
     // dots, tuplet), the voice, the last pitch, a grace note next
     input: Bool = false,
@@ -235,7 +235,7 @@ impl Editor {
             paper_w: num("paper_w", 210.0),
             paper_h: num("paper_h", 297.0),
             margin: num("margin", 12.0),
-            cue_scale: num("cue_scale", 0.35).clamp(0.2, 1.0),
+            cue_scale: num("cue_scale", 0.5).clamp(0.2, 1.0),
             ribbon_tab: crate::ribbon_view::saved_tab(h),
             ..Editor::default()
         }
