@@ -4,8 +4,6 @@
 //! REAPER's (tests/mock_reaper.lua, through tools/luaenv.py), so the code tested is the code REAPER
 //! runs.
 
-#![allow(non_snake_case)]
-
 use std::ffi::{c_char, c_int, c_void, CString};
 
 use score_host::*;
@@ -892,7 +890,7 @@ impl Host for ReaperHost {
     fn play_on_from(&self, t: f64, at_end: bool) -> bool {
         let (Some(set), Some(cursor)) = (self.set_cursor, self.cursor) else { return false };
         if at_end {
-            // (as SWS's region playlist does: REAPER's option "smooth seek", for one bar, for now)
+            // (as SWS's region playlist does: REAPER's option "smooth seek", for one bar, until play_on_done puts it back)
             let (Some(on), Some(bars)) = (self.config_int("smoothseek"), self.config_int("smoothseekmeas")) else { return false };
             let mut kept = SEEK_KEPT.lock().unwrap();
             unsafe {

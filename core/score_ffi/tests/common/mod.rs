@@ -4,6 +4,7 @@
 //!
 //! The host is the process's, and so is the core's score: one test at a time (`alone`), one session in front (another
 //! one asked something is put in front first, its score read again).
+// anti-slop: allow(module-wide-suppression) -- each test file is a crate of its own and uses only some of these
 #![allow(dead_code)]
 
 use std::cell::{Cell, RefCell};

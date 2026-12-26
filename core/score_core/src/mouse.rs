@@ -269,35 +269,35 @@ mod tests {
     }
     fn press_at(s: &mut Sheet, x: f64, y: f64, cap: i64) -> String { let op = at(s, x, y, json!({ "op": "press", "cap": cap })); ask(s, op) }
     fn right_at(s: &mut Sheet, x: f64, y: f64) -> String { let op = at(s, x, y, json!({ "op": "right", "cap": 2 })); ask(s, op) }
-    fn has(a: &str, parts: &[&str]) { for p in parts { assert!(a.contains(p), "{p} in {a}") } }
+    fn assert_has(a: &str, parts: &[&str]) { for p in parts { assert!(a.contains(p), "{p} in {a}") } }
 
     #[test]
     fn a_press_on_the_score() {
         let mut s = Sheet::new();
         s.ed.palette = false;
-        has(&press_at(&mut s, 13.6, 2.0, 1), &["\"click_note\"", "[\"i\"]=2", "\"only\"", "[\"piece\"]=true", "[\"anchor\"]=true"]);
-        has(&press_at(&mut s, 13.6, 2.0, 1 | 8), &["\"add\"", "[\"piece\"]=false"]);
-        has(&press_at(&mut s, 13.6, 2.0, 1 | 4), &["\"toggle\""]);
-        has(&press_at(&mut s, 13.6, 2.0, 1 | 16), &["\"pan\""]);
-        has(&press_at(&mut s, 13.6, 2.0, 64), &["\"pan\""]);
-        has(&press_at(&mut s, 40.0, 2.0, 1), &["\"click_barline\"", "[\"m\"]=0", "[\"staff\"]=1"]);
-        has(&press_at(&mut s, 13.5, 8.0, 1), &["\"click_mark\"", "[\"i\"]=1"]);
-        has(&press_at(&mut s, 21.4, 2.4, 1), &["\"click_note\""]);      // (a note over the rest)
+        assert_has(&press_at(&mut s, 13.6, 2.0, 1), &["\"click_note\"", "[\"i\"]=2", "\"only\"", "[\"piece\"]=true", "[\"anchor\"]=true"]);
+        assert_has(&press_at(&mut s, 13.6, 2.0, 1 | 8), &["\"add\"", "[\"piece\"]=false"]);
+        assert_has(&press_at(&mut s, 13.6, 2.0, 1 | 4), &["\"toggle\""]);
+        assert_has(&press_at(&mut s, 13.6, 2.0, 1 | 16), &["\"pan\""]);
+        assert_has(&press_at(&mut s, 13.6, 2.0, 64), &["\"pan\""]);
+        assert_has(&press_at(&mut s, 40.0, 2.0, 1), &["\"click_barline\"", "[\"m\"]=0", "[\"staff\"]=1"]);
+        assert_has(&press_at(&mut s, 13.5, 8.0, 1), &["\"click_mark\"", "[\"i\"]=1"]);
+        assert_has(&press_at(&mut s, 21.4, 2.4, 1), &["\"click_note\""]);      // (a note over the rest)
         s.lay.hits.clear();
-        has(&press_at(&mut s, 21.0, 2.0, 1), &["\"click_mark\"", "[\"i\"]=2"]);
-        has(&press_at(&mut s, 21.0, 2.0, 1 | 8), &["\"click_band\"", "[\"staff\"]=1"]);
-        has(&press_at(&mut s, 60.0, 12.0, 1), &["\"click_band\"", "[\"staff\"]=2"]);
-        has(&press_at(&mut s, -3.0, 2.0, 1), &["\"gutter\"", "\"none\""]);
+        assert_has(&press_at(&mut s, 21.0, 2.0, 1), &["\"click_mark\"", "[\"i\"]=2"]);
+        assert_has(&press_at(&mut s, 21.0, 2.0, 1 | 8), &["\"click_band\"", "[\"staff\"]=1"]);
+        assert_has(&press_at(&mut s, 60.0, 12.0, 1), &["\"click_band\"", "[\"staff\"]=2"]);
+        assert_has(&press_at(&mut s, -3.0, 2.0, 1), &["\"gutter\"", "\"none\""]);
         // Shift+click on a dynamic, one of its row selected already: the span between them
         s.ed.select_mark(&s.lay, Some(1)).unwrap();
-        has(&press_at(&mut s, 13.5, 8.0, 1 | 8), &["\"click_row\"", "\"band\""]);
+        assert_has(&press_at(&mut s, 13.5, 8.0, 1 | 8), &["\"click_row\"", "\"band\""]);
         s.h = Breaks("1:line");
-        has(&press_at(&mut s, 78.5, -2.5, 1), &["\"click_break\"", "[\"brk\"]=1"]);
+        assert_has(&press_at(&mut s, 78.5, -2.5, 1), &["\"click_break\"", "[\"brk\"]=1"]);
         s.ed.input = true;
-        has(&press_at(&mut s, 13.6, 2.0, 1), &["\"input\"", "\"none\""]);
+        assert_has(&press_at(&mut s, 13.6, 2.0, 1), &["\"input\"", "\"none\""]);
         // no score: the message is there
         let op = json!({ "op": "press", "cap": 1, "mx": 300, "my": 200, "toolbar_h": 30, "palette_w": 80, "view": { "layout": false } });
-        has(&ask(&mut s, op), &["\"pan\""]);
+        assert_has(&ask(&mut s, op), &["\"pan\""]);
     }
 
     #[test]
@@ -310,42 +310,42 @@ mod tests {
                              "view": { "layout": true, "w": 1000, "h": 800, "gutter": 0, "toolbar": 30, "ui": 1 } });
             ask(&mut s, op)
         };
-        has(&at("press", 995, 1), &["\"scrollbar_y\"", "{\"scrollbar\"}"]);
-        has(&at("press", 995, 1 | 16), &["\"pan\""]);
-        has(&at("press", 995, 64), &["\"pan\""]);
-        has(&at("right", 995, 2), &["\"none\""]);
+        assert_has(&at("press", 995, 1), &["\"scrollbar_y\"", "{\"scrollbar\"}"]);
+        assert_has(&at("press", 995, 1 | 16), &["\"pan\""]);
+        assert_has(&at("press", 995, 64), &["\"pan\""]);
+        assert_has(&at("right", 995, 2), &["\"none\""]);
         assert!(!at("press", 980, 1).contains("scrollbar"));
         s.ed.input = true;
         let op = json!({ "op": "press", "cap": 1, "mx": 995, "my": 300, "toolbar_h": 30, "palette_w": 80,
                          "view": { "layout": true, "w": 1000, "h": 800, "gutter": 0, "toolbar": 30, "ui": 1 } });
-        has(&ask(&mut s, op), &["\"scrollbar_y\""]);            // (note input: no note entered under it)
+        assert_has(&ask(&mut s, op), &["\"scrollbar_y\""]);            // (note input: no note entered under it)
     }
 
     #[test]
     fn a_right_press() {
         let mut s = Sheet::new();
         s.ed.palette = false;
-        has(&right_at(&mut s, 13.6, 2.0), &["\"note_radial\"", "[\"i\"]=2"]);
+        assert_has(&right_at(&mut s, 13.6, 2.0), &["\"note_radial\"", "[\"i\"]=2"]);
         s.ed.radial_menu = false;
-        has(&right_at(&mut s, 13.6, 2.0), &["\"note_menu\"", "[\"i\"]=2"]);
-        has(&right_at(&mut s, 40.0, 12.0), &["\"barline_menu\"", "[\"m\"]=0", "[\"staff\"]=2"]);
-        has(&right_at(&mut s, 13.5, 8.0), &["\"mark_menu\"", "[\"i\"]=1"]);
-        has(&right_at(&mut s, 60.0, 2.0), &["\"bar_menu\"", "[\"m\"]=1", "[\"staff\"]=1"]);
-        has(&right_at(&mut s, -3.0, 12.0), &["\"staff_menu\"", "[\"staff\"]=2"]);
-        has(&right_at(&mut s, 90.0, 2.0), &["\"none\""]);
+        assert_has(&right_at(&mut s, 13.6, 2.0), &["\"note_menu\"", "[\"i\"]=2"]);
+        assert_has(&right_at(&mut s, 40.0, 12.0), &["\"barline_menu\"", "[\"m\"]=0", "[\"staff\"]=2"]);
+        assert_has(&right_at(&mut s, 13.5, 8.0), &["\"mark_menu\"", "[\"i\"]=1"]);
+        assert_has(&right_at(&mut s, 60.0, 2.0), &["\"bar_menu\"", "[\"m\"]=1", "[\"staff\"]=1"]);
+        assert_has(&right_at(&mut s, -3.0, 12.0), &["\"staff_menu\"", "[\"staff\"]=2"]);
+        assert_has(&right_at(&mut s, 90.0, 2.0), &["\"none\""]);
     }
 
     #[test]
     fn toolbar_and_banner() {
         let mut s = Sheet::new();
         let op = json!({ "op": "press", "mx": 15, "my": 10, "cap": 1, "toolbar_h": 30 });
-        has(&ask(&mut s, op), &["{\"ribbon\"}"]);
+        assert_has(&ask(&mut s, op), &["{\"ribbon\"}"]);
         s.ed.banner = vec![("undo".into(), crate::setup_view::Cell { x: 10.0, y: 90.0, w: 20.0, h: 20.0, row: 0, col: String::new() })];
         let op = json!({ "op": "press", "mx": 15, "my": 100, "cap": 1, "toolbar_h": 30 });
-        has(&ask(&mut s, op), &["{\"banner\",\"undo\"}"]);
+        assert_has(&ask(&mut s, op), &["{\"banner\",\"undo\"}"]);
         s.ed.banner.clear();
         let op = json!({ "op": "press", "mx": 15, "my": 100, "cap": 1, "toolbar_h": 30, "palette_w": 80 });
-        has(&ask(&mut s, op), &["{\"palette\"}"]);
+        assert_has(&ask(&mut s, op), &["{\"palette\"}"]);
     }
 
     #[test]
@@ -353,10 +353,10 @@ mod tests {
         let of = |v: V| { let mut t = String::new(); profiles::lua(&v, &mut t); t };
         let op = json!({ "op": "drag", "mx": 100, "my": 80, "cap": 1, "ui": 1, "sp": 10, "drag_steps": 0,
                          "d": { "kind": "note", "x": 100, "y": 100, "moved": false } });
-        has(&of(drag(&op).unwrap()), &["{\"note\",4,true}"]);
+        assert_has(&of(drag(&op).unwrap()), &["{\"note\",4,true}"]);
         let op = json!({ "op": "release", "layout": true, "drag_steps": true,
                          "d": { "kind": "note", "moved": true, "cap": 1, "steps": 4 } });
-        has(&of(release(&op).unwrap()), &["{\"note\",true,\"move\"}"]);
+        assert_has(&of(release(&op).unwrap()), &["{\"note\",true,\"move\"}"]);
     }
 
     #[test]
