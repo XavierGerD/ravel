@@ -170,6 +170,36 @@ impl Mouse<'_> {
         let kind = r["kind"].as_str().unwrap_or("").to_string();
         let mut p = Press { kind, ..begun };
         let (name, fact) = (r["act"][0].as_str().unwrap_or("").to_string(), &r["act"][1]);
+        if p.kind == "pencil" {                         // (a curve begun: where)
+            let n = |k: &str| fact[k].as_f64().unwrap_or(0.0);
+            let (x0, v0) = (n("x"), n("v").clamp(1.0, 127.0));
+            p.pencil = Some(crate::press_view::Pencil { si: n("staff") as usize, x0, v0, xa: n("xa"), xb: n("xb"), pts: vec![(x0, v0)] });
+            p.cc = self.desk.act().lay.lane_ccs.get(n("staff") as usize).copied().flatten();
+        }
+        if p.kind == "cc_point" {                       // (a controller's point: its staff, its place, its value)
+            let a = self.desk.act();
+            let (si, k) = (fact["staff"].as_u64().unwrap_or(0) as usize, fact["k"].as_u64().unwrap_or(0) as usize);
+            if let Some(pt) = a.lay.lane_pts.get(si).and_then(|l| l.get(k)) {
+                (p.lane, p.which, p.vel, p.cc) = (Some(si), Some(k as i64), Some(pt.pt.v), a.lay.lane_ccs.get(si).copied().flatten());
+            }
+        }
+        if p.kind == "velocity" {                       // (a velocity's bar: its staff, its note's velocity)
+            let a = self.desk.act();
+            let hit = fact["i"].as_u64().and_then(|i| a.lay.hits.get((i as usize).checked_sub(1)?));
+            if let Some(crate::layout::Sel::Note(si, r, k)) = hit.map(|h| h.note.clone()) {
+                p.lane = Some(si);
+                p.vel = a.staves.get(si).and_then(|s| s.ev(r).notes.get(k)).and_then(|n| n.vel);
+            }
+        }
+        // (the lane's MIDI written only in the Link modes that send the score's changes to it: else its note is
+        // picked, nothing dragged)
+        let mode = crate::link::mode_of(self.desk.act().h);
+        if matches!(p.kind.as_str(), "velocity" | "pencil" | "cc_point") && !mode.pushes() {
+            p.kind = "lane_held".into();
+            p.pencil = None;
+            let now = if mode == crate::link::Mode::Pull { "Pull" } else { "Off" };
+            self.desk.act().say(&format!("Link is {now}: the score doesn't write to the MIDI. Set Link to Push or Bidirectional to edit a MIDI lane."));
+        }
         if name == "hairpin_pin" || name == "slur_pin" {
             (p.delta, p.lx, p.ly) = (Some((0.0, 0.0)), x, y);
             if name == "hairpin_pin" { p.which = fact.as_i64() } else { p.moves = fact.as_array().map_or(vec![], |a| a.iter().filter_map(Value::as_i64).collect()) }
@@ -188,6 +218,8 @@ impl Mouse<'_> {
                 match r["act"].as_str().map(str::to_string) { Some(name) => self.act(&name, r), None => Ok(()) }
             }
             "lift" => lifts::start(self.desk, &json!({ "which": fact })),
+            "midi_lane" => self.act("midi_lane", fact.clone()),
+            "lane_menu" => self.act("lane_menu", fact.clone()),
             // (a break's mark, a note, a barline, a marking: each selected; a band begun: select_acts.rs)
             n if n.starts_with("click_") => {
                 self.act(n, fact.clone())?;

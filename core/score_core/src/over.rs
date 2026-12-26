@@ -20,12 +20,12 @@ use crate::paint::paint;
 use crate::pages::{Pages, System};
 use crate::project;
 use crate::press_view::Press;
-use crate::render::{slur_outline, Fold, Rec, BLEED};
+use crate::render::{slur_outline, Fold, Fonts, Rec, BLEED};
 use crate::sel_bars::Range;
 use crate::sel_other::DynSpan;
 use crate::stem_acts::Drawn;
 use crate::theory::TPQ;
-use crate::under::{owner, Under, BREAK_BOX};
+use crate::under::{owner, Under, BREAK_BOX, PLUS_ROOM};
 
 /// how far past its line's end a line is drawn over (pixels)
 const PAST: f64 = 8.0;
@@ -35,7 +35,7 @@ const PAST: f64 = 8.0;
 struct Pane<'a> { sy: &'a System, ox: f64, oy: f64, l: f64, r: f64, fold: Option<Fold> }
 
 struct Over<'a> {
-    ed: &'a Editor, lay: &'a Layout, d: Drawn<'a>, win: Window,
+    ed: &'a Editor, lay: &'a Layout, d: Drawn<'a>, win: Window, fonts: &'a dyn Fonts,
     /// the cursors' ticks (play: while playing), the bars selected
     edit: Option<f64>, play: Option<f64>, bars: Option<Range>,
     /// the note under the mouse in note input, where across the mouse is, its line (1-based), whether it's
@@ -71,7 +71,7 @@ impl Tempo {
 /// what goes over the lines in view (op: view the window as the pages are in it, PV.view's; mx, my
 /// the mouse): { lines = { { at, the line's place (1-based), text, what's recorded, x, y its page's corner } },
 /// hint = the name of the note a click would enter, drag = what follows the mouse in a drag (at_mouse) }; nothing without a score shown on pages
-pub fn run(op: &Value, ed: &Editor, h: &dyn Host, lay: &Layout, staves: &[Staff], pages: Option<&Pages>) -> Result<Value, String> {
+pub fn run(op: &Value, ed: &Editor, h: &dyn Host, lay: &Layout, staves: &[Staff], pages: Option<&Pages>, fonts: &dyn Fonts) -> Result<Value, String> {
     let mut out = json!({ "lines": [] });
     let (Some(u), Some(pages)) = (Under::of(h, ed, lay, staves, pages, op)?, pages) else { return Ok(out) };
     let Some(win) = Window::of(&op["view"], Some(pages))? else { return Ok(out) };
@@ -82,7 +82,7 @@ pub fn run(op: &Value, ed: &Editor, h: &dyn Host, lay: &Layout, staves: &[Staff]
     let qn = |t: Option<f64>| t.and_then(|t| h.time_qn(t)).map(|q| q * TPQ as f64);
     let place = u.place();
     let o = Over {
-        ed, lay, d: Drawn { lay, staves, pages: Some(pages) }, win,
+        ed, lay, d: Drawn { lay, staves, pages: Some(pages) }, win, fonts,
         edit: qn(h.edit_cursor()),
         play: qn(h.play_state().filter(|s| s & 1 == 1).and_then(|_| h.play_cursor())),
         bars: ed.passage_range(lay),
@@ -138,6 +138,7 @@ impl Over<'_> {
             out.push((m.x1.min(m.hx.unwrap_or(m.x1)) - 4.0, m.x2.max(m.hx.unwrap_or(m.x2)) + 4.0));
         }
         out.extend(pages.systems.iter().filter(|sy| self.break_of(sy).is_some()).map(|sy| (sy.xb - 3.0, sy.xb)));
+        if ed.ribbon_tab == "midi" { out.extend(pages.systems.iter().map(|sy| (sy.xa, sy.xa))) }     // (every line's names' +)
         Some(out)
     }
 
@@ -158,15 +159,17 @@ impl Over<'_> {
         let mut pane = Pane { sy, ox: r.ox, oy: r.oy, l: bx + content, r: bx + end, fold: None };
         let (top, height) = (by - bleed, sy.h.unwrap_or(lay.height) * sp + 2.0 * bleed);
         let mut rec = Rec::new(sp / win.space);
-        let mut draw = |up: f64, y: f64, h: f64, what: &dyn Fn(&mut Pen)| {
+        // (l: from where across the line: its music, or left of its names for their +)
+        let mut draw = |up: f64, y: f64, h: f64, l: f64, what: &dyn Fn(&mut Pen)| {
             let mut pen = Pen::new(win.ui);
             what(&mut pen);
             rec.offset(-px, -py - up);
-            rec.clip(bx + content, y, end - content, h);
+            rec.clip(bx + l, y, end - l, h);
             let done = paint(&mut rec, &pen.out);
             rec.unclip();
             done
         };
+        let midi = self.ed.ribbon_tab == "midi";
         match &sy.bands {
             // (staves hidden or moved: what belongs to a staff a band at a time, moved with it; what's across
             // them once, as the line is drawn)
@@ -174,31 +177,166 @@ impl Over<'_> {
                 for (k, b) in bands.iter().enumerate() {
                     let y1 = by + b.y1 * sp - if k == 0 { bleed } else { 0.0 };
                     let y2 = by + b.y2 * sp + if k + 1 == bands.len() { bleed } else { 0.0 };
-                    draw(b.dy * sp, y1, y2 - y1, &|pen| {
+                    draw(b.dy * sp, y1, y2 - y1, content, &|pen| {
                         self.entering(pen, &pane);
                         self.at_ends(pen, &pane, at);
                     })?;
                 }
                 pane.fold = Fold::of(sy, lay);
-                draw(0.0, top, height, &|pen| {
+                draw(0.0, top, height, content, &|pen| {
                     self.tempo(pen, &pane);
                     self.cursors(pen, &pane);
                     self.passage(pen, &pane);
+                    // (a lane: once, moved with its staff as the score moves it, not a band at a time: a band's
+                    // edge can cross it, drawing it twice)
+                    self.velocities(pen, &pane);
                     self.marks(pen, &pane);
                 })?;
             }
-            None => draw(0.0, top, height, &|pen| {
-                self.tempo(pen, &pane);
-                self.cursors(pen, &pane);
-                self.entering(pen, &pane);
-                self.passage(pen, &pane);
-                self.at_ends(pen, &pane, at);
-                self.marks(pen, &pane);
-            })?,
+            None => {
+                draw(0.0, top, height, content, &|pen| {
+                    self.tempo(pen, &pane);
+                    self.cursors(pen, &pane);
+                    self.entering(pen, &pane);
+                    self.passage(pen, &pane);
+                    self.at_ends(pen, &pane, at);
+                    self.velocities(pen, &pane);
+                    self.marks(pen, &pane);
+                })?;
+            }
         }
+        if midi { draw(0.0, top, height, -(PLUS_ROOM * sp).ceil(), &|pen| self.pluses(pen, sy, r.x, r.oy))? }
         Ok(Some(json!({ "at": at, "text": format!("P {}\n{}", sy.page, rec.out), "x": px, "y": py })))
     }
 
+    /// the MIDI tab shown: a + before each of the line's instrument names (a − when its lane is open), as
+    /// render.rs's names places them: right-aligned before the staves, centred on them, with them where the line
+    /// moves them (x, y: the line's corner)
+    fn pluses(&self, pen: &mut Pen, sy: &System, x: f64, y: f64) {
+        let (Some(pages), sp) = (self.d.pages, self.ed.sp) else { return };
+        if sy.names_w <= 0.0 { return }
+        let fold = Fold::of(sy, self.lay);
+        let size = (crate::pages::NAME_SIZE * sp).max(6.0);
+        let right = x + (sy.names_w - crate::pages::NAME_GAP / 2.0) * sp;
+        for n in &pages.names {
+            let (Some(a), Some(b)) = (self.lay.staves.get(n.first - 1), self.lay.staves.get(n.last - 1)) else { continue };
+            if !(n.first - 1..n.last).any(|k| self.d.staves.get(k).is_some_and(|s| s.track.is_some())) { continue }
+            let (da, db) = match &fold {
+                Some(f) => match (f.staff_dy(n.first - 1), f.staff_dy(n.last - 1)) { (Some(da), Some(db)) => (da, db), _ => continue },
+                None => (0.0, 0.0),
+            };
+            let text = if sy.full { &n.full } else { &n.short };
+            let (w, _) = self.fonts.measure("Arial", size, false, false, text);
+            let (pw, ph) = self.fonts.measure("Arial", size, false, false, "+");
+            let open = (n.first - 1..n.last).any(|k| self.lay.lanes.get(k).is_some_and(Option::is_some));
+            let yc = y + (a.top - da + b.top - db + 4.0) / 2.0 * sp;
+            pen.plus(right - w - 0.4 * size - pw, yc - ph / 2.0, size, open);
+        }
+        // each open lane's picker, beside it: what it shows
+        let small = (0.8 * crate::pages::NAME_SIZE * sp).max(6.0);
+        for (si, at) in self.lay.lanes.iter().enumerate().filter_map(|(si, at)| Some((si, (*at)?))) {
+            let Some(up) = fold.as_ref().map_or(Some(0.0), |f| f.staff_dy(si)) else { continue };
+            let lane = self.lay.lane_ccs.get(si).copied().flatten().map_or(crate::rebuild_opts::Lane::Velocity, crate::rebuild_opts::Lane::Cc);
+            let text = lane.short();
+            let (w, h) = self.fonts.measure("Arial", small, false, false, &text);
+            pen.lane_picker(right, y + (self.lay.staves[si].top - up + at + crate::layout::LANE_H / 2.0) * sp, w, h, small, &text);
+        }
+    }
+    /// a MIDI lane being edited (a velocity dragged, a curve drawn): drawn again on this line as it would be let go,
+    /// each bar at its new velocity (the selected notes' by as much; those under the curve, the curve's), none where
+    /// it was
+    fn velocities(&self, pen: &mut Pen, p: &Pane) {
+        use crate::layout::{LANE_H, LANE_IN, LANE_RULE};
+        let Some(press) = self.ed.press.as_ref().filter(|p| p.moved && matches!(p.kind.as_str(), "velocity" | "pencil" | "cc_point")) else { return };
+        let pencil = press.pencil.as_ref().filter(|_| press.kind == "pencil");
+        let Some(si) = pencil.map(|c| c.si).or(press.lane) else { return };
+        let Some(at) = self.lay.lanes.get(si).copied().flatten() else { return };
+        let Some(up) = p.fold.as_ref().map_or(Some(0.0), |f| f.staff_dy(si)) else { return };
+        let sp = self.ed.sp;
+        let top = self.lay.staves[si].top - up + at;
+        let (px, py) = (|x: f64| p.ox + x * sp, |y: f64| p.oy + y * sp);
+        // its ground, bar by bar (the first bar's from where its music starts)
+        let rules = [top + LANE_IN, top + LANE_H / 2.0, top + LANE_H - LANE_IN].map(py);
+        for mi in p.sy.m1.saturating_sub(1)..p.sy.m2.min(self.lay.measures.len()) {
+            let m = &self.lay.measures[mi];
+            let (x1, x2) = (px(if mi == 0 { m.x.max(m.first_x - 1.0) } else { m.x }).max(p.l), px(m.x + m.w).min(p.r));
+            if x2 > x1 { pen.lane_ground(x1, x2, py(top), py(top + LANE_H), rules, LANE_RULE * sp) }
+        }
+        // the barlines through it (a section's, a group's), as the page put over it covered them
+        let (y1, y2) = (self.lay.staves[si].top + at, self.lay.staves[si].top + at + LANE_H);   // (the lane, not moved)
+        for mi in p.sy.m1.saturating_sub(1)..p.sy.m2.min(self.lay.by_bar.len()) {
+            for run in self.lay.by_bar[mi].chunks(2) {
+                let [a, b] = run else { continue };
+                for q in self.lay.prims.get(*a..=*b).unwrap_or(&[]) {
+                    if q.k != crate::layout::K::Rect || q.skip || q.w > 1.0 || q.y > y1 || q.y + q.h < y2 { continue }
+                    let (x1, x2) = (px(q.x).max(p.l), px(q.x + q.w).min(p.r));
+                    if x2 > x1 { pen.lane_barline(x1, x2 - x1, py(top) - 1.0, LANE_H * sp + 2.0, q.alpha.unwrap_or(1.0)) }
+                }
+            }
+        }
+        if self.lay.lane_ccs.get(si).copied().flatten().is_some() {
+            self.cc_line(pen, p, si, top, press);
+        } else {
+            self.velocity_bars(pen, p, si, top, press);
+        }
+        if let Some(c) = pencil {
+            let pts: Vec<(f64, f64)> = c.pts.iter().map(|&(x, v)| (px(x), py(top + LANE_H - LANE_IN - v / 127.0 * (LANE_H - 2.0 * LANE_IN)))).collect();
+            pen.drawn(&pts);
+        }
+    }
+    /// a lane being edited, its controller's line as it would be let go (top: the lane's, moved with its staff): its
+    /// point dragged moved, or the curve drawn in place of the points under it
+    fn cc_line(&self, pen: &mut Pen, p: &Pane, si: usize, top: f64, press: &crate::press_view::Press) {
+        use crate::layout::{cc_pieces, lane_y, LANE_DOT};
+        let sp = self.ed.sp;
+        let (px, py) = (|x: f64| p.ox + x * sp, |y: f64| p.oy + y * sp);
+        let mut pts: Vec<(f64, i64, i64, bool)> = self.lay.lane_pts.get(si).map_or(vec![], |l| l.iter().map(|q| (q.x, q.pt.v, q.pt.shape, false)).collect());
+        match press.pencil.as_ref().filter(|_| press.kind == "pencil") {
+            Some(c) => {
+                let (lo, hi) = c.pts.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.0), b.max(q.0)));
+                let (lo, hi) = (lo.max(c.xa), hi.min(c.xb));
+                pts.retain(|q| q.0 < lo || q.0 > hi);
+                let mut x = lo;
+                while x <= hi { if let Some(v) = c.at(x) { pts.push((x, v, 1, true)) } x += 0.25 }
+                if let Some(v) = c.at(hi) { pts.push((hi, v, 0, true)) }
+                pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
+            None => if let Some(q) = press.which.and_then(|k| pts.get_mut(k as usize)) { (q.1, q.3) = ((q.1 + press.steps as i64).clamp(0, 127), true) },
+        }
+        let end = self.lay.measures.last().map_or(0.0, |m| m.x + m.w);
+        let (l, r) = (px(p.sy.xa).max(p.l), px(p.sy.xb).min(p.r));
+        let vy = |v: f64| py(lane_y(top, 0).1 - (lane_y(top, 0).1 - lane_y(top, 127).0) * v / 127.0);
+        let line: Vec<(f64, i64, i64)> = pts.iter().map(|q| (q.0, q.1, q.2)).collect();
+        for (x1, v1, x2, v2) in cc_pieces(&line, end) {
+            let (a, b) = (px(x1).max(l), px(x2).min(r));
+            if b < a { continue }
+            let at = |x: f64| if x2 > x1 { v1 + (v2 - v1) * ((x - p.ox) / sp - x1) / (x2 - x1) } else { v1 };
+            let (ya, yb) = if x1 == x2 { (vy(v1), vy(v2)) } else { (vy(at(a)), vy(at(b))) };
+            pen.lane_line(a, ya, b, yb, false);
+        }
+        for q in pts.iter().filter(|q| !q.3 || press.kind != "pencil") {
+            let x = px(q.0);
+            if x >= l && x <= r { pen.lane_dot(x, vy(q.1 as f64), LANE_DOT / 2.0 * sp, q.3) }
+        }
+    }
+    /// a lane being edited, its notes' velocities as they would be let go
+    fn velocity_bars(&self, pen: &mut Pen, p: &Pane, si: usize, top: f64, press: &crate::press_view::Press) {
+        use crate::layout::{lane_bars, lane_y};
+        let pencil = press.pencil.as_ref().filter(|_| press.kind == "pencil");
+        let (sp, by) = (self.ed.sp, press.steps as i64);
+        let (px, py) = (|x: f64| p.ox + x * sp, |y: f64| p.oy + y * sp);
+        let (xa, xb) = (p.sy.xa, p.sy.xb);
+        for b in lane_bars(&self.lay.hits, self.d.staves, si).into_iter().filter(|b| b.x >= xa && b.x <= xb) {
+            let x = px(b.x);
+            if x < p.l || x > p.r { continue }
+            let now = match pencil {
+                Some(c) => c.at(b.x).map(|v| v.max(1)),
+                None => (b.sel == Some(true)).then(|| (b.vel + by).clamp(1, 127)),   // (as the drop writes it)
+            };
+            let (vy, foot) = lane_y(top, now.unwrap_or(b.vel));
+            pen.velocity(x, py(vy), py(foot), sp, now.is_some_and(|v| v != b.vel), if b.sel == Some(true) { "sel" } else { "black" });
+        }
+    }
     /// where a tick is across a line; none: not on it
     fn on(&self, p: &Pane, tick: f64) -> Option<f64> {
         let x = p.ox + x_at(&self.lay.timemap, tick) * self.ed.sp;
@@ -350,6 +488,7 @@ impl Over<'_> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::render::MockFonts;
     use crate::editor::Field;
     use crate::pages::Band;
     use crate::sel_other::Barline;
@@ -384,7 +523,7 @@ pub(crate) mod tests {
     /// what's drawn over a sheet with the mouse where its line draws (x, y): each line's place, and its ops in
     /// pixels of the window (its page's corner put back)
     fn over(s: &Sheet, h: &Project, x: f64, y: f64) -> (Value, Vec<(i64, Vec<String>)>) {
-        let v = run(&s.op(x, y), &s.ed, h, &s.lay, &s.staves, Some(&s.pages)).unwrap();
+        let v = run(&s.op(x, y), &s.ed, h, &s.lay, &s.staves, Some(&s.pages), &MockFonts).unwrap();
         let k = s.ed.sp / 2.0;
         let lines = v["lines"].as_array().unwrap().iter().map(|l| {
             let (px, py) = (l["x"].as_f64().unwrap(), l["y"].as_f64().unwrap());
@@ -404,6 +543,34 @@ pub(crate) mod tests {
 
     // (the sheet: its line's music from 174 across and 96 down the window, 4 pixels a space; staves at 0 and
     // 10; beats at 5, 13, 21, 29, 45... across)
+
+    #[test]
+    fn an_instruments_plus_on_the_midi_tab() {
+        let mut s = Sheet::new();
+        for (st, t) in s.staves.iter_mut().zip(["Flute", "Cello"]) { st.track = Some(t.into()) }
+        s.pages.names = ["Flute", "Cello"].iter().enumerate()
+            .map(|(i, n)| crate::pages::Name { first: i + 1, last: i + 1, full: n.to_string(), short: n.to_string() }).collect();
+        // (each + or −: its text's x, y in the line's recording)
+        let signs = |s: &Sheet| -> Vec<(String, f64, f64)> {
+            let v = run(&s.op(0.0, 0.0), &s.ed, &STILL, &s.lay, &s.staves, Some(&s.pages), &MockFonts).unwrap();
+            v["lines"].as_array().unwrap().iter().flat_map(|l| l["text"].as_str().unwrap().lines().map(str::to_owned).collect::<Vec<_>>())
+                .filter_map(|o| {
+                    let t: Vec<&str> = o.split(' ').collect();
+                    let sign = match (t[0], t.last().copied()) { ("T", Some("2b")) => "+", ("T", Some("e28892")) => "-", _ => return None };
+                    Some((sign.to_string(), t[5].parse().unwrap(), t[6].parse().unwrap()))
+                }).collect()
+        };
+        assert!(signs(&s).is_empty(), "another tab shown: none");
+        s.ed.ribbon_tab = "midi".into();
+        let got = signs(&s);
+        assert_eq!(got.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["+", "+"], "one before each name");
+        assert!(got[0].2 < got[1].2 && got[0].1 == got[1].1, "each by its own staff, as far left as names of one length");
+        s.lay.lanes = vec![None, Some(6.0)];
+        assert_eq!(signs(&s).iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["+", "-"], "an open lane's a −");
+        s.pages.names[0].full = "Piccolo flute".into();
+        s.pages.names[0].short = "Piccolo flute".into();
+        assert!(signs(&s)[0].1 < got[0].1, "a longer name's further left: before the name, right-aligned");
+    }
 
     #[test]
     fn the_cursors_and_the_bars_selected() {
@@ -458,7 +625,7 @@ pub(crate) mod tests {
         // (the mouse over the toolbar: no note)
         let mut op = s.op(21.0, -1.0);
         op["my"] = json!(20);
-        let v = run(&op, &s.ed, &STILL, &s.lay, &s.staves, Some(&s.pages)).unwrap();
+        let v = run(&op, &s.ed, &STILL, &s.lay, &s.staves, Some(&s.pages), &MockFonts).unwrap();
         assert!(v.get("hint").is_none() && !v["lines"][0]["text"].as_str().unwrap().contains("\nE "));
         s.ed.set("input", Field::Bool(false)).unwrap();
         let (v, lines) = over(&s, &STILL, 21.0, -1.0);
@@ -468,7 +635,7 @@ pub(crate) mod tests {
     #[test]
     fn at_the_mouse_in_a_drag() {
         let mut s = Sheet::new();
-        let drag = |s: &Sheet| run(&s.op(6.0, 3.0), &s.ed, &STILL, &s.lay, &s.staves, Some(&s.pages)).unwrap()["drag"].clone();
+        let drag = |s: &Sheet| run(&s.op(6.0, 3.0), &s.ed, &STILL, &s.lay, &s.staves, Some(&s.pages), &MockFonts).unwrap()["drag"].clone();
         assert_eq!(drag(&s), Value::Null);
         s.ed.press = Some(Press { kind: "band".into(), x: 5000.0, y: 1.0, ..Press::default() });
         assert_eq!(drag(&s), Value::Null, "a press that hasn't moved");
@@ -554,6 +721,6 @@ pub(crate) mod tests {
         assert_eq!(places(&s, &STILL), [(1, 3)]);
         s.ed.set_press(Some(&json!({ "kind": "score", "x": 0, "y": 0, "sx": 0, "sy": 0, "cap": 1 }))).unwrap();
         assert_eq!(places(&s, &STILL), [(1, 3), (2, 1)], "a button down: every line in view");
-        assert_eq!(run(&json!({ "view": { "layout": false }, "mx": 0, "my": 0 }), &s.ed, &STILL, &s.lay, &s.staves, Some(&s.pages)).unwrap(), json!({ "lines": [] }));
+        assert_eq!(run(&json!({ "view": { "layout": false }, "mx": 0, "my": 0 }), &s.ed, &STILL, &s.lay, &s.staves, Some(&s.pages), &MockFonts).unwrap(), json!({ "lines": [] }));
     }
 }

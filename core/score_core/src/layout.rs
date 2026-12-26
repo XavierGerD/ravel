@@ -33,6 +33,12 @@ pub const BEAM_GAP: f64 = 0.75;
 pub const STEM_LEN: f64 = 3.5;
 pub const FLAG_SCALE: f64 = 0.75;
 const PAREN_W: f64 = 0.56;
+/// a MIDI lane under a staff (spaces): how tall, how far below what the staff reaches, its values' room inside it,
+/// its rules' weight
+pub const LANE_H: f64 = 6.0;
+const LANE_PAD: f64 = 1.2;
+pub const LANE_IN: f64 = 0.6;
+pub const LANE_RULE: f64 = 0.08;
 pub const GRACE_SCALE: f64 = 0.62;
 pub const GRACE_W: f64 = 1.25;
 /// a cue's notes, to the staff's, unless Page setup says otherwise (cues.rs)
@@ -122,7 +128,41 @@ pub struct Opts {
     pub staff_extents: HashMap<String, (f64, f64)>,
     /// a cue's notes, to the staff's (none: CUE_SCALE)
     pub cue_scale: Option<f64>,
+    /// the tracks whose staves show a MIDI lane (their notes' velocities), by track
+    pub lanes: HashSet<String>,
+    /// ...those whose lane is a controller's, not the velocities: its number and its points, by track
+    pub lane_cc: HashMap<String, LaneCc>,
 }
+
+/// a MIDI lane's controller (rebuild_opts.rs reads it from the MIDI): its number, its points in time order
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LaneCc { pub cc: i64, pub pts: Vec<CcPt> }
+/// a controller's point: when (ticks), its value, its shape (REAPER's: 0 square, else towards the next), and the
+/// MIDI event it is (its clip, its place there)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CcPt { pub t: f64, pub v: i64, pub shape: i64, pub clip: usize, pub index: i32 }
+/// ...as laid out: across (spaces)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LanePt { pub x: f64, pub pt: CcPt }
+
+/// a controller's line through its points (across, value; shape) to `end` across: each piece (x1, v1, x2, v2), a
+/// square point's held then stepped at the next, the others' straight to it, the last held to the end
+pub fn cc_pieces(pts: &[(f64, i64, i64)], end: f64) -> Vec<(f64, f64, f64, f64)> {
+    let mut out = Vec::new();
+    for (k, &(x, v, shape)) in pts.iter().enumerate() {
+        let (v, next) = (v as f64, pts.get(k + 1));
+        match next {
+            Some(&(x2, v2, _)) if shape != 0 => out.push((x, v, x2, v2 as f64)),
+            Some(&(x2, v2, _)) => { out.push((x, v, x2, v)); if v2 as f64 != v { out.push((x2, v, x2, v2 as f64)) } }
+            None => if end > x { out.push((x, v, end, v)) },
+        }
+    }
+    out
+}
+/// a controller's point's dot (spaces across)
+pub const LANE_DOT: f64 = 0.5;
+/// its line's weight (spaces)
+pub const LANE_LINE: f64 = 0.12;
 
 /// a staff's key in Opts::staff_extents: its track and grand-staff part (the Lua's L.extent_key)
 pub fn extent_key(track: &str, part: Option<i64>) -> String { format!("{}:{}", track, part.unwrap_or(0)) }
@@ -539,6 +579,11 @@ pub struct Layout {
     /// each staff's reach above and below: its extent, and below it the dynamics' and pedals' rows
     /// (what a line hiding the staff under it keeps from the fold: pages::hide_bands)
     pub staff_reach: Vec<(f64, f64)>,
+    /// each staff's MIDI lane: where its top is below the staff's top line (spaces); none: it has none
+    pub lanes: Vec<Option<f64>>,
+    /// ...a controller's lane: its number (none: the velocities'), and its points as laid out
+    pub lane_ccs: Vec<Option<i64>>,
+    pub lane_pts: Vec<Vec<LanePt>>,
 }
 
 /// What a layout's parts are drawn from besides the staves (the Lua's place): the staves' places
@@ -1136,11 +1181,17 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
         (a, if verses > 0 { b.max(st.lyric_row.unwrap_or(0.0) + VERSE_ROW * verses as f64 + 0.9) } else { b })
     }).collect();
     let above1 = if ns > 0 { extents[0].0 } else { 0.0 };
-    let reach: Vec<(f64, f64)> = staves.iter().zip(&extents).map(|(st, &(a, b))| {
+    let mut reach: Vec<(f64, f64)> = staves.iter().zip(&extents).map(|(st, &(a, b))| {
         let has_dyn = st.dynamics2.is_some() || !st.dynamics.is_empty() || !st.hairpins.is_empty();
         let b = if has_dyn { b.max(st.dyn_row + 1.2) } else { b };
         (a, st.ped_row.map_or(b, |r| b.max(r + 1.5)))
     }).collect();
+    // the MIDI lanes: under all the staff reaches (its dynamics, its pedals), which then reaches to the lane's foot;
+    // the room below a staff its lane's too
+    let lanes: Vec<Option<f64>> = (0..ns).map(|i| lane_under(staves, &opts.lanes, i).then(|| 4.0 + reach[i].1 + LANE_PAD)).collect();
+    let (mut lane_ccs, mut lane_pts): (Vec<Option<i64>>, Vec<Vec<LanePt>>) = (vec![None; ns], vec![Vec::new(); ns]);
+    for (r, l) in reach.iter_mut().zip(&lanes) { if let Some(l) = l { r.1 = l - 4.0 + LANE_H } }
+    let below = |i: usize| lanes[i].map_or(extents[i].1, |l| extents[i].1.max(l - 4.0 + LANE_H));
     let tempos = &opts.tempos;
     // (what's written of the repeats, over the tempo marks where there are any)
     let bar_ticks = |m: usize| measures.get(m).map(|m| (m.start as f64, (m.start + m.len) as f64));
@@ -1154,7 +1205,7 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
         tops[i] = y;
         if let Some(b) = staves[i].brace { span_end = span_end.max(i + 1 + b as usize - 1) }
         if i + 1 < ns {
-            let gap = extents[i].1 + extents[i + 1].0 + 1.5;   // (as close as what sticks out of them lets them)
+            let gap = below(i) + extents[i + 1].0 + 1.5;      // (as close as what sticks out of them lets them)
             let hand = staff_gap(opts, staves[i].track.as_deref());
             y += 4.0 + f64::max(1.0, gap + hand);              // (+ room by hand; a space at least)
             if i + 1 >= span_end && staves[i + 1].folder != staves[i].folder {
@@ -1163,7 +1214,7 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
         }
 
     }
-    let height = y + 4.0 + 4f64.max(extents.last().map_or(0.0, |e| e.1) + 2.0);
+    let height = y + 4.0 + 4f64.max(if ns > 0 { below(ns - 1) } else { 0.0 } + 2.0);
     let _ = &mut extents;
 
     // horizontal placement
@@ -1326,7 +1377,7 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
     let mticks: Vec<(i64, i64)> = measures.iter().map(|m| (m.start, m.len)).collect();
     if opts.widths_only {
         let left = system_marks(staves, &|i| tops[i], &mut |_| {}, None);
-        return Layout { width: total_w, height, staves: staff_info, measures: mlayout, timemap, mticks, left, staff_extents: extents, staff_reach: reach, ..Default::default() };
+        return Layout { width: total_w, height, staves: staff_info, measures: mlayout, timemap, mticks, left, staff_extents: extents, staff_reach: reach, lanes, ..Default::default() };
     }
 
     let segs: Vec<(usize, usize)> = match &opts.segments {
@@ -1580,11 +1631,18 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
             }
         };
         parts.staves.push(sp);
+        if let Some(at) = lanes[si] {
+            let cc = staves[si].track.as_deref().and_then(|t| opts.lane_cc.get(t));
+            let pts = draw_lane(&mut d, staves, si, tops[si] + at, cc, &timemap);
+            lane_ccs[si] = cc.map(|c| c.cc);
+            lane_pts[si] = pts;
+        }
         owners.push((first, d.prims.len(), si));
     }
 
     // each bar's prims as ranges in the list, the others (long ones) by themselves
-    let mut out = Layout { width: total_w, height, staves: staff_info, timemap, mticks, left: left_room, staff_extents: extents.clone(), staff_reach: reach, ..Default::default() };
+    let mut out = Layout { width: total_w, height, staves: staff_info, timemap, mticks, left: left_room, staff_extents: extents.clone(), staff_reach: reach, lanes,
+                           lane_ccs, lane_pts, ..Default::default() };
     out.by_bar = vec![Vec::new(); measures.len()];
     for &(bar, a, b) in &d.runs {
         match bar {
@@ -1601,6 +1659,109 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
     out.place = Some(place);
     out.parts = Some(parts);
     out
+}
+
+/// whether staff i shows a MIDI lane: its track's on, and it's the track's last staff (a grand staff's lower)
+fn lane_under(staves: &[Staff], lanes: &HashSet<String>, i: usize) -> bool {
+    staves[i].track.as_deref().is_some_and(|t| lanes.contains(t)) && lane_staff(staves, i)
+}
+/// whether staff i (0-based) is where its track's MIDI lane goes: its track's last staff (a grand staff's lower one)
+pub fn lane_staff(staves: &[Staff], i: usize) -> bool {
+    let Some(track) = staves.get(i).and_then(|s| s.track.as_deref()) else { return false };
+    staves.get(i + 1).is_none_or(|next| next.track.as_deref() != Some(track))
+}
+
+/// a velocity's bar in a lane: where across (under its head; a chord's notes side by side), its hit (its place
+/// in the layout's hits), its note's velocity and whether it's selected
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneBar { pub x: f64, pub hit: usize, pub vel: i64, pub sel: Option<bool> }
+
+/// the velocities' bars of the lane under staff si (0-based), by x: each note that has a velocity, of every staff of
+/// its track (a grand staff's two)
+pub fn lane_bars(hits: &[Hit], staves: &[Staff], si: usize) -> Vec<LaneBar> {
+    let track = staves.get(si).and_then(|s| s.track.as_deref());
+    let of = |s: usize| s == si || track.is_some() && staves.get(s).and_then(|x| x.track.as_deref()) == track;
+    let mut bars: Vec<LaneBar> = hits.iter().enumerate().filter_map(|(hit, h)| match &h.note {
+        Sel::Note(s, r, k) if of(*s) => {
+            let n = &staves.get(*s)?.ev(*r).notes.get(*k)?;
+            Some(LaneBar { x: (h.x1 + h.x2) / 2.0, hit, vel: n.vel?, sel: n.sel })
+        }
+        _ => None,
+    }).collect();
+    bars.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let mut last = f64::NEG_INFINITY;
+    for b in &mut bars {
+        if b.x - last < 0.6 { b.x = last + 0.6 }
+        last = b.x;
+    }
+    bars
+}
+/// a velocity's height in a lane whose top is at y: where its bar's top is, and its foot (0's line)
+/// a lane's velocity at a height in it (y: the lane's top), not kept to 0..127: lane_y's other way
+pub fn lane_vel(y: f64, at: f64) -> f64 { let (top, foot) = (y + LANE_IN, y + LANE_H - LANE_IN); (foot - at) / (foot - top) * 127.0 }
+/// a velocity's head in a lane: a dot this wide (spaces), on its bar's top
+pub const LANE_HEAD: f64 = 0.7;
+pub fn lane_y(y: f64, vel: i64) -> (f64, f64) {
+    let (top, foot) = (y + LANE_IN, y + LANE_H - LANE_IN);
+    (foot - (foot - top) * vel.clamp(0, 127) as f64 / 127.0, foot)
+}
+
+/// staff si's MIDI lane, its top at y: a band a bar, faintly shaded, with rules at 127, 64 and 0, and a bar
+/// for each of the staff's notes up to its velocity, where its head is (a selected note's in the selection's
+/// colour, as its head; a chord's side by side). The bars' prims each in its bar, so a page line draws its own.
+/// staff si's MIDI lane at y: its ground bar by bar, then its notes' velocities, or a controller's line and points
+/// (cc); those points as laid out
+fn draw_lane(d: &mut Draw, staves: &[Staff], si: usize, y: f64, cc: Option<&LaneCc>, timemap: &[(f64, f64)]) -> Vec<LanePt> {
+    let (top, foot) = (y + LANE_IN, y + LANE_H - LANE_IN);       // (127's line, 0's)
+    let heads = if cc.is_some() { Vec::new() } else { lane_bars(&d.hits, staves, si) };
+    let mut k = 0;
+    for mi in 0..d.mlayout.len() {
+        let m = &d.mlayout[mi];                                // (the first bar's from where its music starts, past the score's clef and time,
+        let x1 = if mi == 0 { m.x.max(m.first_x - 1.0) } else { m.x };   //  as later lines' lanes start past their margins)
+        let x2 = m.x + m.w;
+        let bar = Some(mi + 1);                                // (drawn on its own page line only)
+        if x2 <= x1 { continue }
+        d.cur_bar = Some(mi);
+        d.add(Prim { alpha: Some(0.04), bar, ..rect_p(x1, y, x2 - x1, LANE_H) });
+        for (ry, a) in [(top, 0.12), ((top + foot) / 2.0, 0.12), (foot, 0.4)] {
+            d.add(Prim { alpha: Some(a), bar, ..rect_p(x1, ry - LANE_RULE / 2.0, x2 - x1, LANE_RULE) });
+        }
+        while k < heads.len() && heads[k].x < x2 {
+            let LaneBar { x, hit, vel, sel } = heads[k].clone();
+            k += 1;
+            let sel_ref = d.hits[hit].note.clone();
+            let (vy, _) = lane_y(y, vel);
+            d.add(Prim { alpha: Some(0.6), sel, sel_ref: sel_ref.clone(), bar, ..rect_p(x - 0.2, vy, 0.4, foot - vy) });
+            let k = LANE_HEAD / glyph("augDot").adv;               // (the augmentation dot, as wide as a head: round)
+            d.add(Prim { sel, sel_ref, bar, scale: Some(k), ..glyph_p("augDot", x - LANE_HEAD / 2.0, vy) });
+        }
+    }
+    d.cur_bar = None;
+    let Some(cc) = cc else { return Vec::new() };
+    // a controller's: its line, a piece in each bar it goes through, and its points
+    let bars: Vec<(f64, f64)> = d.mlayout.iter().enumerate().map(|(mi, m)| (if mi == 0 { m.x.max(m.first_x - 1.0) } else { m.x }, m.x + m.w)).collect();
+    let (start, end) = (bars.first().map_or(0.0, |b| b.0), bars.last().map_or(0.0, |b| b.1));
+    let pts: Vec<LanePt> = cc.pts.iter().map(|p| LanePt { x: x_at(timemap, p.t), pt: p.clone() }).filter(|p| p.x >= start && p.x <= end).collect();
+    let line: Vec<(f64, i64, i64)> = pts.iter().map(|p| (p.x, p.pt.v, p.pt.shape)).collect();
+    let vy = |v: f64| foot - (foot - top) * v.clamp(0.0, 127.0) / 127.0;
+    for (x1, v1, x2, v2) in cc_pieces(&line, end) {
+        for (mi, &(b1, b2)) in bars.iter().enumerate() {
+            let (a, b) = (x1.max(b1), x2.min(b2));
+            if b < a || (b == a && x1 != x2) || (x1 == x2 && !(x1 >= b1 && x1 < b2)) { continue }
+            let at = |x: f64| if x2 > x1 { v1 + (v2 - v1) * (x - x1) / (x2 - x1) } else { v1 };
+            d.cur_bar = Some(mi);
+            let (ya, yb) = if x1 == x2 { (vy(v1), vy(v2)) } else { (vy(at(a)), vy(at(b))) };
+            d.add(Prim { alpha: Some(0.7), bar: Some(mi + 1), ..line_p(a, ya, b, yb, LANE_LINE) });
+        }
+    }
+    for p in &pts {
+        let Some(mi) = bars.iter().position(|&(b1, b2)| p.x >= b1 && p.x < b2).or((!bars.is_empty()).then(|| bars.len() - 1)) else { continue };
+        d.cur_bar = Some(mi);
+        let k = LANE_DOT / glyph("augDot").adv;
+        d.add(Prim { bar: Some(mi + 1), scale: Some(k), ..glyph_p("augDot", p.x - LANE_DOT / 2.0, vy(p.pt.v as f64)) });
+    }
+    d.cur_bar = None;
+    pts
 }
 
 /// a staff's bars m1 to m2 (0-based): headers, clef / key / time changes, rests, then its chords
@@ -2933,6 +3094,17 @@ fn unused(_: &[usize]) { let _ = (idiv, lua_sort::<i64, fn(&i64, &i64) -> bool>)
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_controllers_line_through_its_points() {
+        use super::cc_pieces;
+        // held (square): across to the next, then up to it; towards the next (linear): straight to it; the last held to the end
+        assert_eq!(cc_pieces(&[(0.0, 40, 0), (10.0, 100, 1), (30.0, 60, 0)], 50.0),
+                   vec![(0.0, 40.0, 10.0, 40.0), (10.0, 40.0, 10.0, 100.0), (10.0, 100.0, 30.0, 60.0), (30.0, 60.0, 50.0, 60.0)]);
+        // held at the value of the next: no step up to it; the last at the end: nothing after it
+        assert_eq!(cc_pieces(&[(0.0, 64, 0), (10.0, 64, 0)], 10.0), vec![(0.0, 64.0, 10.0, 64.0)]);
+        assert!(cc_pieces(&[], 10.0).is_empty());
+    }
+
     use super::*;
     use serde_json::json;
 
@@ -3157,5 +3329,177 @@ mod tests {
         assert_eq!(staff_gap(&configured, Some("track-zero")), 0.0);
         assert_eq!(staff_gap(&configured, Some("track-custom")), 4.0);
         assert_eq!(folder_gap(&configured), 5.0);
+    }
+
+    use crate::model::{self as lane_model, Input as LaneInput, InNote as LaneNote};
+
+    /// two staves, a flute's (four quarter notes, velocities 40, 80, 120 and none) over a cello's (a whole
+    /// note), laid out with the flute's lane on or off
+    /// a flute with these velocities, a cello, in one bar (their staves numbered: parts of a layout taken again)
+    fn lane_staves(vel: [Option<i64>; 4]) -> (Vec<Staff>, Vec<Measure>) {
+        let measures = vec![Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }];
+        let flute = LaneInput { name: "Flute".into(), track: Some("fl".into()), key: Some(0),
+            notes: (0..4).map(|i| LaneNote { s: i * TPQ, e: (i + 1) * TPQ, p: 72, vel: vel[i as usize], sel: Some(i == 1),
+                                             id: Some(lane_model::NoteId { take: "t1".into(), index: i }), ..Default::default() }).collect(),
+            ..Default::default() };
+        let cello = LaneInput { name: "Cello".into(), track: Some("vc".into()), key: Some(0),
+            notes: vec![LaneNote { s: 0, e: 4 * TPQ, p: 48, vel: Some(64), ..Default::default() }], ..Default::default() };
+        let mut staves = lane_model::build(&[flute, cello], &measures, &lane_model::Opts::default());
+        for (i, s) in staves.iter_mut().enumerate() { s.version = i as u64 + 1 }
+        (staves, measures)
+    }
+    fn lane_opts(on: bool) -> Opts {
+        Opts { lanes: if on { HashSet::from(["fl".to_string()]) } else { HashSet::new() }, spacing: 1.0, ..Default::default() }
+    }
+    fn lane_layout(on: bool, vel: [Option<i64>; 4]) -> (Layout, Vec<Staff>) {
+        let (mut staves, measures) = lane_staves(vel);
+        (layout(&mut staves, &measures, &lane_opts(on), None), staves)
+    }
+    fn lane_score(on: bool) -> (Layout, Vec<Staff>) { lane_layout(on, [Some(40), Some(80), Some(120), None]) }
+    /// velocities other than lane_score's: the softest and the loudest, each note's changed, out of MIDI's range
+    const OTHER_VELOCITIES: [[Option<i64>; 4]; 4] = [
+        [Some(0), Some(127), Some(1), Some(126)], [Some(127); 4], [Some(80), Some(40), Some(64), Some(10)], [Some(-20), Some(300), Some(64), Some(127)],
+    ];
+    /// a layout as layout_value has it, without its prims
+    fn without_prims(l: &Layout, staves: &[Staff]) -> Value {
+        let mut v = layout_value(l, staves);
+        v.as_object_mut().unwrap().remove("prims");
+        v
+    }
+
+    /// a lane's velocity bars: (x, top, height, selected), by x
+    fn lane_bars(l: &Layout, si: usize) -> Vec<(f64, f64, f64, bool)> {
+        let mut v: Vec<_> = l.prims.iter().filter(|p| p.alpha == Some(0.6) && matches!(&p.sel_ref, Sel::Note(s, ..) if *s == si))
+            .map(|p| (p.x + p.w / 2.0, p.y, p.h, p.sel == Some(true))).collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v
+    }
+
+    #[test]
+    fn velocities_change_nothing_without_a_lane() {
+        let (base, staves) = lane_layout(false, [Some(40), Some(80), Some(120), Some(100)]);
+        for vel in OTHER_VELOCITIES {
+            let (l, st) = lane_layout(false, vel);
+            assert_eq!(layout_value(&l, &st), layout_value(&base, &staves), "{vel:?}: the very same layout");
+        }
+    }
+
+    #[test]
+    fn velocities_change_only_their_lane_bars() {
+        let (base, staves) = lane_layout(true, [Some(40), Some(80), Some(120), Some(100)]);
+        let lane = base.staves[0].top + base.lanes[0].unwrap();
+        for vel in OTHER_VELOCITIES {
+            let (l, st) = lane_layout(true, vel);
+            assert_eq!(without_prims(&l, &st), without_prims(&base, &staves), "{vel:?}: the staves, bars, notes and markings where they were");
+            assert_eq!((&l.lanes, &l.staff_reach, &l.staff_extents, &l.owners), (&base.lanes, &base.staff_reach, &base.staff_extents, &base.owners));
+            assert_eq!(l.prims.len(), base.prims.len(), "{vel:?}: as many shapes");
+            let mut changed = 0;
+            for (i, (a, b)) in l.prims.iter().zip(&base.prims).enumerate() {
+                if prim_value(a, &st) == prim_value(b, &staves) { continue }
+                changed += 1;
+                // (a velocity's bar or its round head: as wide, where it was across, up or down in the lane only)
+                let head = a.k == K::Glyph && a.g == "augDot";
+                assert!((a.k == K::Rect || head) && matches!(a.sel_ref, Sel::Note(0, ..)), "{vel:?}: shape {i} changed, not a velocity's: {a:?}");
+                assert!(a.x == b.x && a.w == b.w && a.scale == b.scale && a.sel == b.sel && a.bar == b.bar, "{vel:?}: shape {i} moved across: {a:?}");
+                let (y1, y2) = if head { (a.y - LANE_HEAD / 2.0, a.y + LANE_HEAD / 2.0) } else { (a.y, a.y + a.h) };
+                assert!(y1 >= lane - 1e-9 && y2 <= lane + LANE_H + 1e-9, "{vel:?}: shape {i} out of its lane: {a:?}");
+            }
+            assert!(changed > 0 && changed <= 2 * 4, "{vel:?}: {changed} shapes changed: two a note at most");
+        }
+    }
+
+    #[test]
+    fn a_lane_moves_nothing_across() {
+        let ((off, st_off), (on, st_on)) = (lane_score(false), lane_score(true));
+        let across = |l: &Layout, st: &[Staff]| {
+            let v = layout_value(l, st);
+            let xs: Vec<(f64, f64)> = l.hits.iter().map(|h| (h.x1, h.x2)).collect();
+            (v["width"].clone(), v["timemap"].clone(), v["measures"].clone(), xs)
+        };
+        assert_eq!(across(&on, &st_on), across(&off, &st_off), "the bars, their widths and every note where they were across");
+        // (hits' staves from 1: the flute's notes where they were, the cello's moved down with its staff, all alike)
+        let boxes = |l: &Layout, staff: usize| l.hits.iter().filter(|h| h.staff == staff).map(|h| (h.x1, h.y1, h.x2, h.y2)).collect::<Vec<_>>();
+        assert_eq!(boxes(&on, 1), boxes(&off, 1), "the flute's notes where they were");
+        let down = on.staves[1].top - off.staves[1].top;
+        assert!(down >= LANE_H, "the cello under the lane");
+        let moved: Vec<_> = boxes(&off, 2).into_iter().map(|(x1, y1, x2, y2)| (x1, y1 + down, x2, y2 + down)).collect();
+        assert!(boxes(&on, 2).iter().zip(&moved).all(|(a, b)| a.0 == b.0 && a.2 == b.2 && (a.1 - b.1).abs() < 1e-9 && (a.3 - b.3).abs() < 1e-9)
+                && boxes(&on, 2).len() == moved.len(), "the cello's notes moved down with it, all alike");
+    }
+
+    #[test]
+    fn a_layout_taken_again_draws_the_new_velocities() {
+        let (mut first, _) = lane_score(true);
+        let vel = OTHER_VELOCITIES[0];
+        let (mut staves, measures) = lane_staves(vel);
+        let again = layout(&mut staves, &measures, &lane_opts(true), Some(&mut first));
+        assert!(again.parts.as_ref().is_some_and(|p| p.kept > 0 && p.drawn == 0), "the staves' parts taken again");
+        let (fresh, st) = lane_layout(true, vel);
+        assert_eq!(layout_value(&again, &staves), layout_value(&fresh, &st), "as laid out afresh: its lane's bars the new velocities'");
+        let heights: Vec<f64> = lane_bars(&again, 0).iter().map(|b| (b.2 / (LANE_H - 2.0 * LANE_IN) * 127.0).round()).collect();
+        assert_eq!(heights, [0.0, 127.0, 1.0, 126.0]);
+    }
+
+    #[test]
+    fn a_lane_makes_room_under_its_staff() {
+        let ((off, _), (on, _)) = (lane_score(false), lane_score(true));
+        assert_eq!(off.lanes, vec![None, None]);
+        let at = on.lanes[0].expect("the flute's lane");
+        assert_eq!(on.lanes[1], None, "the cello has none");
+        assert_eq!(off.staves[0].top, on.staves[0].top, "the flute where it was");
+        assert!(on.staves[1].top >= off.staves[1].top + LANE_H, "the cello moved down past the lane");
+        assert!(on.staves[0].top + at > off.staves[0].top + 4.0 + off.staff_reach[0].1, "the lane under all the flute reaches");
+        assert!(on.staves[0].top + at + LANE_H < on.staves[1].top - on.staff_extents[1].0, "the lane over all the cello reaches");
+        assert!((on.staff_reach[0].1 - (at - 4.0 + LANE_H)).abs() < 1e-9, "a hidden staff's fold keeps it");
+        assert_eq!(off.staff_extents, on.staff_extents, "the extents kept for later layouts left as they were");
+        assert!(on.height > off.height);
+    }
+
+    #[test]
+    fn a_lane_draws_each_notes_velocity_under_its_head() {
+        let (l, staves) = lane_score(true);
+        let bars = lane_bars(&l, 0);
+        assert_eq!(bars.len(), 3, "a note without a velocity has no bar");
+        let foot = l.staves[0].top + l.lanes[0].unwrap() + LANE_H - LANE_IN;
+        let full = LANE_H - 2.0 * LANE_IN;
+        for ((_, y, h, _), v) in bars.iter().zip([40.0, 80.0, 120.0]) {
+            assert!((h - full * v / 127.0).abs() < 1e-9 && (y + h - foot).abs() < 1e-9, "{v}: from 0's line up to its value");
+        }
+        assert_eq!(bars.iter().map(|b| b.3).collect::<Vec<_>>(), vec![false, true, false], "the selected note's in the selection's colour");
+        let heads: Vec<f64> = l.hits.iter().filter(|h| h.staff == 0).map(|h| (h.x1 + h.x2) / 2.0).take(3).collect();
+        for (b, x) in bars.iter().zip(heads) { assert!((b.0 - x).abs() < 1e-9, "under its head") }
+        assert!(lane_bars(&l, 1).is_empty(), "nothing under the cello");
+        // (each bar's prims in its bar's runs: a page line draws its own)
+        let lane: Vec<usize> = (0..l.prims.len()).filter(|&i| matches!(l.prims[i].sel_ref, Sel::Note(0, ..)) && l.prims[i].alpha == Some(0.6)).collect();
+        for i in lane {
+            assert!(l.by_bar[0].chunks(2).any(|r| i >= r[0] && i <= r[1]), "prim {i} in bar 1's runs");
+            assert!(l.owners.iter().any(|&(a, b, s)| s == 0 && i >= a && i < b), "prim {i} the flute's");
+        }
+        let _ = staves;
+    }
+
+    #[test]
+    fn a_selection_recolours_a_lanes_bars() {
+        let (mut l, mut staves) = lane_score(true);
+        crate::query::reselect(&mut l, &mut staves, &HashSet::from([("t1".to_string(), 0), ("t1".to_string(), 2)]), None);
+        assert_eq!(lane_bars(&l, 0).iter().map(|b| b.3).collect::<Vec<_>>(), vec![true, false, true], "as the heads, without laying out again");
+    }
+
+    #[test]
+    fn a_grand_staffs_lane_goes_under_its_lower_staff() {
+        let measures = vec![Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }];
+        let piano = LaneInput { name: "Piano".into(), track: Some("pn".into()), key: Some(0), info: Some(lane_model::InInfo { grand: true, ..Default::default() }),
+            notes: vec![LaneNote { s: 0, e: 4 * TPQ, p: 76, vel: Some(90), ..Default::default() }, LaneNote { s: 0, e: 4 * TPQ, p: 40, vel: Some(50), ..Default::default() }],
+            ..Default::default() };
+        let mut staves = lane_model::build(&[piano], &measures, &lane_model::Opts::default());
+        assert_eq!(staves.len(), 2);
+        let opts = Opts { lanes: HashSet::from(["pn".to_string()]), spacing: 1.0, ..Default::default() };
+        let l = layout(&mut staves, &measures, &opts, None);
+        assert_eq!((l.lanes[0].is_some(), l.lanes[1].is_some()), (false, true));
+        let (upper, lower) = (lane_bars(&l, 0), lane_bars(&l, 1));
+        assert!(upper.len() == 1 && lower.len() == 1, "both hands' notes in the one lane");
+        let top = l.staves[1].top + l.lanes[1].unwrap();
+        assert!([upper[0], lower[0]].iter().all(|b| b.1 >= top && b.1 + b.2 <= top + LANE_H), "under the lower staff");
+        assert!((upper[0].0 - lower[0].0).abs() >= 0.6 - 1e-9, "at one time: side by side, as a chord's");
     }
 }

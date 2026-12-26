@@ -641,6 +641,38 @@ pub fn ghost(h: &dyn Host, env: &mut dyn Env, takes: &[Clip]) -> Result<Out, Str
     Ok(Out::default())
 }
 
+/// the selected notes' velocities up or down by `by` (a velocity dragged in a MIDI lane), kept from 1 to 127
+pub fn nudge_velocity(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], by: i64) -> Result<Out, String> {
+    for n in selected(h, env, takes) {
+        env.stage(takes[n.t]).set(n.index, None, None, None, None, None, None, Some((n.vel + by).clamp(1, 127) as i32), true);
+    }
+    Ok(Out::default())
+}
+
+/// notes' velocities set (a curve drawn across a MIDI lane): each its take, its index there, its velocity (kept
+/// from 1 to 127)
+pub fn set_velocities(env: &mut dyn Env, notes: &[(Clip, usize, i64)]) -> Result<Out, String> {
+    for &(clip, i, v) in notes { env.stage(clip).set(i, None, None, None, None, None, None, Some(v.clamp(1, 127) as i32), true); }
+    Ok(Out::default())
+}
+
+/// a take's controller cc on channel chan from ppq a to b written as these points (ppq, value, shape), the ones there
+/// before taken out: the MIDI itself, as a MIDI editor writes it (a MIDI lane's), not its notation lanes
+pub fn write_cc_points(h: &dyn Host, clip: Clip, cc: i32, chan: i32, a: f64, b: f64, pts: &[(f64, i32, i32)]) {
+    let ours = |c: &score_host::Cc| c.chanmsg == 0xB0 && c.msg2 == cc && c.chan == chan;
+    let old: Vec<i32> = h.ccs(clip).iter().filter(|c| ours(c) && c.ppq >= a - 0.5 && c.ppq <= b + 0.5).map(|c| c.index).collect();
+    for i in old.into_iter().rev() { h.cc_delete(clip, i); }
+    for &(ppq, v, _) in pts {
+        h.cc_insert(clip, &score_host::Cc { index: 0, selected: false, muted: false, ppq, chanmsg: 0xB0, chan, msg2: cc, msg3: v.clamp(0, 127), shape: 0, tension: 0.0 });
+    }
+    h.cc_sort(clip);
+    // (their shapes: the host puts each in square)
+    for &(ppq, _, shape) in pts.iter().filter(|p| p.2 != 0) {
+        if let Some(c) = h.ccs(clip).into_iter().find(|c| ours(c) && (c.ppq - ppq).abs() < 0.5) { h.cc_set_shape(clip, c.index, shape, 0.0); }
+    }
+    h.cc_sort(clip);
+}
+
 /// E.set_voice: the selected notes into voice v (2: MIDI channel 2; else 1)
 pub fn set_voice(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], v: i64) -> Result<Out, String> {
     let notes = selected(h, env, takes);

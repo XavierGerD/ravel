@@ -293,7 +293,7 @@ pub fn input_json(text: &str, names: &Names) -> Result<Value, String> {
             id.insert("index".into(), Value::Number((*index).into()));
             m.insert("id".into(), Value::Object(id));
         }
-        for k in ["spell", "cross", "orn_end", "voice", "play_s", "play_e"] {
+        for k in ["spell", "cross", "orn_end", "voice", "play_s", "play_e", "vel"] {
             if let Some(v) = n.get(k) { m.insert(k.into(), wnum(v)); }
         }
         for k in ["look", "orn"] {

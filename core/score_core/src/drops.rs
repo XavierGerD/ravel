@@ -55,6 +55,94 @@ impl Edits<'_> {
         Ok(())
     }
 
+    /// a velocity dragged in a MIDI lane: its instrument's selected notes' velocities up or down by as much, as one step
+    fn drop_velocities(&mut self, p: &Press) -> Result<(), String> {
+        let (Some(si), by) = (p.lane, p.steps as i64) else { return Ok(()) };
+        let Some(s) = self.staff(Some(si + 1)) else { return Ok(()) };
+        let takes = self.desk.act().h.track_clips(s.track);
+        self.guarded(|d| {
+            if by == 0 || d.selected(&takes).is_empty() { return Ok(()) }
+            d.undo("note velocity", |d| d.edit(&takes, &[], |h, env, _| edits::nudge_velocity(h, env, &takes, by))).map(|_| ())
+        })
+    }
+
+    /// a curve drawn across a MIDI lane: each of its instrument's notes under it given the curve's velocity there, as
+    /// one step
+    fn drop_drawn(&mut self, p: &Press) -> Result<(), String> {
+        let Some(c) = p.pencil.as_ref() else { return Ok(()) };
+        let Some(s) = self.staff(Some(c.si + 1)) else { return Ok(()) };
+        let named: Vec<(String, i64, i64)> = {
+            let a = self.desk.act();
+            crate::layout::lane_bars(&a.lay.hits, a.staves, c.si).into_iter().filter_map(|b| {
+                let v = c.at(b.x).map(|v| v.max(1)).filter(|&v| v != b.vel)?;
+                let crate::layout::Sel::Note(si, r, k) = a.lay.hits.get(b.hit)?.note else { return None };
+                let id = a.staves.get(si)?.ev(r).notes.get(k)?.id.as_ref()?;
+                Some((id.take.to_string(), id.index, v))
+            }).collect()
+        };
+        let takes = self.desk.act().h.track_clips(s.track);
+        let notes: Vec<(score_host::Clip, usize, i64)> = named.into_iter()
+            .filter_map(|(t, i, v)| Some((self.desk.take_named(&t).filter(|c| takes.contains(c))?, usize::try_from(i).ok()?, v))).collect();
+        if notes.is_empty() { return Ok(()) }
+        self.guarded(|d| d.undo("note velocity", |d| d.edit(&takes, &[], |_, env, _| edits::set_velocities(env, &notes))).map(|_| ()))
+    }
+
+    /// a controller's point dragged in a MIDI lane: its value up or down by as much, written to the MIDI, as one step
+    fn drop_cc_point(&mut self, p: &Press) -> Result<(), String> {
+        let (Some(si), Some(k), Some(cc), by) = (p.lane, p.which, p.cc, p.steps as i64) else { return Ok(()) };
+        let Some(pt) = self.desk.act().lay.lane_pts.get(si).and_then(|l| l.get(k as usize)).map(|p| p.pt.clone()) else { return Ok(()) };
+        let Some(s) = self.staff(Some(si + 1)) else { return Ok(()) };
+        let h = self.desk.act().h;
+        let Some(clip) = h.track_clips(s.track).into_iter().find(|c| c.0 as usize == pt.clip) else { return Ok(()) };
+        let Some(e) = h.ccs(clip).into_iter().find(|c| c.index == pt.index) else { return Ok(()) };
+        let v = (pt.v + by).clamp(0, 127) as i32;
+        if by == 0 || v == e.msg3 { return Ok(()) }
+        self.step(&format!("CC{cc}"), |d| {
+            edits::write_cc_points(d.desk.act().h, clip, cc as i32, e.chan, e.ppq, e.ppq, &[(e.ppq, v, e.shape)]);
+            Ok(())
+        })
+    }
+    /// a curve drawn across a controller's MIDI lane: its points from where it starts to where it ends put in place of
+    /// those there, a sixteenth apart, written to the MIDI as one step
+    fn drop_cc_drawn(&mut self, p: &Press, cc: i64) -> Result<(), String> {
+        let Some(c) = p.pencil.as_ref() else { return Ok(()) };
+        let Some(s) = self.staff(Some(c.si + 1)) else { return Ok(()) };
+        let (lo, hi) = c.pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+        let (lo, hi) = (lo.max(c.xa), hi.min(c.xb));
+        if hi <= lo { return Ok(()) }
+        let tm = self.desk.act().lay.timemap.clone();
+        let (t1, t2) = (crate::layout::tick_at(&tm, lo), crate::layout::tick_at(&tm, hi));
+        let step = crate::theory::TPQ as f64 / 4.0;
+        let h = self.desk.act().h;
+        let mut writes = Vec::new();
+        for clip in h.track_clips(s.track) {
+            let Some((qs, qe)) = h.clip_span(clip) else { continue };
+            let tpq = crate::theory::TPQ as f64;
+            let (a, b) = (t1.max(qs * tpq), t2.min(qe * tpq - 1.0));
+            if b < a { continue }
+            // (its points: on each sixteenth between, and at its ends; a value as the one before left out)
+            let mut ticks: Vec<f64> = vec![a];
+            let mut t = (a / step).floor() * step + step;
+            while t < b { ticks.push(t); t += step }
+            ticks.push(b);
+            let mut pts: Vec<(f64, i32, i32)> = Vec::new();
+            for (k, &t) in ticks.iter().enumerate() {
+                let Some(v) = c.at(crate::layout::x_at(&tm, t)) else { continue };
+                let Some(ppq) = h.clip_ppq(clip, t / tpq) else { continue };
+                if pts.last().is_some_and(|l| l.1 == v as i32) && k + 1 < ticks.len() { continue }
+                pts.push((ppq, v as i32, 1));
+            }
+            if let Some(last) = pts.last_mut() { last.2 = 0 }   // (its last held, as drawn, until the next point after it)
+            let (Some(pa), Some(pb)) = (h.clip_ppq(clip, a / tpq), h.clip_ppq(clip, b / tpq)) else { continue };
+            if !pts.is_empty() { writes.push((clip, pa, pb, pts)) }
+        }
+        if writes.is_empty() { return Ok(()) }
+        self.step(&format!("CC{cc}"), |d| {
+            for (clip, a, b, pts) in &writes { edits::write_cc_points(d.desk.act().h, *clip, cc as i32, 0, *a, *b, pts) }
+            Ok(())
+        })
+    }
+
     /// a barline's bar as wide as it was laid out
     fn drop_barline(&mut self, p: &Press) -> Result<bool, String> {
         let (Some(bar), Some(f)) = (p.bar, p.f) else { return Ok(false) };
@@ -239,6 +327,12 @@ pub fn release(desk: &mut dyn Desk, frame: &Value) -> Result<V, String> {
         ("note", _) if matches!(act.get(2), Some(V::Str(m)) if m == b"select") => { d.just_the_note(); Ok(false) }
         ("band", _) => d.band_end(&p, &frame, yes(2), yes(3)).map(|_| false),
         ("add_note", _) => d.click(&frame),
+        ("velocity_drop", _) => d.drop_velocities(&p).map(|_| true),
+        ("lane_draw", _) => match p.cc {
+            Some(cc) => d.drop_cc_drawn(&p, cc).map(|_| true),
+            None => d.drop_drawn(&p).map(|_| true),
+        },
+        ("cc_drop", _) => d.drop_cc_point(&p).map(|_| true),
         ("barline_drop", _) => d.drop_barline(&p),
         ("trill_drop", Some((m, _))) => d.drop_trill(&p, m),
         ("move_mark", Some((m, Some(to)))) => d.drop_mark(m, *to),

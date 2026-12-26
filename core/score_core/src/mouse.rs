@@ -85,6 +85,8 @@ fn press(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
         return answer("palette", if left { act("palette", vec![]) } else { none() });
     }
     if let Some(b) = u.filter(|_| left && !alt).and_then(Under::scrollbar) { return answer(b.kind(), act("scrollbar", vec![])) }
+    if let Some(si) = u.filter(|_| left).and_then(Under::lane_picker) { return answer("gutter", with("lane_menu", json!({ "staff": si }))) }
+    if let Some(si) = u.filter(|_| left).and_then(Under::midi_name) { return answer("gutter", with("midi_lane", json!({ "staff": si }))) }
     if u.is_some_and(|u| mx < u.names_end()) { return answer("gutter", none()) }
     // the selected marking's handles: a hairpin's ends, an anchor (a beam's end, a flag's stem tip),
     // a slur's pins
@@ -100,6 +102,19 @@ fn press(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
         }
     }
     let Some(u) = u.filter(|_| !middle && !alt) else { return answer("pan", none()) };
+    // a velocity's bar in a MIDI lane: its note picked as its head would be, its velocity dragged up or down
+    if let Some(i) = u.lane_note() {
+        let how = if ctrl { "toggle" } else if shift { "add" } else if !u.note_selected(i) { "only" } else { "none" };
+        return answer("velocity", with("click_note", json!({ "i": i + 1, "piece": !(shift || ctrl), "how": how, "anchor": true })));
+    }
+    // a controller's point in a MIDI lane: its value dragged up or down
+    if let Some((si, k)) = u.lane_point() {
+        return answer("cc_point", with("cc_point", json!({ "staff": si, "k": k })));
+    }
+    // elsewhere in a lane: a curve drawn across it, from here
+    if let Some((si, x, v, xa, xb)) = u.lane_at() {
+        return answer("pencil", with("pencil", json!({ "staff": si, "x": x, "v": v, "xa": xa, "xb": xb })));
+    }
     if ed.input { return answer("input", none()) }
     if u.trill_end() { return answer("trill_end", act("trill_end", vec![])) }
     // the score: a break's mark, a note, a barline, a marking, else a band (or a place in a dynamics row)
@@ -146,6 +161,11 @@ pub(crate) fn drag(op: &Value) -> Result<V, String> {
         let changed = match &st { V::Int(i) => (*i as f64) != num(op, "drag_steps"), _ => true };
         return answer(act("note", vec![st, V::Bool(changed)]));
     }
+    if kind == "pencil" { return answer(act("pencil", vec![])) }   // (each point drawn: press_view.rs's)
+    if kind == "velocity" || kind == "cc_point" {   // up / down: its velocity (a controller's value), the lane's height 127 of it
+        let per = (crate::layout::LANE_H - 2.0 * crate::layout::LANE_IN) * sp / 127.0;
+        return answer(act("velocity", vec![floor((dy - my) / per + 0.5)]));
+    }
     if kind == "barline" || kind == "trill_end" { return answer(act("slide", vec![V::Float((mx - dx) / sp), V::Bool(moved)])) }
     if mark == Some("repeat") && kind == "mark" { return answer(none()) }   // (kept by bar: it stays there)
     if kind == "mark" && moved && axis.is_none() {   // up or down: moved by hand; sideways: to a note
@@ -183,6 +203,12 @@ pub(crate) fn release(op: &Value) -> Result<V, String> {
                    else if !moved && flag(d, "was_sel") && !(shift || ctrl) { "select" } else { "none" };
         act("note", vec![V::Bool(flag(op, "drag_steps")), s(mode)])
     }
+    else if kind == "velocity" {
+        if moved && num(d, "steps") != 0.0 { act("velocity_drop", vec![]) }
+        else if !moved && flag(d, "was_sel") && !(shift || ctrl) { act("note", vec![V::Bool(false), s("select")]) } else { none() }
+    }
+    else if kind == "pencil" { if moved { act("lane_draw", vec![]) } else { none() } }
+    else if kind == "cc_point" { if moved && num(d, "steps") != 0.0 { act("cc_drop", vec![]) } else { none() } }
     else if kind == "staff_gap" { act("gap_end", vec![]) }
     else if kind == "band" && flag(op, "layout") { act("band", vec![V::Bool(flag(d, "dyn")), V::Bool(moved), V::Bool(shift)]) }
     else { none() };
@@ -357,6 +383,20 @@ mod tests {
         let op = json!({ "op": "release", "layout": true, "drag_steps": true,
                          "d": { "kind": "note", "moved": true, "cap": 1, "steps": 4 } });
         assert_has(&of(release(&op).unwrap()), &["{\"note\",true,\"move\"}"]);
+        // a velocity: up by as much as the mouse went, the lane's 4.8 spaces of 0 to 127 (here 48 pixels)
+        let vel = |my: f64| { let op = json!({ "op": "drag", "mx": 100, "my": my, "cap": 1, "ui": 1, "sp": 10, "d": { "kind": "velocity", "x": 100, "y": 100 } }); of(drag(&op).unwrap()) };
+        assert_has(&vel(100.0 - 48.0 * 30.0 / 127.0), &["{\"velocity\",30}"]);
+        assert_has(&vel(100.0 + 48.0), &["{\"velocity\",-127}"]);
+        let drop = |moved: bool, steps: i64, was_sel: bool| of(release(&json!({ "op": "release", "d": { "kind": "velocity", "moved": moved, "cap": 1, "steps": steps, "was_sel": was_sel } })).unwrap());
+        assert_has(&drop(true, 30, false), &["{\"velocity_drop\"}"]);
+        assert_has(&drop(true, 0, true), &["[\"act\"]={\"none\"}"]);
+        assert_has(&drop(false, 0, true), &["{\"note\",false,\"select\"}"]);
+        // a curve drawn: each point (press_view.rs's), written when let go having moved
+        let op = json!({ "op": "drag", "mx": 150, "my": 90, "cap": 1, "ui": 1, "sp": 10, "d": { "kind": "pencil", "x": 100, "y": 100 } });
+        assert_has(&of(drag(&op).unwrap()), &["{\"pencil\"}"]);
+        let drawn = |moved: bool| of(release(&json!({ "op": "release", "d": { "kind": "pencil", "moved": moved, "cap": 1 } })).unwrap());
+        assert_has(&drawn(true), &["{\"lane_draw\"}"]);
+        assert_has(&drawn(false), &["[\"act\"]={\"none\"}"]);
     }
 
     #[test]

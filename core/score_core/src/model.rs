@@ -44,6 +44,8 @@ pub struct InNote {
     pub twin: bool,
     pub play_s: Option<i64>,
     pub play_e: Option<i64>,
+    /// its MIDI note's velocity (the MIDI lane's)
+    pub vel: Option<i64>,
     #[serde(default)]
     pub cuts: Vec<i64>,
     pub grace: Option<Value>,
@@ -259,6 +261,8 @@ pub struct Note {
     pub diff: Option<bool>,
     pub play_s: Option<i64>,
     pub play_e: Option<i64>,
+    /// its MIDI note's velocity; none on a tied note's later pieces (the MIDI lane's)
+    pub vel: Option<i64>,
     pub acc: Option<&'static str>,
     pub courtesy: bool,
     pub head: Option<&'static str>,
@@ -922,7 +926,8 @@ fn build_voice(input: &VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: 
                             ev.notes.push(Note {
                                 pitch: n.p, twin: n.src.twin, step, alter, octave, dn, pos: dn - ev_clef.bottom, tie_end: tie_in, tie_start: tie_out,
                                 sel, id: n.src.id.clone(), diff: n.src.diff,
-                                play_s: if !tie_in { n.src.play_s } else { None }, play_e: n.src.play_e, head, foot, sign, ghost, ..Default::default()
+                                play_s: if !tie_in { n.src.play_s } else { None }, play_e: n.src.play_e,
+                                vel: if !tie_in { n.src.vel } else { None }, head, foot, sign, ghost, ..Default::default()
                             });
                             if let Some(c) = n.src.cross { if c != 0 { ev.cross = Some(c) } }
                             if let Some(l) = &n.src.look { if !tie_in { ev.look = Some(ev.look.take().unwrap_or_default() + l) } }

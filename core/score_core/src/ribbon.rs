@@ -86,6 +86,8 @@ pub const ITEMS: &[Item] = &[
     // Filter
     key(it("select_all", "Select all", "Select all", Action, "filter", "Filter", "square-dashed"), "Ctrl+A"),
     it("filter_by", "Filter by", "Filter by", Sub, "filter", "Filter", "funnel"),
+    // MIDI (while this tab is shown, each instrument's name, with a + before it, opens its lane: over.rs, under.rs)
+    it("close_lanes", "Close every MIDI lane", "Close all", Action, "midi", "Lanes", "eye-off"),
 ];
 
 /// the icons' font (assets/fonts/lucide.ttf, lucide-static 1.60.0, ISC: Lucide-LICENSE.txt) and each
@@ -139,7 +141,7 @@ pub fn icon_char(name: &str) -> Option<char> { ICONS.iter().find(|(n, _)| *n == 
 pub const MUSIC_ICONS: &[(&str, &str)] = &[("transposed", "flat"), ("infer_key", "sharp")];
 pub fn music_icon(id: &str) -> Option<&'static str> { MUSIC_ICONS.iter().find(|(i, _)| *i == id).map(|(_, g)| *g) }
 
-pub const TABS: &[(&str, &str)] = &[("view", "View"), ("score", "Score"), ("layout", "Layout"), ("filter", "Filter")];
+pub const TABS: &[(&str, &str)] = &[("view", "View"), ("score", "Score"), ("layout", "Layout"), ("filter", "Filter"), ("midi", "MIDI")];
 
 /// the kinds of marking Filter by selects (PV.FILTERS's keys and labels, in its order)
 pub const FILTERS: &[(&str, &str)] = &[
@@ -598,7 +600,7 @@ mod tests {
         assert_eq!(items, ["optimize", "fit_page", "make_system", "make_page", "clear_format", "page_setup", "hide_staves",
                            "show_staff", "unhide_staves", "zoom_out", "zoom_in", "follow", "dock"]);
         assert!(b.more.is_empty());
-        assert_eq!(b.boxes.iter().filter(|x| matches!(x.hit, Hit::Tab(_))).count(), 4);
+        assert_eq!(b.boxes.iter().filter(|x| matches!(x.hit, Hit::Tab(_))).count(), TABS.len());
         assert_eq!(b.hint, "", "nothing under the mouse, no warning: no hint");
         // a warning, cut to the room there is
         let (f, s2) = frame(json!({ "w": 1400, "scale": 1, "tab": "layout", "row": { "warn": "No MIDI profile: Flute" } }));

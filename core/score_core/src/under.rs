@@ -35,6 +35,11 @@ const SLUR: f64 = 0.7;
 /// how far from its middle a staff's name is still clicked (spaces)
 const NAME: f64 = 4.0;
 
+/// how far left of its line a name's + may go (the longest name's), in staff spaces: the names' size twice
+pub(crate) const PLUS_ROOM: f64 = 2.0 * crate::pages::NAME_SIZE;
+/// how far either side of a velocity's bar it's taken hold of (spaces): less than a chord's bars are apart
+const LANE_HALF: f64 = 0.3;
+
 /// the mouse on a page line: the line (its place among the pages', 0-based), and where that is on it,
 /// in layout units, as the line is drawn (its hidden staves left out, its spaced ones moved)
 struct OnLine<'a> { at: usize, sy: &'a System, x: f64, y: f64, fold: Option<Fold> }
@@ -222,6 +227,68 @@ impl<'a> Under<'a> {
             off(self.mx, x, size) <= more && off(self.my, y, size) <= more
         }).map(|sy| sy.m2 as i64 - 1)
     }
+    /// the velocity's bar under the mouse in a MIDI lane: its note's hit (0-based), from its foot up past its cap,
+    /// half a space either side of it
+    pub fn lane_note(&self) -> Option<usize> {
+        let on = &self.on;
+        self.lay.lanes.iter().enumerate().filter_map(|(si, at)| Some((si, (*at)?))).filter(|&(si, _)| !self.hides(si) && self.cc_of(si).is_none()).find_map(|(si, at)| {
+            let up = on.fold.as_ref().and_then(|f| f.staff_dy(si)).unwrap_or(0.0);
+            let (y, top) = (on.y + up, self.lay.staves[si].top + at);
+            if y < top || y > top + crate::layout::LANE_H { return None }
+            crate::layout::lane_bars(&self.lay.hits, self.staves, si).into_iter()
+                .filter(|b| (b.x - on.x).abs() <= LANE_HALF)
+                .min_by(|a, b| (a.x - on.x).abs().total_cmp(&(b.x - on.x).abs())).map(|b| b.hit)
+        })
+    }
+    /// staff si's lane's controller (none: the velocities', or no lane)
+    fn cc_of(&self, si: usize) -> Option<i64> { self.lay.lane_ccs.get(si).copied().flatten() }
+    /// a controller's point under the mouse in a MIDI lane: its staff (0-based), its place among the lane's points
+    pub fn lane_point(&self) -> Option<(usize, usize)> {
+        let on = &self.on;
+        self.lay.lanes.iter().enumerate().filter_map(|(si, at)| Some((si, (*at)?))).filter(|&(si, _)| !self.hides(si) && self.cc_of(si).is_some()).find_map(|(si, at)| {
+            let up = on.fold.as_ref().and_then(|f| f.staff_dy(si)).unwrap_or(0.0);
+            let (y, top) = (on.y + up, self.lay.staves[si].top + at);
+            if y < top || y > top + crate::layout::LANE_H { return None }
+            self.lay.lane_pts.get(si)?.iter().enumerate()
+                .filter(|(_, p)| (p.x - on.x).abs() <= LANE_HALF && (crate::layout::lane_y(top, p.pt.v).0 - y).abs() <= 0.6)
+                .min_by(|a, b| (a.1.x - on.x).abs().total_cmp(&(b.1.x - on.x).abs())).map(|(k, _)| (si, k))
+        })
+    }
+    /// a MIDI lane under the mouse, its line's part of it: its staff (0-based), where across (spaces), its velocity
+    /// there (not kept to 0..127), and its line's span across
+    pub fn lane_at(&self) -> Option<(usize, f64, f64, f64, f64)> {
+        let on = &self.on;
+        if on.x < on.sy.xa || on.x > on.sy.xb { return None }
+        self.lay.lanes.iter().enumerate().filter_map(|(si, at)| Some((si, (*at)?))).filter(|&(si, _)| !self.hides(si)).find_map(|(si, at)| {
+            let up = on.fold.as_ref().and_then(|f| f.staff_dy(si)).unwrap_or(0.0);
+            let (y, top) = (on.y + up, self.lay.staves[si].top + at);
+            (y >= top && y <= top + crate::layout::LANE_H).then(|| (si, on.x, crate::layout::lane_vel(top, y), on.sy.xa, on.sy.xb))
+        })
+    }
+    /// the MIDI tab shown, the staff (1-based) whose MIDI lane's picker is at the mouse: left of where its line's
+    /// staves start, beside its lane
+    pub(crate) fn lane_picker(&self) -> Option<usize> {
+        if self.ed.ribbon_tab != "midi" { return None }
+        let (sp, on) = (self.ed.sp, &self.on);
+        let r = self.ed.line_rect(&self.win, self.lay, on.sy);
+        if on.sy.names_w <= 0.0 || self.mx < r.x - PLUS_ROOM * sp || self.mx >= r.x + (on.sy.names_w + self.lay.left) * sp { return None }
+        self.lay.lanes.iter().enumerate().filter_map(|(si, at)| Some((si, (*at)?))).filter(|&(si, _)| !self.hides(si)).find_map(|(si, at)| {
+            let up = on.fold.as_ref().and_then(|f| f.staff_dy(si)).unwrap_or(0.0);
+            let (y, top) = (on.y + up, self.lay.staves[si].top + at);
+            (y >= top && y <= top + crate::layout::LANE_H).then_some(si + 1)
+        })
+    }
+    /// the MIDI tab shown, the staff (1-based) whose instrument's name is at the mouse, from its + to where its line's
+    /// staves start: the whole name opens or closes its lane
+    pub(crate) fn midi_name(&self) -> Option<usize> {
+        if self.ed.ribbon_tab != "midi" { return None }
+        let sp = self.ed.sp;
+        let r = self.pages.systems.iter().map(|sy| (sy, self.ed.line_rect(&self.win, self.lay, sy)))
+            .find(|(_, r)| self.my >= r.y - NAME * sp && self.my <= r.y + r.h + NAME * sp)
+            .filter(|(sy, r)| sy.names_w > 0.0 && self.mx >= r.x - PLUS_ROOM * sp && self.mx < r.x + (sy.names_w + self.lay.left) * sp);
+        r?;
+        self.named().filter(|&si| self.staves.get(si - 1).is_some_and(|s| s.track.is_some()))
+    }
     /// the barline under the mouse: the bar it ends (0-based), the staff there (1-based)
     pub fn barline(&self) -> Option<(i64, usize)> {
         let p = self.place();
@@ -355,6 +422,41 @@ pub(crate) mod tests {
         assert!(Under::of(&s.h, &s.ed, &s.lay, &s.staves, None, &op).unwrap().is_none());
         op["view"] = json!({ "layout": false });
         assert!(Under::of(&s.h, &s.ed, &s.lay, &s.staves, Some(&s.pages), &op).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_velocitys_bar_in_a_lane() {
+        let mut s = Sheet::new();
+        for h in s.lay.hits.clone() {
+            if let crate::layout::Sel::Note(si, r, k) = h.note { s.staves[si].ev_mut(r).notes[k].vel = Some(64) }
+        }
+        let bars = crate::layout::lane_bars(&s.lay.hits, &s.staves, 0);
+        let b = &bars[0];
+        assert!(bars.len() > 1 && bars[1].x - b.x > 1.0, "{bars:?}");
+        assert_eq!(s.at(b.x, 6.5, |u| u.lane_note()), None, "no lane");
+        s.lay.lanes = vec![Some(5.0), None];        // (from 5 to 11 spaces down)
+        assert_eq!([b.x, b.x - 0.29, b.x + 0.29].map(|x| s.at(x, 6.5, |u| u.lane_note())), [Some(b.hit); 3], "on its bar, or half a space by it");
+        assert_eq!([b.x + 0.32, b.x - 0.32].map(|x| s.at(x, 6.5, |u| u.lane_note())), [None, None]);
+        assert_eq!([4.9, 5.1, 10.9, 11.1].map(|y| s.at(b.x, y, |u| u.lane_note())), [None, Some(b.hit), Some(b.hit), None], "from the lane's top to its foot");
+        assert_eq!(bars.iter().map(|b| s.at(b.x, 7.0, |u| u.lane_note())).collect::<Vec<_>>(), bars.iter().map(|b| Some(b.hit)).collect::<Vec<_>>());
+        s.hide_first();
+        assert_eq!(s.at(b.x, 6.5, |u| u.lane_note()), None, "its staff hidden there: no lane");
+    }
+
+    #[test]
+    fn an_instruments_name_opens_its_midi_lane() {
+        let mut s = Sheet::new();
+        for (st, t) in s.staves.iter_mut().zip(["Flute", "Cello"]) { st.track = Some(t.into()) }
+        // (its names: 4 spaces of them and the 2.5 before the first barline; the + up to 3.2 left of them)
+        let name = |s: &Sheet, x: f64, y: f64| s.at(x, y, |u| u.midi_name());
+        assert_eq!(name(&s, -3.0, 2.0), None, "another tab shown: the name's own menu only");
+        s.ed.ribbon_tab = "midi".into();
+        assert_eq!([2.0, 12.0].map(|y| name(&s, -3.0, y)), [Some(1), Some(2)], "anywhere on the name");
+        assert_eq!([-6.5 - 3.1, -0.1].map(|x| name(&s, x, 2.0)), [Some(1), Some(1)], "from its + to the staves");
+        assert_eq!([-6.5 - 3.3, 0.1].map(|x| name(&s, x, 2.0)), [None, None], "past the +; the music");
+        assert_eq!(name(&s, -3.0, 6.5), None, "between the names");
+        s.staves[1].track = None;
+        assert_eq!(name(&s, -3.0, 12.0), None, "a staff of no track: no lane");
     }
 
     #[test]
