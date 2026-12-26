@@ -15,6 +15,31 @@ permissions:
   contents: read
 
 jobs:
+  # the core's tests, platform-free: on Linux, the fastest runner, beside the builds (none of them waits for it)
+  core-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # (a crate at a time: each with its features as when built alone, which one cargo for all would unify)
+      - name: Test
+        run: |
+          for crate in core/score_core core/score_host core/score_scene core/score_ffi core/file_host; do
+            echo "::group::$crate"
+            cargo test --locked --manifest-path "$crate/Cargo.toml"
+            echo "::endgroup::"
+          done
+
   macos:
     # an Intel Mac: GitHub's arm64 ones are often too few, and a job left waiting for one is cancelled (the packages
     # are built for both, arm64 and x86_64, on either)
@@ -44,13 +69,9 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # (the core is tested on its own, in core-tests; here what only macOS builds)
       - name: Test
-        run: |
-          for crate in core/score_core core/score_host core/score_scene core/score_ffi core/file_host macos/score_mac; do
-            echo "::group::$crate"
-            cargo test --locked --manifest-path "$crate/Cargo.toml"
-            echo "::endgroup::"
-          done
+        run: cargo test --locked --manifest-path macos/score_mac/Cargo.toml
 
       - name: Build the REAPER installer
         run: hosts/reaper/installer/macos/build_pkg.sh
@@ -87,7 +108,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # (the core is tested on macOS; here what only Windows builds)
+      # (the core is tested on its own, in core-tests; here what only Windows builds)
       - name: Test
         run: |
           foreach ($crate in 'hosts/reaper/reaper_host', 'windows/score_win', 'hosts/reaper/score_view', 'hosts/app') {
@@ -129,7 +150,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # (the drawing is platform-free and tested here; the core on macOS)
+      # (the drawing is platform-free and tested here; the core in core-tests)
       - name: Test
         run: |
           for crate in linux/score_linux hosts/reaper/reaper_linux; do
@@ -182,7 +203,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [macos, windows, linux-reaper, linux-app]
+    needs: [core-tests, macos, windows, linux-reaper, linux-app]
     runs-on: ubuntu-latest
     permissions:
       contents: write
