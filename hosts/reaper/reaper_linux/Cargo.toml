@@ -1,6 +1,6 @@
 [package]
 name = "reaper_linux"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "REAPER's extension on Linux: the editor's window and drawing (linux/score_linux) in a SWELL window, on REAPER's host"
 publish = false
