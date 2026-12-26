@@ -44,6 +44,8 @@ pub struct Press {
     pub lane: Option<usize>, pub vel: Option<i64>,
     /// a curve drawn across a MIDI lane
     pub pencil: Option<Pencil>,
+    /// a controller's point dragged in a MIDI lane: the controller (vel: its value; which: its place among the lane's points)
+    pub cc: Option<i64>,
 }
 
 /// a curve drawn across a MIDI lane, pressed where it has no bar: its staff (0-based), where it was pressed
@@ -55,9 +57,9 @@ impl Pencil {
     /// a point drawn: the mouse at (dx, dy) pixels from the press, sp pixels a space
     pub fn draw(&mut self, dx: f64, dy: f64, sp: f64) {
         let per = (crate::layout::LANE_H - 2.0 * crate::layout::LANE_IN) * sp / 127.0;
-        self.pts.push((self.x0 + dx / sp, (self.v0 - dy / per).clamp(1.0, 127.0)));
+        self.pts.push((self.x0 + dx / sp, (self.v0 - dy / per).clamp(0.0, 127.0)));
     }
-    /// the velocity drawn at x: the latest stroke across it; none: not drawn there, or past its line
+    /// the value drawn at x (0 to 127): the latest stroke across it; none: not drawn there, or past its line
     pub fn at(&self, x: f64) -> Option<i64> {
         if x < self.xa || x > self.xb { return None }
         let mut got = None;
@@ -66,7 +68,7 @@ impl Pencil {
             if x < x1.min(x2) || x > x1.max(x2) { continue }
             got = Some(if (x2 - x1).abs() < 1e-9 { v2 } else { v1 + (v2 - v1) * (x - x1) / (x2 - x1) });
         }
-        got.map(|v| (v.round() as i64).clamp(1, 127))
+        got.map(|v| (v.round() as i64).clamp(0, 127))
     }
 }
 
@@ -91,7 +93,12 @@ impl Press {
     /// a note dragged up or down: its new name, as written
     pub(crate) fn label(&self) -> Option<String> {
         if self.kind == "pencil" {               // (a curve drawn: the velocity at the mouse)
-            return self.pencil.as_ref().filter(|_| self.moved).and_then(|c| c.pts.last()).map(|&(_, v)| format!("Velocity {}", v.round() as i64));
+            let what = self.cc.map_or("Velocity".to_string(), |n| format!("CC{n}"));
+            return self.pencil.as_ref().filter(|_| self.moved).and_then(|c| c.pts.last()).map(|&(_, v)| format!("{what} {}", (v.round() as i64).max(if self.cc.is_some() { 0 } else { 1 })));
+        }
+        if self.kind == "cc_point" {             // (a controller's point dragged: its value, and by how much)
+            let by = self.steps as i64;
+            return self.vel.zip(self.cc).filter(|_| self.moved).map(|(v, n)| format!("CC{n} {} ({by:+})", (v + by).clamp(0, 127)));
         }
         if self.kind == "velocity" {             // (a velocity dragged: the pressed note's, and by how much)
             let by = self.steps as i64;

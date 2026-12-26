@@ -24,6 +24,49 @@ use crate::track::{self, tonumber, Num};
 
 /// what a track's staff shows in a MIDI lane under it (P_EXT:ScoreEditor.lane): "velocity", or nothing (none)
 pub const LANE_KEY: &str = "ScoreEditor.lane";
+/// ...the last it showed, kept while it's closed (opened again as it was)
+pub const LANE_LAST: &str = "ScoreEditor.lane_last";
+
+/// what a MIDI lane shows: its notes' velocities, or a controller (0-127) on MIDI channel 1
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lane { Velocity, Cc(i64) }
+impl Lane {
+    /// as the track's setting writes it ("velocity", "cc:11")
+    pub fn key(self) -> String { match self { Lane::Velocity => "velocity".into(), Lane::Cc(n) => format!("cc:{n}") } }
+    /// as its picker shows it, beside the lane (short: the names' column is narrow)
+    pub fn short(self) -> String { match self { Lane::Velocity => "Velocity".into(), Lane::Cc(n) => format!("CC{n}") } }
+    /// as its picker's menu names it
+    pub fn name(self) -> String {
+        match self {
+            Lane::Velocity => "Velocity".into(),
+            Lane::Cc(n) => match CC_NAMES.iter().find(|c| c.0 == n) { Some((_, name)) => format!("CC{n} {name}"), None => format!("CC{n}") },
+        }
+    }
+}
+/// the controllers named in a lane's picker
+pub const CC_NAMES: [(i64, &str); 6] = [(1, "Modulation"), (2, "Breath"), (7, "Volume"), (11, "Expression"), (21, "Dynamics"), (64, "Sustain")];
+/// a track's lane setting read (none: no lane open, or not one of these)
+pub fn lane_of(v: Option<&[u8]>) -> Option<Lane> {
+    match v? {
+        b"velocity" => Some(Lane::Velocity),
+        v => std::str::from_utf8(v.strip_prefix(b"cc:")?).ok()?.parse().ok().filter(|n| (0..128).contains(n)).map(Lane::Cc),
+    }
+}
+/// a track's controller cc on MIDI channel 1, as a lane shows it: each unmuted take's points in it, in time order
+pub fn lane_points(h: &dyn Host, t: Track, cc: i64) -> Vec<layout::CcPt> {
+    let mut out = Vec::new();
+    for (_, clip) in h.track_items(t) {
+        if h.clip_muted(clip) { continue }
+        let Some((s, e)) = h.clip_span(clip) else { continue };
+        for c in h.ccs(clip) {
+            if c.muted || c.chanmsg != 0xB0 || c.msg2 as i64 != cc || c.chan != 0 { continue }
+            let Some(q) = h.clip_qn(clip, c.ppq).filter(|&q| q >= s - 1e-9 && q < e) else { continue };
+            out.push(layout::CcPt { t: q * crate::theory::TPQ as f64, v: c.msg3 as i64, shape: c.shape as i64, clip: clip.0 as usize, index: c.index });
+        }
+    }
+    out.sort_by(|a, b| a.t.total_cmp(&b.t));
+    out
+}
 
 /// the score's time: its bars and tempo markings; and whether empty bars are drawn as multi-bar
 /// rests (a part shown, parts.rs, or the tests asking for them)
@@ -175,7 +218,14 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
             let Some(&t) = by_guid.get(guid) else { continue };
             let g = h.track_get_bytes(t, "ScoreEditor.gap").unwrap_or_default();   // (P_EXT:ScoreEditor.gap)
             if let Some(g) = tonumber(&g).and_then(finite) { lopts.staff_gap.insert(name.clone(), g); }
-            if h.track_get_bytes(t, LANE_KEY).as_deref() == Some(b"velocity") { lopts.lanes.insert(name.clone()); }
+            match lane_of(h.track_get_bytes(t, LANE_KEY).as_deref()) {
+                Some(Lane::Velocity) => { lopts.lanes.insert(name.clone()); }
+                Some(Lane::Cc(cc)) => {
+                    lopts.lanes.insert(name.clone());
+                    lopts.lane_cc.insert(name.clone(), layout::LaneCc { cc, pts: lane_points(h, t, cc) });
+                }
+                None => {}
+            }
             track_shapes(h, t, key, &mut shapes);
         }
     }

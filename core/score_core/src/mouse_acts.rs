@@ -174,6 +174,14 @@ impl Mouse<'_> {
             let n = |k: &str| fact[k].as_f64().unwrap_or(0.0);
             let (x0, v0) = (n("x"), n("v").clamp(1.0, 127.0));
             p.pencil = Some(crate::press_view::Pencil { si: n("staff") as usize, x0, v0, xa: n("xa"), xb: n("xb"), pts: vec![(x0, v0)] });
+            p.cc = self.desk.act().lay.lane_ccs.get(n("staff") as usize).copied().flatten();
+        }
+        if p.kind == "cc_point" {                       // (a controller's point: its staff, its place, its value)
+            let a = self.desk.act();
+            let (si, k) = (fact["staff"].as_u64().unwrap_or(0) as usize, fact["k"].as_u64().unwrap_or(0) as usize);
+            if let Some(pt) = a.lay.lane_pts.get(si).and_then(|l| l.get(k)) {
+                (p.lane, p.which, p.vel, p.cc) = (Some(si), Some(k as i64), Some(pt.pt.v), a.lay.lane_ccs.get(si).copied().flatten());
+            }
         }
         if p.kind == "velocity" {                       // (a velocity's bar: its staff, its note's velocity)
             let a = self.desk.act();
@@ -186,11 +194,11 @@ impl Mouse<'_> {
         // (the lane's MIDI written only in the Link modes that send the score's changes to it: else its note is
         // picked, nothing dragged)
         let mode = crate::link::mode_of(self.desk.act().h);
-        if matches!(p.kind.as_str(), "velocity" | "pencil") && !mode.pushes() {
+        if matches!(p.kind.as_str(), "velocity" | "pencil" | "cc_point") && !mode.pushes() {
             p.kind = "lane_held".into();
             p.pencil = None;
             let now = if mode == crate::link::Mode::Pull { "Pull" } else { "Off" };
-            self.desk.act().say(&format!("Link is {now}: the score doesn't write to the MIDI. Set Link to Push or Bidirectional to edit velocities here."));
+            self.desk.act().say(&format!("Link is {now}: the score doesn't write to the MIDI. Set Link to Push or Bidirectional to edit a MIDI lane."));
         }
         if name == "hairpin_pin" || name == "slur_pin" {
             (p.delta, p.lx, p.ly) = (Some((0.0, 0.0)), x, y);
@@ -211,6 +219,7 @@ impl Mouse<'_> {
             }
             "lift" => lifts::start(self.desk, &json!({ "which": fact })),
             "midi_lane" => self.act("midi_lane", fact.clone()),
+            "lane_menu" => self.act("lane_menu", fact.clone()),
             // (a break's mark, a note, a barline, a marking: each selected; a band begun: select_acts.rs)
             n if n.starts_with("click_") => {
                 self.act(n, fact.clone())?;

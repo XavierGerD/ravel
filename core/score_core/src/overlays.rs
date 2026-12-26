@@ -166,9 +166,24 @@ impl Pen {
         self.rect(x - 0.2 * sp, y, 0.4 * sp, (y2 - y).max(0.0), json!(c), 0.6);
         self.out.push(json!(["circle", x, y, crate::layout::LANE_HEAD / 2.0 * sp, c, 1, 1]));
     }
+    /// a piece of a controller's line in a lane being edited (pixels); edited: in the accent
+    pub fn lane_line(&mut self, x1: f64, y1: f64, x2: f64, y2: f64, edited: bool) {
+        if edited { self.aline(x1, y1, x2, y2, "accent", 1.0) } else { self.aline(x1, y1, x2, y2, "black", 0.7) }
+    }
+    /// a controller's point there (r: its radius, pixels); edited: in the accent
+    pub fn lane_dot(&mut self, x: f64, y: f64, r: f64, edited: bool) {
+        self.out.push(json!(["circle", x, y, r, if edited { "accent" } else { "black" }, 1, 1]));
+    }
     /// the curve being drawn across a lane, its points in pixels
     pub fn drawn(&mut self, pts: &[(f64, f64)]) {
         for w in pts.windows(2) { self.aline(w[0].0, w[0].1, w[1].0, w[1].1, "accent_600", 0.9) }
+    }
+    /// a MIDI lane's picker: what it shows, right-aligned to x and centred on y, a ▾ after it (size: the text's)
+    pub fn lane_picker(&mut self, x: f64, y: f64, w: f64, h: f64, size: f64, text: &str) {
+        let a = (size * 0.3).max(3.0);
+        self.out.push(json!(["text", (x - 1.6 * a - w).floor(), (y - h / 2.0).floor(), text, size, "accent"]));
+        let (tx, ty) = (x - a, y);
+        self.out.push(json!(["tri", tx - a * 0.6, ty - a * 0.3, tx + a * 0.6, ty - a * 0.3, tx, ty + a * 0.4, "accent"]));
     }
     /// an instrument's + before its name (the MIDI tab shown; open: its lane is, a −), its text's cell at x, y
     pub fn plus(&mut self, x: f64, y: f64, size: f64, open: bool) {

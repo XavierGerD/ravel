@@ -85,6 +85,7 @@ fn press(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
         return answer("palette", if left { act("palette", vec![]) } else { none() });
     }
     if let Some(b) = u.filter(|_| left && !alt).and_then(Under::scrollbar) { return answer(b.kind(), act("scrollbar", vec![])) }
+    if let Some(si) = u.filter(|_| left).and_then(Under::lane_picker) { return answer("gutter", with("lane_menu", json!({ "staff": si }))) }
     if let Some(si) = u.filter(|_| left).and_then(Under::midi_name) { return answer("gutter", with("midi_lane", json!({ "staff": si }))) }
     if u.is_some_and(|u| mx < u.names_end()) { return answer("gutter", none()) }
     // the selected marking's handles: a hairpin's ends, an anchor (a beam's end, a flag's stem tip),
@@ -105,6 +106,10 @@ fn press(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
     if let Some(i) = u.lane_note() {
         let how = if ctrl { "toggle" } else if shift { "add" } else if !u.note_selected(i) { "only" } else { "none" };
         return answer("velocity", with("click_note", json!({ "i": i + 1, "piece": !(shift || ctrl), "how": how, "anchor": true })));
+    }
+    // a controller's point in a MIDI lane: its value dragged up or down
+    if let Some((si, k)) = u.lane_point() {
+        return answer("cc_point", with("cc_point", json!({ "staff": si, "k": k })));
     }
     // elsewhere in a lane: a curve drawn across it, from here
     if let Some((si, x, v, xa, xb)) = u.lane_at() {
@@ -157,7 +162,7 @@ pub(crate) fn drag(op: &Value) -> Result<V, String> {
         return answer(act("note", vec![st, V::Bool(changed)]));
     }
     if kind == "pencil" { return answer(act("pencil", vec![])) }   // (each point drawn: press_view.rs's)
-    if kind == "velocity" {                         // up / down: its velocity, the lane's height 127 of it
+    if kind == "velocity" || kind == "cc_point" {   // up / down: its velocity (a controller's value), the lane's height 127 of it
         let per = (crate::layout::LANE_H - 2.0 * crate::layout::LANE_IN) * sp / 127.0;
         return answer(act("velocity", vec![floor((dy - my) / per + 0.5)]));
     }
@@ -203,6 +208,7 @@ pub(crate) fn release(op: &Value) -> Result<V, String> {
         else if !moved && flag(d, "was_sel") && !(shift || ctrl) { act("note", vec![V::Bool(false), s("select")]) } else { none() }
     }
     else if kind == "pencil" { if moved { act("lane_draw", vec![]) } else { none() } }
+    else if kind == "cc_point" { if moved && num(d, "steps") != 0.0 { act("cc_drop", vec![]) } else { none() } }
     else if kind == "staff_gap" { act("gap_end", vec![]) }
     else if kind == "band" && flag(op, "layout") { act("band", vec![V::Bool(flag(d, "dyn")), V::Bool(moved), V::Bool(shift)]) }
     else { none() };

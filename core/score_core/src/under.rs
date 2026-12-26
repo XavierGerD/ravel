@@ -231,13 +231,27 @@ impl<'a> Under<'a> {
     /// half a space either side of it
     pub fn lane_note(&self) -> Option<usize> {
         let on = &self.on;
-        self.lay.lanes.iter().enumerate().filter_map(|(si, at)| Some((si, (*at)?))).filter(|&(si, _)| !self.hides(si)).find_map(|(si, at)| {
+        self.lay.lanes.iter().enumerate().filter_map(|(si, at)| Some((si, (*at)?))).filter(|&(si, _)| !self.hides(si) && self.cc_of(si).is_none()).find_map(|(si, at)| {
             let up = on.fold.as_ref().and_then(|f| f.staff_dy(si)).unwrap_or(0.0);
             let (y, top) = (on.y + up, self.lay.staves[si].top + at);
             if y < top || y > top + crate::layout::LANE_H { return None }
             crate::layout::lane_bars(&self.lay.hits, self.staves, si).into_iter()
                 .filter(|b| (b.x - on.x).abs() <= LANE_HALF)
                 .min_by(|a, b| (a.x - on.x).abs().total_cmp(&(b.x - on.x).abs())).map(|b| b.hit)
+        })
+    }
+    /// staff si's lane's controller (none: the velocities', or no lane)
+    fn cc_of(&self, si: usize) -> Option<i64> { self.lay.lane_ccs.get(si).copied().flatten() }
+    /// a controller's point under the mouse in a MIDI lane: its staff (0-based), its place among the lane's points
+    pub fn lane_point(&self) -> Option<(usize, usize)> {
+        let on = &self.on;
+        self.lay.lanes.iter().enumerate().filter_map(|(si, at)| Some((si, (*at)?))).filter(|&(si, _)| !self.hides(si) && self.cc_of(si).is_some()).find_map(|(si, at)| {
+            let up = on.fold.as_ref().and_then(|f| f.staff_dy(si)).unwrap_or(0.0);
+            let (y, top) = (on.y + up, self.lay.staves[si].top + at);
+            if y < top || y > top + crate::layout::LANE_H { return None }
+            self.lay.lane_pts.get(si)?.iter().enumerate()
+                .filter(|(_, p)| (p.x - on.x).abs() <= LANE_HALF && (crate::layout::lane_y(top, p.pt.v).0 - y).abs() <= 0.6)
+                .min_by(|a, b| (a.1.x - on.x).abs().total_cmp(&(b.1.x - on.x).abs())).map(|(k, _)| (si, k))
         })
     }
     /// a MIDI lane under the mouse, its line's part of it: its staff (0-based), where across (spaces), its velocity
@@ -249,6 +263,19 @@ impl<'a> Under<'a> {
             let up = on.fold.as_ref().and_then(|f| f.staff_dy(si)).unwrap_or(0.0);
             let (y, top) = (on.y + up, self.lay.staves[si].top + at);
             (y >= top && y <= top + crate::layout::LANE_H).then(|| (si, on.x, crate::layout::lane_vel(top, y), on.sy.xa, on.sy.xb))
+        })
+    }
+    /// the MIDI tab shown, the staff (1-based) whose MIDI lane's picker is at the mouse: left of where its line's
+    /// staves start, beside its lane
+    pub(crate) fn lane_picker(&self) -> Option<usize> {
+        if self.ed.ribbon_tab != "midi" { return None }
+        let (sp, on) = (self.ed.sp, &self.on);
+        let r = self.ed.line_rect(&self.win, self.lay, on.sy);
+        if on.sy.names_w <= 0.0 || self.mx < r.x - PLUS_ROOM * sp || self.mx >= r.x + (on.sy.names_w + self.lay.left) * sp { return None }
+        self.lay.lanes.iter().enumerate().filter_map(|(si, at)| Some((si, (*at)?))).filter(|&(si, _)| !self.hides(si)).find_map(|(si, at)| {
+            let up = on.fold.as_ref().and_then(|f| f.staff_dy(si)).unwrap_or(0.0);
+            let (y, top) = (on.y + up, self.lay.staves[si].top + at);
+            (y >= top && y <= top + crate::layout::LANE_H).then_some(si + 1)
         })
     }
     /// the MIDI tab shown, the staff (1-based) whose instrument's name is at the mouse, from its + to where its line's

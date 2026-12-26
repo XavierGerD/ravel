@@ -18,7 +18,7 @@ use crate::menus::{custom_dictionary, custom_label, Item, CUSTOM_EFFECTS, DYNAMI
 use crate::pages::Paper;
 use crate::press_view::Held;
 use crate::profiles::c_g;
-use crate::rebuild_opts::LANE_KEY;
+use crate::rebuild_opts::{lane_of, Lane, CC_NAMES, LANE_KEY, LANE_LAST};
 use crate::project::{self, lua_tostring, CREDITS};
 use crate::theory;
 use crate::track::{self, tonumber, Num};
@@ -316,8 +316,41 @@ impl Edits<'_> {
         let tracks = self.staff_tracks();
         let t = si.checked_sub(1).and_then(|k| tracks.get(k).copied().flatten()).ok_or("act: the staff has no track")?;
         let a = self.desk.act();
-        let on = a.h.track_get_bytes(t, LANE_KEY).as_deref() == Some(b"velocity");
-        a.undo.set_track(a.h, t, "lane", if on { b"" } else { b"velocity" }, false);
+        match lane_of(a.h.track_get_bytes(t, LANE_KEY).as_deref()) {
+            // (closed: what it showed kept, to open as it was)
+            Some(now) => {
+                a.undo.set_track(a.h, t, "lane_last", now.key().as_bytes(), false);
+                a.undo.set_track(a.h, t, "lane", b"", false);
+            }
+            None => {
+                let last = lane_of(a.h.track_get_bytes(t, LANE_LAST).as_deref()).unwrap_or(Lane::Velocity);
+                a.undo.set_track(a.h, t, "lane", last.key().as_bytes(), false);
+            }
+        }
+        Ok(true)
+    }
+    /// what a staff's MIDI lane shows (staff: 1-based), picked from its picker's menu: the velocities, a named
+    /// controller, or another its track's MIDI has
+    fn lane_menu(&mut self, op: &Value) -> Result<bool, String> {
+        let si = op.get("staff").and_then(Value::as_u64).ok_or("act: no staff")? as usize;
+        let tracks = self.staff_tracks();
+        let t = si.checked_sub(1).and_then(|k| tracks.get(k).copied().flatten()).ok_or("act: the staff has no track")?;
+        let a = self.desk.act();
+        let now = lane_of(a.h.track_get_bytes(t, LANE_KEY).as_deref());
+        // (the controllers its MIDI has on channel 1, those not named after the named ones)
+        let mut used: Vec<i64> = a.h.track_clips(t).into_iter().flat_map(|c| a.h.ccs(c)).filter(|c| c.chanmsg == 0xB0 && c.chan == 0)
+            .map(|c| c.msg2 as i64).filter(|n| !CC_NAMES.iter().any(|c| c.0 == *n)).collect();
+        used.sort_unstable();
+        used.dedup();
+        let lanes: Vec<Lane> = std::iter::once(Lane::Velocity).chain(CC_NAMES.iter().map(|c| Lane::Cc(c.0))).chain(used.into_iter().map(Lane::Cc)).collect();
+        let Some(k) = int(op, "picked") else {
+            let items: Vec<String> = std::iter::once("#Show in this lane".to_string())
+                .chain(lanes.iter().map(|&l| format!("{}{}", if Some(l) == now { "!" } else { "" }, l.name()))).collect();
+            return self.choose("lane_menu", json!({ "staff": si }), &items)
+        };
+        let Some(&pick) = usize::try_from(k - 2).ok().and_then(|k| lanes.get(k)) else { return Ok(false) };
+        if Some(pick) == now { return Ok(false) }
+        a.undo.set_track(a.h, t, "lane", pick.key().as_bytes(), false);
         Ok(true)
     }
     /// every MIDI lane closed (the MIDI tab's Close all)
@@ -326,7 +359,8 @@ impl Edits<'_> {
         let a = self.desk.act();
         let mut any = false;
         for t in tracks.into_iter().flatten() {
-            if a.h.track_get_bytes(t, LANE_KEY).as_deref() == Some(b"velocity") {
+            if let Some(now) = lane_of(a.h.track_get_bytes(t, LANE_KEY).as_deref()) {
+                a.undo.set_track(a.h, t, "lane_last", now.key().as_bytes(), false);
                 a.undo.set_track(a.h, t, "lane", b"", false);
                 any = true;
             }
@@ -385,6 +419,7 @@ impl Edits<'_> {
             "page_settings" => self.page_settings(op),
             "staff_data" => self.staff_data(op),
             "midi_lane" => self.midi_lane(op),
+            "lane_menu" => self.lane_menu(op),
             "close_lanes" => self.close_lanes(),
             "transposition" => self.transposition(op),
             "link_menu" => self.link_menu(op),

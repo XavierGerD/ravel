@@ -232,21 +232,29 @@ impl Over<'_> {
             let yc = y + (a.top - da + b.top - db + 4.0) / 2.0 * sp;
             pen.plus(right - w - 0.4 * size - pw, yc - ph / 2.0, size, open);
         }
+        // each open lane's picker, beside it: what it shows
+        let small = (0.8 * crate::pages::NAME_SIZE * sp).max(6.0);
+        for (si, at) in self.lay.lanes.iter().enumerate().filter_map(|(si, at)| Some((si, (*at)?))) {
+            let Some(up) = fold.as_ref().map_or(Some(0.0), |f| f.staff_dy(si)) else { continue };
+            let lane = self.lay.lane_ccs.get(si).copied().flatten().map_or(crate::rebuild_opts::Lane::Velocity, crate::rebuild_opts::Lane::Cc);
+            let text = lane.short();
+            let (w, h) = self.fonts.measure("Arial", small, false, false, &text);
+            pen.lane_picker(right, y + (self.lay.staves[si].top - up + at + crate::layout::LANE_H / 2.0) * sp, w, h, small, &text);
+        }
     }
     /// a MIDI lane being edited (a velocity dragged, a curve drawn): drawn again on this line as it would be let go,
     /// each bar at its new velocity (the selected notes' by as much; those under the curve, the curve's), none where
     /// it was
     fn velocities(&self, pen: &mut Pen, p: &Pane) {
-        use crate::layout::{lane_bars, lane_y, LANE_H, LANE_IN, LANE_RULE};
-        let Some(press) = self.ed.press.as_ref().filter(|p| p.moved && matches!(p.kind.as_str(), "velocity" | "pencil")) else { return };
+        use crate::layout::{LANE_H, LANE_IN, LANE_RULE};
+        let Some(press) = self.ed.press.as_ref().filter(|p| p.moved && matches!(p.kind.as_str(), "velocity" | "pencil" | "cc_point")) else { return };
         let pencil = press.pencil.as_ref().filter(|_| press.kind == "pencil");
         let Some(si) = pencil.map(|c| c.si).or(press.lane) else { return };
         let Some(at) = self.lay.lanes.get(si).copied().flatten() else { return };
         let Some(up) = p.fold.as_ref().map_or(Some(0.0), |f| f.staff_dy(si)) else { return };
-        let (sp, by) = (self.ed.sp, press.steps as i64);
+        let sp = self.ed.sp;
         let top = self.lay.staves[si].top - up + at;
         let (px, py) = (|x: f64| p.ox + x * sp, |y: f64| p.oy + y * sp);
-        let (xa, xb) = (p.sy.xa, p.sy.xb);
         // its ground, bar by bar (the first bar's from where its music starts)
         let rules = [top + LANE_IN, top + LANE_H / 2.0, top + LANE_H - LANE_IN].map(py);
         for mi in p.sy.m1.saturating_sub(1)..p.sy.m2.min(self.lay.measures.len()) {
@@ -266,19 +274,67 @@ impl Over<'_> {
                 }
             }
         }
-        for b in lane_bars(&self.lay.hits, self.d.staves, si).into_iter().filter(|b| b.x >= xa && b.x <= xb) {
-            let x = px(b.x);
-            if x < p.l || x > p.r { continue }
-            let now = match pencil {
-                Some(c) => c.at(b.x),
-                None => (b.sel == Some(true)).then(|| (b.vel + by).clamp(1, 127)),   // (as the drop writes it)
-            };
-            let (vy, foot) = lane_y(top, now.unwrap_or(b.vel));
-            pen.velocity(x, py(vy), py(foot), sp, now.is_some_and(|v| v != b.vel), if b.sel == Some(true) { "sel" } else { "black" });
+        if self.lay.lane_ccs.get(si).copied().flatten().is_some() {
+            self.cc_line(pen, p, si, top, press);
+        } else {
+            self.velocity_bars(pen, p, si, top, press);
         }
         if let Some(c) = pencil {
             let pts: Vec<(f64, f64)> = c.pts.iter().map(|&(x, v)| (px(x), py(top + LANE_H - LANE_IN - v / 127.0 * (LANE_H - 2.0 * LANE_IN)))).collect();
             pen.drawn(&pts);
+        }
+    }
+    /// a lane being edited, its controller's line as it would be let go (top: the lane's, moved with its staff): its
+    /// point dragged moved, or the curve drawn in place of the points under it
+    fn cc_line(&self, pen: &mut Pen, p: &Pane, si: usize, top: f64, press: &crate::press_view::Press) {
+        use crate::layout::{cc_pieces, lane_y, LANE_DOT};
+        let sp = self.ed.sp;
+        let (px, py) = (|x: f64| p.ox + x * sp, |y: f64| p.oy + y * sp);
+        let mut pts: Vec<(f64, i64, i64, bool)> = self.lay.lane_pts.get(si).map_or(vec![], |l| l.iter().map(|q| (q.x, q.pt.v, q.pt.shape, false)).collect());
+        match press.pencil.as_ref().filter(|_| press.kind == "pencil") {
+            Some(c) => {
+                let (lo, hi) = c.pts.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.0), b.max(q.0)));
+                let (lo, hi) = (lo.max(c.xa), hi.min(c.xb));
+                pts.retain(|q| q.0 < lo || q.0 > hi);
+                let mut x = lo;
+                while x <= hi { if let Some(v) = c.at(x) { pts.push((x, v, 1, true)) } x += 0.25 }
+                if let Some(v) = c.at(hi) { pts.push((hi, v, 0, true)) }
+                pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
+            None => if let Some(q) = press.which.and_then(|k| pts.get_mut(k as usize)) { (q.1, q.3) = ((q.1 + press.steps as i64).clamp(0, 127), true) },
+        }
+        let end = self.lay.measures.last().map_or(0.0, |m| m.x + m.w);
+        let (l, r) = (px(p.sy.xa).max(p.l), px(p.sy.xb).min(p.r));
+        let vy = |v: f64| py(lane_y(top, 0).1 - (lane_y(top, 0).1 - lane_y(top, 127).0) * v / 127.0);
+        let line: Vec<(f64, i64, i64)> = pts.iter().map(|q| (q.0, q.1, q.2)).collect();
+        for (x1, v1, x2, v2) in cc_pieces(&line, end) {
+            let (a, b) = (px(x1).max(l), px(x2).min(r));
+            if b < a { continue }
+            let at = |x: f64| if x2 > x1 { v1 + (v2 - v1) * ((x - p.ox) / sp - x1) / (x2 - x1) } else { v1 };
+            let (ya, yb) = if x1 == x2 { (vy(v1), vy(v2)) } else { (vy(at(a)), vy(at(b))) };
+            pen.lane_line(a, ya, b, yb, false);
+        }
+        for q in pts.iter().filter(|q| !q.3 || press.kind != "pencil") {
+            let x = px(q.0);
+            if x >= l && x <= r { pen.lane_dot(x, vy(q.1 as f64), LANE_DOT / 2.0 * sp, q.3) }
+        }
+    }
+    /// a lane being edited, its notes' velocities as they would be let go
+    fn velocity_bars(&self, pen: &mut Pen, p: &Pane, si: usize, top: f64, press: &crate::press_view::Press) {
+        use crate::layout::{lane_bars, lane_y};
+        let pencil = press.pencil.as_ref().filter(|_| press.kind == "pencil");
+        let (sp, by) = (self.ed.sp, press.steps as i64);
+        let (px, py) = (|x: f64| p.ox + x * sp, |y: f64| p.oy + y * sp);
+        let (xa, xb) = (p.sy.xa, p.sy.xb);
+        for b in lane_bars(&self.lay.hits, self.d.staves, si).into_iter().filter(|b| b.x >= xa && b.x <= xb) {
+            let x = px(b.x);
+            if x < p.l || x > p.r { continue }
+            let now = match pencil {
+                Some(c) => c.at(b.x).map(|v| v.max(1)),
+                None => (b.sel == Some(true)).then(|| (b.vel + by).clamp(1, 127)),   // (as the drop writes it)
+            };
+            let (vy, foot) = lane_y(top, now.unwrap_or(b.vel));
+            pen.velocity(x, py(vy), py(foot), sp, now.is_some_and(|v| v != b.vel), if b.sel == Some(true) { "sel" } else { "black" });
         }
     }
     /// where a tick is across a line; none: not on it
