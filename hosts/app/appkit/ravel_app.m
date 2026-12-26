@@ -28,6 +28,7 @@ static bool put(char *buf, int n, NSString *s)
     return true;
 }
 static NSString *const kUntitled = @"Untitled";
+static const int kBars = 32;           /* (a new score's, unless asked for more or fewer) */
 static NSString *string(const char *s) { return s ? [NSString stringWithUTF8String:s] ?: @"" : @""; }
 
 /* ---- what the window asks of SWELL (score_window.m) ---- */
@@ -232,7 +233,7 @@ static BOOL menus_key(NSEvent *e)
     if (self.quiet) return;
     [NSApp activateIgnoringOtherApps:YES];
     /* (a file opened from the Finder has come by then) */
-    dispatch_async(dispatch_get_main_queue(), ^{ if (!self->_asked) [self openDocument:nil]; });
+    dispatch_async(dispatch_get_main_queue(), ^{ if (!self->_asked) [self emptyScore]; });
 }
 - (void)frame
 {
@@ -284,6 +285,8 @@ static NSArray<NSArray<NSString *> *> *ensembles(void)
         @[@"Orchestra", @"Flutes\nOboes\nClarinets in Bb\nBassoons\nHorns in F\nTrumpets in C\nTrombones\nTuba\nTimpani\nHarp\nViolins I\nViolins II\nViolas\nVioloncellos\nContrabasses"],
     ];
 }
+/* what the app opens to with no file: the new score panel's first, its bars empty */
+- (void)emptyScore { [self newScore:ensembles().firstObject[1] bars:kBars]; }
 - (void)pickEnsemble:(NSPopUpButton *)from { _names.string = ensembles()[(NSUInteger)from.indexOfSelectedItem][1]; }
 - (void)newDocument:(id)sender
 {
@@ -302,7 +305,7 @@ static NSArray<NSArray<NSString *> *> *ensembles(void)
     _names.font = [NSFont systemFontOfSize:NSFont.systemFontSize];
     box.documentView = _names;
     [self pickEnsemble:which];
-    NSTextField *bars = [NSTextField textFieldWithString:@"32"];
+    NSTextField *bars = [NSTextField textFieldWithString:@(kBars).stringValue];
     for (NSView *v in @[box, bars]) [v.widthAnchor constraintEqualToConstant:v == box ? 260 : 60].active = YES;
     [box.heightAnchor constraintEqualToConstant:150].active = YES;
     NSGridView *grid = [NSGridView gridViewWithViews:@[
@@ -347,7 +350,7 @@ static NSArray<NSArray<NSString *> *> *ensembles(void)
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible
 {
     (void)app;
-    if (!visible && !g_window) [self openDocument:nil];
+    if (!visible && !g_window) [self emptyScore];
     return YES;
 }
 - (void)openDocument:(id)sender
