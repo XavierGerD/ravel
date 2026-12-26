@@ -21,6 +21,7 @@ use score_core::{asks, frame, key_acts, mouse_acts, scroll, setup_acts};
 use serde_json::{json, Value};
 
 use super::{bytes, desk, host, new_editor, overlays, page_drawing, platform, say, send_lines, with, State};
+use super::update;
 
 const TITLE: &str = "Score Editor";
 /// the ribbon's height until it's drawn, the note palette's width (points)
@@ -220,10 +221,13 @@ impl App {
                             slow: Slow { on: h.setting_get("ScoreEditor", "perf_log").as_deref() == Some("1"), ..Slow::default() }, left: vec![] };
         app.palette(app.core(|s| Ok(s.editor().palette))?);
         app.tick("open", json!({}))?;
+        // (whether a newer Ravel is out: asked once a run, unless the user's setting says not to)
+        let ask_newer = h.setting_get("ScoreEditor", "update_check").as_deref() != Some("0");
         let (dock, x, y, w, h) = first_place(h.setting_get("ScoreEditor", "window").as_deref());
         app.window(json!({ "op": "open", "title": TITLE, "dock": dock, "x": x, "y": y, "w": w, "h": h, "bg": GROUND }));
         if !app.win.open { return Err("its window couldn't be made".into()) }
         app.scale()?;
+        if ask_newer { update::check() }
         Ok(app)
     }
     /// its window closed, what it holds of REAPER given back
@@ -395,6 +399,7 @@ impl App {
             }
             "zoom_in" | "zoom_out" => self.scroll("zoom", json!({ "dir": if name == "zoom_in" { 1 } else { -1 } }))?,
             "dock" => self.window(json!({ "op": "dock" })),
+            "open_releases" => update::open_releases(),
             "palette" => { self.palette(on(with)); self.scroll("clamp", json!({}))? }
             "toolbar_button" => { shell!(c"ScoreEditor_ToolbarButton", fn(c_int, bool) -> c_int, self.cmd, on(with)); }
             "perf_log" => {
@@ -627,9 +632,23 @@ impl App {
         if let Some(line) = self.slow.frame() { console(&line) }
         Ok(draw)
     }
+    /// a newer Ravel found (update.rs): put to the user in a popup, once it has nothing else to say and no
+    /// dialog is open; its yes opens the releases page
+    fn newer(&mut self) -> R<()> {
+        self.core(|s| {
+            let e = s.editor();
+            if e.said.is_some() || e.dialog.is_some() { return Ok(()) }
+            if let Some((latest, running)) = update::take() {
+                let asked = asks::Asked { act: "own".into(), facts: json!({ "run": "open_releases" }) };
+                e.ask_popup("Update available", &update::text(&latest, running), "Download", Some(asked));
+            }
+            Ok(())
+        })
+    }
     /// a frame whole (false: its window is closed)
     fn frame(&mut self) -> R<bool> {
         if !self.begin()? { return Ok(false) }
+        self.newer()?;
         self.input()?;
         self.end()?;
         Ok(true)

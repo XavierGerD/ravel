@@ -2,7 +2,8 @@
 //! phase 7 step 3, the banner's group; was Score Editor.lua's st.said, st.notice and st.message):
 //! - a message in the banner under the toolbar (PV.say: OK only), or a question (PV.ask: its yes,
 //!   "Replace", "Delete"..., and Cancel), until it's answered (its buttons, Enter, Esc) or the next
-//!   one takes its place. A question keeps the act its yes does (asks.rs).
+//!   one takes its place. A question keeps the act its yes does (asks.rs). One with a title is a popup
+//!   instead, in the middle of the score's room (dialogs.rs's popup), answered the same way.
 //! - a short notice over the top of the score, gone after a few seconds (by the host's clock: the
 //!   frame's version call lets it go, `expire`);
 //! - a message where the score would be (no score, an error, the font missing).
@@ -12,9 +13,10 @@ use serde_json::{json, Value};
 use crate::asks::Asked;
 use crate::editor::Editor;
 
-/// the banner's message: its text, and a question's yes (none: a message, OK only) and what it does
+/// the banner's message: its text, and a question's yes (none: a message, OK only) and what it does; a
+/// title: shown as a popup in the middle of the score's room, not as the banner
 #[derive(Clone, Debug, PartialEq)]
-pub struct Said { pub text: String, pub yes: Option<String>, pub asked: Option<Asked> }
+pub struct Said { pub text: String, pub yes: Option<String>, pub asked: Option<Asked>, pub title: Option<String> }
 
 /// a notice: its text, and when it goes (the host's clock, seconds; none: when the next one comes)
 #[derive(Clone, Debug, PartialEq)]
@@ -35,9 +37,13 @@ impl Editor {
 
     fn put_said(&mut self, s: Said) { if self.said.as_ref() != Some(&s) { self.said = Some(s); self.changed() } }
     /// a message said, in place of the one shown
-    pub fn say(&mut self, text: &str) { self.put_said(Said { text: text.into(), yes: None, asked: None }) }
+    pub fn say(&mut self, text: &str) { self.put_said(Said { text: text.into(), yes: None, asked: None, title: None }) }
     /// a question asked, in place of the one shown: its yes, and the act that does
-    pub fn ask(&mut self, text: &str, yes: &str, asked: Option<Asked>) { self.put_said(Said { text: text.into(), yes: Some(yes.into()), asked }) }
+    pub fn ask(&mut self, text: &str, yes: &str, asked: Option<Asked>) { self.put_said(Said { text: text.into(), yes: Some(yes.into()), asked, title: None }) }
+    /// ...the same question as a popup with its title, in the middle of the score's room
+    pub fn ask_popup(&mut self, title: &str, text: &str, yes: &str, asked: Option<Asked>) {
+        self.put_said(Said { text: text.into(), yes: Some(yes.into()), asked, title: Some(title.into()) })
+    }
 
     /// the message shown answered (yes: its OK, a question's yes, Enter; no: Cancel, Esc): gone; what a
     /// question's yes does, to be done
@@ -73,6 +79,7 @@ impl Editor {
         if let Some(s) = &self.said {
             v["said"] = json!({ "text": s.text, "buttons": s.buttons() });
             if let Some(y) = &s.yes { v["said"]["yes"] = json!(y) }
+            if let Some(t) = &s.title { v["said"]["title"] = json!(t) }
         }
         if let Some(n) = &self.notice { v["notice"] = json!({ "text": n.text }) }
         if let Some(m) = &self.message { v["message"] = json!(m) }

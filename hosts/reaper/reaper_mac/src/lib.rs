@@ -10,4 +10,5 @@ extern crate score_mac;
 #[no_mangle]
 pub unsafe extern "C" fn reaper_mac_set_host(get: Option<reaper_host::GetFunc>) {
     if let Some(get) = get { reaper_host::install(get) }
+    reaper_host::update::version(env!("CARGO_PKG_VERSION"));
 }

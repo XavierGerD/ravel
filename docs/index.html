@@ -98,8 +98,12 @@ fieldset{border:0;margin:0;padding:0}
 #list h3{font-family:"Bodoni Moda",Didot,Georgia,serif;font-weight:500;font-size:30px}
 #list article+article h3{font-size:22px}
 #list p{margin-top:10px;max-width:58ch}
-#list .notes{white-space:pre-line;overflow-wrap:anywhere}
 #list .go{margin-top:22px}
+#list .dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+#list .dl .btn{gap:12px;padding:0 18px;min-height:46px}
+#list .dl svg{width:18px;height:18px;flex:none;fill:currentColor}
+#list .more{margin-top:18px;font-weight:600}
+#list .more a{color:var(--plum)}
 ol{padding-left:1.3em;margin-top:12px}
 li+li{margin-top:8px}
 code{font:.92em ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
@@ -605,14 +609,35 @@ footer p{max-width:62ch}
   // The releases, from GitHub. With none (or no answer) the text in the page stays.
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e };
   const button = (text, href, cls) => { const a = el("a", text, cls); a.href = href; return a };
+  const osIcon = d => `<svg viewBox="0 0 24 24" aria-hidden="true" fill-rule="evenodd"><path d="${d}"/></svg>`;
+  const OSES = [
+    { name: "macOS", match: /macOS/i, icon: osIcon("M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701") },
+    { name: "Windows", match: /Windows/i, icon: osIcon("M3 5.4l7.5-1.05V11.5H3zM11.5 4.2L21 3v8.5h-9.5zM3 12.5h7.5v7.15L3 18.6zM11.5 12.5H21V21l-9.5-1.3z") },
+    { name: "Linux", match: /Linux/i, icon: osIcon("M12 2c-2.8 0-4.5 2.3-4.5 5.2 0 1.5-.6 2.7-1.6 4.2C4.6 13.3 4 15 4 17c0 2.8 3.4 5 8 5s8-2.2 8-5c0-2-.6-3.7-1.9-5.6-1-1.5-1.6-2.7-1.6-4.2C16.5 4.3 14.8 2 12 2zM12 10.5c-2.2 0-3.8 2.6-3.8 5.6 0 2.4 1.7 3.9 3.8 3.9s3.8-1.5 3.8-3.9c0-3-1.6-5.6-3.8-5.6zM10.3 5.6a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8zM13.7 5.6a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z") }
+  ];
   const card = (r, latest) => {
     const box = el("article"), when = new Date(r.published_at).toLocaleDateString("en", { year: "numeric", month: "long", day: "numeric" });
     box.append(el("h3", r.name || r.tag_name), el("p", when + (r.prerelease ? ", pre-release" : "")));
-    if (latest && r.body) box.append(el("p", r.body.trim(), "notes"));
-    const go = el("div", "", "go");
-    if (latest) for (const a of r.assets) go.append(button(`${a.name} (${(a.size / 1048576).toFixed(1)} MB)`, a.browser_download_url, "btn full"));
-    go.append(button(latest ? "View on GitHub" : "Notes and downloads", r.html_url, latest ? "btn" : ""));
-    box.append(go);
+    if (latest) {
+      const dl = el("div", "", "go dl");
+      const files = r.assets.map(a => ({ a, os: OSES.findIndex(o => o.match.test(a.name)), reaper: /REAPER/i.test(a.name) }))
+        .sort((x, y) => (x.os < 0) - (y.os < 0) || x.os - y.os || y.reaper - x.reaper);
+      for (const { a, os, reaper } of files) {
+        const b = button("", a.browser_download_url, "btn full");
+        b.title = `${a.name}, ${(a.size / 1048576).toFixed(1)} MB`;
+        if (os >= 0) b.innerHTML = OSES[os].icon;
+        b.append(os >= 0 ? `${OSES[os].name} – ${reaper ? "REAPER" : "Standalone"}` : a.name);
+        dl.append(b);
+      }
+      box.append(dl);
+      const more = el("p", "", "more");
+      more.append(button("Release notes on GitHub", r.html_url));
+      box.append(more);
+    } else {
+      const go = el("div", "", "go");
+      go.append(button("Notes and downloads", r.html_url));
+      box.append(go);
+    }
     return box;
   };
   fetch(`https://api.github.com/repos/${REPO}/releases?per_page=6`)

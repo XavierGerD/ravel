@@ -77,6 +77,7 @@ fn safely<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
 /// MIDI profiles, where the window opens the first time
 pub fn start(get: Option<app::GetFunc>, support: &Path, place: &str) {
     app::shell(get);
+    score_ffi::update::version(env!("CARGO_PKG_VERSION"));   // (asked of GitHub as the editor opens: a newer one?)
     SUPPORT.set(support.to_path_buf());
     PLACE.set(place.to_string());
 }

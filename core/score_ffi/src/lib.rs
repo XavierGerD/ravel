@@ -14,6 +14,7 @@
 
 pub mod action;
 pub mod app;
+pub mod update;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

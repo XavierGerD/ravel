@@ -32,6 +32,7 @@ mod plugin {
         score_win::start(hinst, get, register, rec.hwnd_main);
         // (REAPER's functions for the core's code that reaches the DAW: score_host, HOSTS.md phase 2)
         reaper_host::install(get);
+        reaper_host::update::version(env!("CARGO_PKG_VERSION"));
         score_win::register(register);
         1
     }
