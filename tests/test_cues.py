@@ -86,8 +86,8 @@ heads, texts = drawn(s)
 small = [h for h in heads if h < normal]
 check("Cue from > Flute on bar 2: one step, kept with the oboe's track",
       undo == ["cue from Fl."] and kept(s) == "4:8:{guid-1};", (undo, kept(s)))
-check("...the flute's 8 eighths of bar 2 written small, about 0.7 of a note's size, the oboe's own as it was",
-      len(small) == 8 and all(abs(h / normal - 0.7) < 0.05 for h in small) and len(heads) == 9, heads)
+check("...the flute's 8 eighths of bar 2 written small, about 0.35 of a note's size, the oboe's own as it was",
+      len(small) == 8 and all(abs(h / normal - 0.35) < 0.05 for h in small) and len(heads) == 9, heads)
 check("...labelled with the flute's abbreviation", texts.count("Fl.") == 1, texts)
 got = act(s, "cue", "{ s1 = 1, s2 = 1, m1 = 1, m2 = 2, from = { 0 } }"), kept(s), drawn(s)[0]
 check("over bars 2 and 3: the one there made one with it, bar 3's eighths too",

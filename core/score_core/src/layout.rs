@@ -36,7 +36,7 @@ const PAREN_W: f64 = 0.56;
 pub const GRACE_SCALE: f64 = 0.62;
 pub const GRACE_W: f64 = 1.25;
 /// a cue's notes, to the staff's (cues.rs)
-pub const CUE_SCALE: f64 = 0.7;
+pub const CUE_SCALE: f64 = 0.35;
 pub const FOLDER_GAP: f64 = 3.0;
 pub const CLEF_CHANGE_SCALE: f64 = 0.75;
 pub const CLEF_CHANGE_W: f64 = 2.9;
@@ -970,6 +970,10 @@ fn staff_bar(st: &mut Staff, mi: usize) -> (Vec<(i64, f64, f64, bool)>, Vec<i64>
             ev.hw = hw;
             let left = displace(ev, hw);
             let mut ld = place_accidentals(&mut ev.notes, left);
+            if ev.cue {                         // (a cue's accidentals as small as its heads, as near them)
+                for n in ev.notes.iter_mut() { n.acc_x = n.acc_x.map(|ax| ax * CUE_SCALE) }
+                ld *= CUE_SCALE;
+            }
             if let Some(gs) = &ev.graces { ld += gs.len() as f64 * GRACE_W + 0.3 }
             lead = ld + left;                   // (an arpeggio's line: none, a marking, drawn in the room before it)
             let mut right = hw;
