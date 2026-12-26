@@ -35,6 +35,8 @@ pub const FLAG_SCALE: f64 = 0.75;
 const PAREN_W: f64 = 0.56;
 pub const GRACE_SCALE: f64 = 0.62;
 pub const GRACE_W: f64 = 1.25;
+/// a cue's notes, to the staff's (cues.rs)
+pub const CUE_SCALE: f64 = 0.7;
 pub const FOLDER_GAP: f64 = 3.0;
 pub const CLEF_CHANGE_SCALE: f64 = 0.75;
 pub const CLEF_CHANGE_W: f64 = 2.9;
@@ -964,7 +966,7 @@ fn staff_bar(st: &mut Staff, mi: usize) -> (Vec<(i64, f64, f64, bool)>, Vec<i64>
         let (mut lead, minw);
         if ev.chord {
             ev.head = head_glyph(ev.written_base());
-            let hw = width(ev.head);
+            let hw = width(ev.head) * if ev.cue { CUE_SCALE } else { 1.0 };
             ev.hw = hw;
             let left = displace(ev, hw);
             let mut ld = place_accidentals(&mut ev.notes, left);
@@ -1864,6 +1866,7 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
     let n = group.len();
     let ev0 = &staves[si].measures[mi].events[group[0]];
     let fingered = ev0.fingered > 0;
+    let ck = if ev0.cue { CUE_SCALE } else { 1.0 };         // (a cue's: small)
     if fingered && ev0.stem.is_none() { return draw_whole_tremolo(d, staves, si, mi, group, top, ties, timemap) }
     // (a quarter's strokes clear of its stems and under their ends: to the stems, they'd be an 8th's beams)
     let floating = fingered && ev0.written_base() < 2 * TPQ;
@@ -1930,7 +1933,7 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
         beam_line = Box::new(move |xx| y + slope * (xx - mx));
     } else {
         up = forced.or(staves[si].measures[mi].events[group[0]].stem) == Some("up");
-        let extra = 0.75 * (maxb - 1) as f64;
+        let extra = 0.75 * ck * (maxb - 1) as f64;
         let mut nat = vec![0.0; n];
         for k in 0..n {
             let gtop = gtops[k];
@@ -1939,9 +1942,9 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
             let x = ev.x.unwrap();
             xs[k] = if up { x + ev.hw - STEM } else { x };
             nat[k] = if up {
-                (staff_y(gtop, ev.notes[ev.notes.len() - 1].pos) - STEM_LEN - extra).min(staff_y(gtop, 4))
+                (staff_y(gtop, ev.notes[ev.notes.len() - 1].pos) - STEM_LEN * ck - extra).min(staff_y(gtop, 4))
             } else {
-                (staff_y(gtop, ev.notes[0].pos) + STEM_LEN + extra).max(staff_y(gtop, 4))
+                (staff_y(gtop, ev.notes[0].pos) + STEM_LEN * ck + extra).max(staff_y(gtop, 4))
             };
         }
         let dx = xs[n - 1] - xs[0];
@@ -1987,9 +1990,9 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
     let gx: Vec<f64> = group.iter().map(|&j| staves[si].measures[mi].events[j].x.unwrap()).collect();
     let beams: Vec<i64> = group.iter().map(|&j| staves[si].measures[mi].events[j].beams.unwrap_or(0)).collect();
     let beam = |d: &mut Draw, xa: f64, xb: f64, level: i64, a1: f64, a2: f64| {
-        let off = ((level - 1) as f64 * BEAM_GAP + if floating { 0.4 } else { 0.0 }) * if up { 1.0 } else { -1.0 };
+        let off = ((level - 1) as f64 * BEAM_GAP * ck + if floating { 0.4 } else { 0.0 }) * if up { 1.0 } else { -1.0 };
         let (ya, yb) = (beam_line(xa) + off, beam_line(xb) + off);
-        let th = if up { BEAM } else { -BEAM };
+        let th = if up { BEAM * ck } else { -BEAM * ck };
         d.add(Prim { k: K::Poly, pts: vec![xa, ya, xb, yb, xb, yb + th, xa, ya + th], sel,
                      sel_ref: Sel::Beam(si, refs.clone()), ax1: Some(a1), ax2: Some(a2),
                      bm: if mixed { vec![bmid(xa), bmid(xb)] } else { Vec::new() }, ..Default::default() });
@@ -2019,6 +2022,7 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
         }
     }
     d.oc = 0;
+    if ck < 1.0 { return }
     // clickable: the primary beam's ends its anchors (dragged: that end, turning about the other);
     // near its line
     let depth = BEAM + (maxb - 1) as f64 * BEAM_GAP;
@@ -2102,6 +2106,9 @@ fn draw_chord_of(d: &mut Draw, st: &Staff, si: usize, r: EvRef, beam_tip: Option
     let top = ev.cross_top.unwrap_or(staff_top);
     let hw = ev.hw;
     let x = ev.x.unwrap();
+    // (a cue's: small, and not to be picked)
+    let cs = if ev.cue { CUE_SCALE } else { 1.0 };
+    let small = ev.cue.then_some(cs);
     let mut sel_any: Option<bool> = Some(false);
     for (k, n) in ev.notes.iter().enumerate() {
         let ny = staff_y(top, n.pos);
@@ -2116,12 +2123,12 @@ fn draw_chord_of(d: &mut Draw, st: &Staff, si: usize, r: EvRef, beam_tip: Option
         let sref = Sel::Note(si, r, k);
         let head = n.head.map_or(ev.head, |h| glyph_of(h, ev.written_base()));
         // (a drum's head, wider or narrower than the usual one: its side to the stem; with none, in the middle)
-        let w = width(head);
+        let w = width(head) * cs;
         let side = if ev.stem.is_none() { (hw - w) / 2.0 } else if (ev.stem == Some("up")) == (n.dx == 0.0) { hw - w } else { 0.0 };
-        d.add(Prim { sel: n.sel, sel_ref: sref.clone(), diff: n.diff,
+        d.add(Prim { sel: n.sel, sel_ref: sref.clone(), diff: n.diff, scale: small,
                      fo: if ev.stem == Some("up") && n.dx == 0.0 { Some(w - STEM) } else { None },
                      ..glyph_p(head, x + n.dx + side, ny) });
-        d.hit(Hit { x1: x + n.dx - 0.2, y1: ny - 0.6, x2: x + n.dx + hw + 0.2, y2: ny + 0.6, staff: si + 1, note: sref.clone(), ev: (si, r) });
+        if !ev.cue { d.hit(Hit { x1: x + n.dx - 0.2, y1: ny - 0.6, x2: x + n.dx + hw + 0.2, y2: ny + 0.6, staff: si + 1, note: sref.clone(), ev: (si, r) }) }
         if n.ghost {
             for (px, open) in [(x + n.dx + side - PAREN_W + 0.02, true), (x + n.dx + side + w + 0.1, false)] {
                 d.add(Prim { k: K::Paren, x: px, yc: ny, h: 1.5, open, sel: n.sel, sel_ref: sref.clone(), ..Default::default() });
@@ -2136,7 +2143,7 @@ fn draw_chord_of(d: &mut Draw, st: &Staff, si: usize, r: EvRef, beam_tip: Option
                 d.add(Prim { sel: n.sel, sel_ref: sref.clone(), ..glyph_p(acc, ax + PAREN_W, ny) });
                 d.add(Prim { k: K::Paren, x: ax + PAREN_W + width(acc) + 0.16, yc, h, open: false, sel: n.sel, sel_ref: sref.clone(), ..Default::default() });
             } else {
-                d.add(Prim { sel: n.sel, sel_ref: sref.clone(), ..glyph_p(acc, x + n.acc_x.unwrap(), ny) });
+                d.add(Prim { sel: n.sel, sel_ref: sref.clone(), scale: small, ..glyph_p(acc, x + n.acc_x.unwrap(), ny) });
             }
         }
         sel_any = lua_or(sel_any, n.sel);
@@ -2248,7 +2255,7 @@ fn draw_chord_of(d: &mut Draw, st: &Staff, si: usize, r: EvRef, beam_tip: Option
             let p = if imod(n.pos, 2) == 0 { n.pos + 1 } else { n.pos };
             if !done.contains(&p) {
                 done.push(p);
-                for dot in 0..ev.dots { d.add(glyph_p("augDot", dx + dot as f64 * 0.9, staff_y(top, p) - 0.05)) }
+                for dot in 0..ev.dots { d.add(Prim { scale: small, ..glyph_p("augDot", dx + dot as f64 * 0.9 * cs, staff_y(top, p) - 0.05) }) }
             }
         }
     }
@@ -2265,9 +2272,9 @@ fn draw_chord_of(d: &mut Draw, st: &Staff, si: usize, r: EvRef, beam_tip: Option
             None => {
                 let natural = if ev.cross.is_some() { if hi - 4 >= 4 - lo { "down" } else { "up" } }
                     else { ev.layout_stem.unwrap_or(stem) };
-                let extra = if beams >= 2 { 0.75 * (beams - 1) as f64 } else { 0.0 };
-                let tp = if natural == "up" { (y_hi - STEM_LEN).min(staff_y(top, 4)) - extra }
-                    else { (y_lo + STEM_LEN).max(staff_y(top, 4)) + extra };
+                let extra = if beams >= 2 { 0.75 * cs * (beams - 1) as f64 } else { 0.0 };
+                let tp = if natural == "up" { (y_hi - STEM_LEN * cs).min(staff_y(top, 4)) - extra }
+                    else { (y_lo + STEM_LEN * cs).max(staff_y(top, 4)) + extra };
                 if stem == natural { tp } else { y_lo + y_hi - tp }
             }
         };
@@ -2292,22 +2299,28 @@ fn draw_chord_of(d: &mut Draw, st: &Staff, si: usize, r: EvRef, beam_tip: Option
         tip_v = Some(tip);
         if beam_tip.is_none() && beams > 0 {
             let (flag8, flag16) = if up { ("flag8Up", "flag16Up") } else { ("flag8Down", "flag16Down") };
-            let at = |g: &str, k: i64| flag_y(g, tip, up, k, FLAG_SCALE);
+            let fs = FLAG_SCALE * cs;
+            let at = |g: &str, k: i64| flag_y(g, tip, up, k, fs);
             if beams == 1 {
-                d.add(Prim { scale: Some(FLAG_SCALE), sel: sel_any, sel_ref: cref.clone(), ax: Some(x), ..glyph_p(flag8, sx, at(flag8, 1)) });
+                d.add(Prim { scale: Some(fs), sel: sel_any, sel_ref: cref.clone(), ax: Some(x), ..glyph_p(flag8, sx, at(flag8, 1)) });
             } else {
                 for k in 1..=beams - 2 {
-                    d.add(Prim { scale: Some(FLAG_SCALE), sel: sel_any, sel_ref: cref.clone(), ax: Some(x), ..glyph_p(flag8, sx, at(flag8, k)) })
+                    d.add(Prim { scale: Some(fs), sel: sel_any, sel_ref: cref.clone(), ax: Some(x), ..glyph_p(flag8, sx, at(flag8, k)) })
                 }
-                d.add(Prim { scale: Some(FLAG_SCALE), sel: sel_any, sel_ref: cref.clone(), ax: Some(x), ..glyph_p(flag16, sx, at(flag16, beams - 1)) });
+                d.add(Prim { scale: Some(fs), sel: sel_any, sel_ref: cref.clone(), ax: Some(x), ..glyph_p(flag16, sx, at(flag16, beams - 1)) });
             }
             // clickable: its anchor the stem's tip (dragged: the stem's length)
             let reach = (beams - 1) as f64 * 0.75 + 3.2;
             let v = ev.voice.unwrap_or(1);
-            d.mark(MarkRec { x1: sx - 0.1, y1: if up { tip - 0.3 } else { tip - reach }, x2: sx + 1.3, y2: if up { tip + reach } else { tip + 0.3 },
+            if !ev.cue { d.mark(MarkRec { x1: sx - 0.1, y1: if up { tip - 0.3 } else { tip - reach }, x2: sx + 1.3, y2: if up { tip + reach } else { tip + 0.3 },
                              kind: "flag", staff: Some(si + 1), tick: Some(ev.tick as f64), voice: Some(v), label: Some("flag".into()),
-                             name: Some(v.to_string()), anchors: Some(vec![sx + STEM / 2.0, tip]), ..Default::default() });
+                             name: Some(v.to_string()), anchors: Some(vec![sx + STEM / 2.0, tip]), ..Default::default() }) }
         }
+    }
+    // a cue's label: its instrument, over its first note
+    if let Some(l) = &ev.cue_label {
+        let over = tip_v.filter(|_| ev.stem == Some("up")).unwrap_or(f64::INFINITY).min(staff_y(top, hi) - 1.0);
+        d.add(text_p(l.clone(), x, over.min(top - 0.8) - 0.6, 1.2, false));
     }
     // tremolo strokes (a fingered one's between its chords: draw_beam_group; with no chord to go to, here)
     if let Some(n) = ev.tremolo.filter(|_| ev.fingered == 0).map(|n| if n > 3 { n - 3 } else { n }) {

@@ -124,6 +124,9 @@ impl Edits<'_> {
         let width = |label: &str, by: f64| Item::act(label, "bar_width", json!({ "m1": m1, "m2": m2, "by": by }));
         items.push(Item::sub("Bar width", vec![width("Wider\tAlt+Right", 1.1), width("Narrower\tAlt+Left", 1.0 / 1.1),
                                                Item::act("As the score spaces it", "bar_width", bars())]));
+        // (in a part: a cue over the bars, on the selected staves or the one there)
+        let (s1, s2) = passage.map_or((si.max(1) as usize, si.max(1) as usize), |r| (r.s1, r.s2));
+        items.extend(crate::cues::items(self.desk.act().h, s1, s2, m1, m2));
         let a = self.desk.act();
         if a.ed.page {
             let kind = formatting::break_after(a.h, m);

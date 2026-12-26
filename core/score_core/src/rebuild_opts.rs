@@ -147,6 +147,7 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
         key: Some(fifths),
         minor: Some(minor),
         written: text(h, "written") == b"1",
+        cues: !crate::parts::shown(h).is_empty(),
     };
 
     let mut lopts = layout::Opts {

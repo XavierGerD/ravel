@@ -24,10 +24,10 @@ pub const TAKE_DATA: [&str; 20] = ["layer", "spell", "written", "cross", "voice"
     "ksnotes", "mark_repeats", "clefs", "clefs_upper", "clefs_lower", "ottava", "ottava_upper", "ottava_lower", "custom_marks",
     "lanes", "lanes_gen"];
 /// a track's data the score's content key is made of
-const TRACK_KEY: [&str; 25] = ["key", "clef", "clef_upper", "clef_lower", "clefs", "clefs_upper", "clefs_lower", "hidden", "group",
+const TRACK_KEY: [&str; 26] = ["key", "clef", "clef_upper", "clef_lower", "clefs", "clefs_upper", "clefs_lower", "hidden", "group",
     "slurs", "slurs_upper", "slurs_lower", "slurs_flip", "slurs_upper_flip", "slurs_lower_flip", "gap",
     "ottava", "ottava_upper", "ottava_lower", "lyrics", "marks_dy", "marks_dy_upper", "marks_dy_lower",
-    "dynamics_staff", "pins_text"];
+    "dynamics_staff", "pins_text", "cues"];
 /// the project's data the score's content key is made of
 const PROJECT_KEY: [&str; 12] = ["repeats", "part", "unmeasured", "keys", "view", "tempo_text", "tempo_beats", "line_gaps", "score_key", "bar_widths",
     "bar_numbers", "bar_numbers_dy"];

@@ -9,6 +9,7 @@ pub mod asks;
 pub mod clipboard;
 pub mod collect;
 pub mod core;
+pub mod cues;
 pub mod dialogs;
 pub mod above;
 pub mod over;
