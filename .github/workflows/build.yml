@@ -40,11 +40,60 @@ jobs:
             echo "::endgroup::"
           done
 
-  macos:
-    # an Intel Mac: GitHub's arm64 ones are often too few, and a job left waiting for one is cancelled (the packages
-    # are built for both, arm64 and x86_64, on either)
+  # the Rust of the macOS builds (the REAPER extension's and the app's), an architecture a job, side by side: each
+  # the core once, where one job did it twice; macos then links the two and packages them
+  macos-rust:
+    strategy:
+      matrix:
+        arch: [arm64, x86_64]
+    # an Intel Mac: GitHub's arm64 ones are often too few, and a job left waiting for one is cancelled (arm64 code is
+    # built on it as well as x86_64)
     runs-on: macos-15-intel
     timeout-minutes: 60
+    env:
+      TRIPLE: ${{ matrix.arch == 'arm64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add "$TRIPLE"
+
+      # what earlier runs compiled of the crates.io crates (target/ and cargo's downloads), kept by GitHub: saved by
+      # main's runs, read by every run (Ravel's own crates still compiled, but once a kind of build: the workspace,
+      # Cargo.toml); one cache an architecture
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # (the core is tested on its own, in core-tests; here what only macOS builds, on this Mac's own architecture)
+      - name: Test
+        if: matrix.arch == 'x86_64'
+        run: cargo test --locked --manifest-path macos/score_mac/Cargo.toml
+
+      - name: Build the REAPER extension's Rust
+        run: hosts/reaper/build_mac.sh --rust-only ${{ matrix.arch }}
+
+      - name: Build the app's Rust
+        run: hosts/app/build_mac.sh --rust-only ${{ matrix.arch }}
+
+      # (for macos only: not named Ravel-*, so not in a release)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-rust-${{ matrix.arch }}
+          path: |
+            target/${{ env.TRIPLE }}/release/libreaper_mac.a
+            target/${{ env.TRIPLE }}/release/libravel_app.a
+          if-no-files-found: error
+          retention-days: 1
+
+  macos:
+    needs: macos-rust
+    runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -56,28 +105,26 @@ jobs:
             [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::Tag $GITHUB_REF_NAME, but $crate is version $version"; exit 1; }
           done
 
-      - name: Set up Rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-      # what earlier runs compiled of the crates.io crates (target/ and cargo's downloads), kept by GitHub: saved by
-      # main's runs, read by every run (Ravel's own crates still compiled, but once a kind of build: the workspace,
-      # Cargo.toml)
-      - uses: Swatinem/rust-cache@v2
+      # (where build_mac.sh --rust-only leaves them)
+      - uses: actions/download-artifact@v4
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          name: macos-rust-arm64
+          path: target/aarch64-apple-darwin/release
 
-      # (the core is tested on its own, in core-tests; here what only macOS builds)
-      - name: Test
-        run: cargo test --locked --manifest-path macos/score_mac/Cargo.toml
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-rust-x86_64
+          path: target/x86_64-apple-darwin/release
 
       - name: Build the REAPER installer
-        run: hosts/reaper/installer/macos/build_pkg.sh
+        run: |
+          hosts/reaper/build_mac.sh --link-only
+          hosts/reaper/installer/macos/build_pkg.sh --no-build
 
       - name: Build the app's installer
-        run: hosts/app/installer/build_pkg.sh
+        run: |
+          hosts/app/build_mac.sh --link-only
+          hosts/app/installer/build_pkg.sh --no-build
 
       - uses: actions/upload-artifact@v4
         with:
