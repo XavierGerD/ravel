@@ -49,10 +49,10 @@ pub struct Midi { pub table: Table, pub track: String, pub warned: Option<Rc<War
 #[derive(Debug, PartialEq)]
 pub struct Warned { pub profile: Profile, pub said: Value }
 
-/// Instrument Setup open: its table, MIDI Setup over it, a press on a banner's button over them
-/// (held: nothing under it sees it)
+/// Instrument Setup open: its table, MIDI Setup over it, the Drum map over that (its instrument MIDI Setup's), a
+/// press on a banner's button over them (held: nothing under it sees it)
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Setup { pub table: Table, pub midi: Option<Midi>, pub banner_left: bool, pub banner_held: bool }
+pub struct Setup { pub table: Table, pub midi: Option<Midi>, pub drums: Option<Table>, pub banner_left: bool, pub banner_held: bool }
 
 /// what a key or the mouse did, or asks for (a cell: the act setup_cell; a banner's button)
 #[derive(Clone, Debug, PartialEq)]
@@ -78,10 +78,20 @@ impl Setup {
     fn value(&self) -> Value {
         let mut v = self.table.value();
         if let Some(m) = &self.midi { v["midi"] = m.table.value() }
+        if let Some(d) = &self.drums { v["drums"] = d.value() }
         v
     }
     fn top(&mut self) -> (&'static str, &mut Table) {
-        match &mut self.midi { Some(m) => ("midi", &mut m.table), None => ("setup", &mut self.table) }
+        match (&mut self.drums, &mut self.midi) {
+            (Some(d), _) => ("drums", d),
+            (None, Some(m)) => ("midi", &mut m.table),
+            (None, None) => ("setup", &mut self.table),
+        }
+    }
+    /// the table on top closed (which: drums, midi; Instrument Setup's closes it all: false)
+    fn close_top(&mut self, which: &str) -> bool {
+        match which { "drums" => self.drums = None, "midi" => { self.midi = None; self.drums = None } _ => return false }
+        true
     }
 }
 
@@ -100,9 +110,11 @@ impl Editor {
         self.put_setup(Some(s));
     }
     /// MIDI Setup opened over it for an instrument (its track's GUID), the press that opened it held
-    pub fn open_midi_setup(&mut self, track: String) { self.with_setup(|s| s.midi = Some(Midi { table: Table::new(true), track, warned: None })) }
+    pub fn open_midi_setup(&mut self, track: String) { self.with_setup(|s| { s.midi = Some(Midi { table: Table::new(true), track, warned: None }); s.drums = None }) }
     /// ...closed (its instrument gone)
-    pub fn close_midi_setup(&mut self) { self.with_setup(|s| s.midi = None) }
+    pub fn close_midi_setup(&mut self) { self.with_setup(|s| { s.midi = None; s.drums = None }) }
+    /// the Drum map opened over MIDI Setup, for its instrument, the press that opened it held
+    pub fn open_drum_map(&mut self) { self.with_setup(|s| if s.midi.is_some() { s.drums = Some(Table::new(true)) }) }
     /// ...shown from its first row
     pub fn midi_setup_top(&mut self) { self.with_setup(|s| if let Some(m) = &mut s.midi { m.table.first = 0 }) }
     /// ...what it warns of, kept
@@ -115,7 +127,7 @@ impl Editor {
         let (which, t) = s.top();
         let act = match c {
             27 | 13 => {
-                if which == "midi" { s.midi = None } else { self.close_setup(); return Act::Closed("setup") }
+                if !s.close_top(which) { self.close_setup(); return Act::Closed("setup") }
                 Act::Closed(which)
             }
             KEY_UP | KEY_DOWN => { t.first += if c == KEY_UP { -1 } else { 1 }; Act::None }
@@ -154,7 +166,7 @@ impl Editor {
             t.down = true;
             if t.done.as_ref().map_or(false, |d| d.inside(x, y)) {
                 act = Act::Closed(which);
-                if which == "midi" { s.midi = None } else { self.close_setup(); return act }
+                if !s.close_top(which) { self.close_setup(); return act }
             } else if let Some(c) = t.cells.iter().find(|c| c.inside(x, y)) {
                 act = Act::Cell(which, c.row, c.col.clone());
             }
@@ -170,7 +182,11 @@ impl Editor {
     /// "profile") and Done kept; setup.rs's answer
     pub fn draw_setup(&mut self, which: &str, spec: &Value, fonts: &dyn Fonts) -> Result<Value, String> {
         let mut s = self.setup.clone().ok_or("setup: not open")?;
-        let t = if which == "midi" { &mut s.midi.as_mut().ok_or("setup: MIDI Setup not open")?.table } else { &mut s.table };
+        let t = match which {
+            "midi" => &mut s.midi.as_mut().ok_or("setup: MIDI Setup not open")?.table,
+            "drums" => s.drums.as_mut().ok_or("setup: the Drum map not open")?,
+            _ => &mut s.table,
+        };
         let mut spec = spec.clone();
         spec["first"] = json!(t.first);
         let r = crate::setup::dialog(&spec, fonts);
@@ -184,7 +200,7 @@ impl Editor {
         Ok(r)
     }
 
-    /// as the script reads it: { first, visible, cells, done, midi = { ... } }
+    /// as the script reads it: { first, visible, cells, done, midi = { ... }, drums = { ... } }
     pub fn setup_value(&self) -> Option<Value> { self.setup.as_ref().map(Setup::value) }
 
     /// a call (ScoreCore_EditorSetup): op "open" (left), "close", "key" (c), "mouse" (x, y, left,
@@ -239,6 +255,13 @@ mod tests {
         assert_eq!(e.setup.as_ref().unwrap().midi.as_ref().map(|m| (m.table.first, m.table.down)), Some((1, true)), "the press that opened it: held");
         e.midi_setup_top();
         assert_eq!(e.setup.as_ref().unwrap().midi.as_ref().map(|m| (m.table.first, m.track.as_str())), Some((0, "{A}")));
+        e.open_drum_map();
+        assert_eq!(e.setup_key(KEY_DOWN), Act::None);
+        assert_eq!(e.setup.as_ref().unwrap().drums.as_ref().map(|d| d.first), Some(1), "the Drum map on top: it scrolls");
+        assert_eq!(e.setup_key(27), Act::Closed("drums"));
+        assert!(e.setup.as_ref().unwrap().drums.is_none() && e.setup.as_ref().unwrap().midi.is_some(), "back to MIDI Setup");
+        e.open_drum_map();
+        assert_eq!(e.setup_key(27), Act::Closed("drums"));
         assert_eq!(e.setup_key(27), Act::Closed("midi"));
         assert!(e.setup.is_some() && e.setup.as_ref().unwrap().midi.is_none(), "back to Instrument Setup");
         let done = e.setup.as_ref().unwrap().table.done.clone().unwrap();

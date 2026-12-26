@@ -244,6 +244,16 @@ MOCK.ext["ScoreEditor/notation_lanes"] = "{1 if lanes else 0}" """)
     return t, os.path.join(folder, "Kit.json")
 
 
+def drum_cell(t, row, col):
+    """what a cell of the Drum map says, as drawn (row: from 1)"""
+    t.idle()
+    t.frame("MOCK.record_frame = MOCK.frames + 1; MOCK.ops = {}; gfx.h = gfx.h + 1")
+    c = to_py(t.lua.eval(f'(function() for _, c in ipairs(MOCK.ST.setup.drums and MOCK.ST.setup.drums.cells or {{}}) do '
+                         f'if c.row == {row} and c.col == "{col}" then return {{ c.x, c.y, c.w, c.h }} end end end)()'))
+    said = [o["s"] for o in to_py(t.mock.ops) or [] if c and o["op"] == "text" and c[0] <= o["x"] < c[0] + c[2] and c[1] <= o["y"] < c[1] + c[3]]
+    return said[-1] if said else None
+
+
 def kit_kept(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f).get("settings", {}).get("drum_map", "")
@@ -258,25 +268,36 @@ with tempfile.TemporaryDirectory() as tmp:
     k.lua.execute("MOCK.PV.setup_open()")
     k.setup_cell(1, "midi")
     k.idle(2)
-    got = (k.setup_text(2, "type", "midi"), k.setup_text(2, "value", "midi"))
-    check("...MIDI Setup lists it first: the drum it's written as, how", got == ("Bass drum *", "space 1, normal, feet"), got)
-    k.lua.execute('MOCK.PV.act("kit_look", { pitch = 38, picked = 1 })')
+    got = (k.setup_text(2, "label", "midi"), k.setup_text(2, "type", "midi"))
+    check("...MIDI Setup has a row for its Drum map: how many notes the kit writes its own way", got == ("Drum map", "2 notes changed"), got)
+    k.setup_cell(2, "value", "midi")
+    k.idle(2)
+    check("...pressed: the Drum map opens over MIDI Setup", k.lua.eval("MOCK.ST.setup.drums ~= nil"))
+    got = (drum_cell(k, 2, "notes"), drum_cell(k, 2, "look"), drum_cell(k, 5, "notes"), drum_cell(k, 5, "look"))
+    check("...the kick (after Kick's title): the notes that play it, how it's written; then the snare",
+          got == ("24 (C1), 36 (C2)", "space 1, normal, feet", "38 (D2)", "space 3, diamond, hands"), got)
+    k.keys(1885824110)                      # (Page Down: the hi-hats shown)
+    got = drum_cell(k, 18, "look")
+    check("...the longest it says (the open hi-hat) not cut", got == "above the staff (+1), x, hands, open (o)", got)
+    k.lua.execute('MOCK.PV.act("drum_look", { drum = 38, picked = 1 })')
     k.idle(3)
     check("...the snare's head made normal again: kept in the profile, drawn so", kit_kept(path) == "24:1:o:f:-:36"
           and [x[0] for x in drawn(k)] == ["black", "black"], (kit_kept(path), drawn(k)))
-    k.lua.execute('MOCK.PV.act("kit_drum", { pitch = 40, picked = 8 })')
+    k.lua.execute('MOCK.user_input = "E2"; MOCK.PV.act("drum_add", { drum = 42 }); MOCK.user_input = nil')
     k.idle(2)
-    check("...another note written as a drum (40: the closed hi-hat)", kit_kept(path) == "24:1:o:f:-:36;40:9:x:h:-:42", kit_kept(path))
-    k.lua.execute('MOCK.PV.act("kit_look", { pitch = 24, picked = 15 })')
+    check("...a note added to the closed hi-hat (E2: 40), written as it is", kit_kept(path) == "24:1:o:f:-:36;40:9:x:h:-:42", kit_kept(path))
+    k.lua.execute('MOCK.PV.act("drum_notes", { drum = 36, picked = 2 })')
     k.idle(2)
-    check("...a note as General MIDI has it again", kit_kept(path) == "40:9:x:h:-:42", kit_kept(path))
+    check("...a note taken away from the kick", kit_kept(path) == "40:9:x:h:-:42", kit_kept(path))
+    k.keys(27)
+    check("...Esc: back to MIDI Setup", k.lua.eval("MOCK.ST.setup.drums == nil and MOCK.ST.setup.midi ~= nil"))
 
 with tempfile.TemporaryDirectory() as tmp:
     k, path = kit_session(tmp, [(0, Q, 24), (Q, 2 * Q, 38)], "24:1:o:f:-:36;38:5:d:h:-:38", lanes=False)
     k.lua.execute("MOCK.PV.setup_open()")
     k.setup_cell(1, "midi")
     k.idle(2)
-    k.lua.execute('MOCK.PV.act("kit_look", { pitch = 38, picked = 1 })')
+    k.lua.execute('MOCK.PV.act("drum_look", { drum = 38, picked = 1 })')
     k.idle(3)
     check("the notation lanes off: the kit changed is drawn at once too", kit_kept(path) == "24:1:o:f:-:36"
           and [x[0] for x in drawn(k)] == ["black", "black"], (kit_kept(path), drawn(k)))
