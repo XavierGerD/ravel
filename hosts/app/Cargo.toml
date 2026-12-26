@@ -54,3 +54,6 @@ midir = "0.11"
 # (the exe's icon and manifest, on Windows: build.rs; a build script's dependencies go by the builder's system)
 [build-dependencies]
 embed-resource = "3"
+
+[lints]
+workspace = true

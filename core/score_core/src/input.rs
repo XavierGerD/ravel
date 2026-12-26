@@ -30,6 +30,8 @@ pub trait Reads {
     fn lanes_on(&self) -> bool;
     fn keyswitches(&mut self, clip: Clip) -> Option<Keyswitches>;
     fn view(&mut self, clip: Clip, lanes: &[i64]) -> (Vec<ViewEv>, bool);
+    /// the drum map of a track's MIDI profile, as it's kept (drums.rs; none: no profile, or none in it)
+    fn kit(&mut self, _t: Track) -> Option<Vec<u8>> { None }
 }
 
 /// a keyboard written as a folder of tracks: its name and its hands' tracks (those shown), in order
@@ -337,7 +339,10 @@ pub fn track_input(h: &dyn Host, r: &mut dyn Reads, t: Track, hand: Option<&Hand
     let _ = write!(o, ",transposition={}", read("transposition", "")?);
     if let Some(g) = &group { o.push_str(",group="); lua_str(g, &mut o) }
     if let Some(p) = perc_pitch { o.push_str(",perc_pitch="); p.lua(&mut o) }
-    if let Some(m) = ext_bytes(h, t, "drum_map").filter(|_| info.clef.as_deref() == Some("drumset")) { o.push_str(",drums="); lua_str(&m, &mut o) }
+    if info.clef.as_deref() == Some("drumset") {
+        if let Some(m) = ext_bytes(h, t, "drum_map") { o.push_str(",drums="); lua_str(&m, &mut o) }
+        if let Some(k) = r.kit(t).filter(|k| !k.is_empty()) { o.push_str(",kit="); lua_str(&k, &mut o) }
+    }
     let _ = write!(o, ",dynamics=true,pedals={pedals},ghosts={{}}");
     let folder = parent.and_then(|p| if hand.is_some() { h.track_parent(p) } else { Some(p) }).and_then(|p| h.track_guid(p));
     if let Some(f) = folder { o.push_str(",folder="); lua_str(f.as_bytes(), &mut o) }

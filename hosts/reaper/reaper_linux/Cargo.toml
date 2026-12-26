@@ -16,3 +16,6 @@ score_scene = { path = "../../../core/score_scene" }
 score_linux = { path = "../../../linux/score_linux" }
 reaper_host = { path = "../reaper_host" }
 tiny-skia = "0.12"
+
+[lints]
+workspace = true

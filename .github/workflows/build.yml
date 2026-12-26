@@ -16,7 +16,9 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-latest
+    # an Intel Mac: GitHub's arm64 ones are often too few, and a job left waiting for one is cancelled (the packages
+    # are built for both, arm64 and x86_64, on either)
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

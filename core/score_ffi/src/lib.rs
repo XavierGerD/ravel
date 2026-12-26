@@ -497,14 +497,21 @@ fn ctx_of(s: &mut State, h: &dyn Host, take: *mut c_void) -> lanes::Ctx {
     };
     lanes::Ctx { mode, rendering }
 }
-/// how a track's markings render: its profile (ScoreEditor.midi_profile) among those read;
-/// before the editor gives the folders, the lanes as they are, as before profiles
+/// how a track's markings render: its profile (ScoreEditor.midi_profile) among those read, as the track's
+/// plugins have it played (by_plugin.rs); before the editor gives the folders, the lanes as they are, as before
+/// profiles
 fn track_rendering(s: &mut State, h: &dyn Host, track: score_host::Track) -> score_core::link::Rendering {
     use score_core::link::{Profiles, Rendering};
     let Some((factory, user)) = s.profile_dirs.clone() else { return Rendering::Identity };
     let profiles = s.profiles.get_or_insert_with(|| Profiles::read(&factory, &user));
-    let name = if track.0.is_null() { None } else { h.track_get(track, "ScoreEditor.midi_profile") };
-    profiles.rendering(name.as_deref())
+    if track.0.is_null() { return profiles.rendering(None) }
+    let name = h.track_get(track, "ScoreEditor.midi_profile");
+    profiles.rendering_on(name.as_deref(), h, track)
+}
+/// what the profiles read ask of a reading's plan (collect.rs): none before the editor gives their folders
+fn plan_asks(s: &mut State) -> score_core::collect::Asks {
+    let Some((factory, user)) = s.profile_dirs.clone() else { return Default::default() };
+    score_core::collect::Asks::of(s.profiles.get_or_insert_with(|| score_core::link::Profiles::read(&factory, &user)))
 }
 /// a take's view, by its lanes ("15,16,...,11"), through the host: None without a host or a take
 fn viewed<T>(s: &mut State, take: *mut c_void, list: &[u8], check: bool, f: impl FnOnce(&mut lanes::Stage) -> T) -> Option<T> {
@@ -746,6 +753,12 @@ impl score_core::input::Reads for CoreReads<'_> {
         if self.lanes_on { keyswitches_of(self.s, self.h, clip) } else { None }
     }
     fn view(&mut self, clip: Clip, lanes: &[i64]) -> (Vec<score_core::source::ViewEv>, bool) { lane_view(self.s, self.h, clip, lanes) }
+    fn kit(&mut self, t: score_host::Track) -> Option<Vec<u8>> {
+        let (factory, user) = self.s.profile_dirs.clone()?;
+        let profiles = self.s.profiles.get_or_insert_with(|| score_core::link::Profiles::read(&factory, &user));
+        let name = self.h.track_get(t, "ScoreEditor.midi_profile")?;
+        score_core::drums::kit_of(&profiles.find(&name)?.0)
+    }
 }
 /// one staff's input as the score reads it (score/source.lua's S.collect, its body for one track:
 /// score_core/src/input.rs). `hand`: empty, or a keyboard's name, a newline, and its hands'
@@ -857,7 +870,9 @@ pub unsafe extern "C" fn ScoreCore_Collect(json: *const c_char) -> *const c_char
             let id = op.get("id").and_then(serde_json::Value::as_f64).map(|v| v as c_int);
             let shown = score_core::shown::shown(h, id.map(|id| s.editors.entry(id).or_default()))?;
             let ts: Vec<score_host::Track> = shown.iter().map(|e| e.1).collect();
-            let p = score_core::collect::plan(h, &ts, if lanes_on(h) { s.profiles_given } else { 0 })?;
+            let asks = plan_asks(s);
+            // (the profiles counted, notation lanes or not: a drum set's kit is its profile's)
+            let p = score_core::collect::plan(h, &ts, s.profiles_given, &asks)?;
             Ok(score_core::collect::plan_lua(&p, &shown))
         });
         match r {
@@ -1169,7 +1184,9 @@ impl StateDesk<'_> {
     fn read_score(&mut self, view: &dyn Host) -> Result<bool, String> {
         let (s, h) = (&mut *self.s, self.h);
         let shown: Vec<score_host::Track> = score_core::shown::shown(view, Some(s.editor()))?.into_iter().map(|e| e.1).collect();
-        let plan = score_core::collect::plan(h, &shown, if lanes_on(h) { s.profiles_given } else { 0 })?;
+        let asks = plan_asks(s);
+        let plan = score_core::collect::plan(h, &shown, s.profiles_given, &asks)?;
+        for (t, key, value) in &plan.writes { s.undo.set_track(h, *t, key, value, true); }
         let (mut order, mut end) = (Vec::with_capacity(shown.len()), 0);
         for (i, &t) in shown.iter().enumerate() {
             let (at, name, guid) = (t.0 as usize, name_of(t.0), h.track_guid(t));

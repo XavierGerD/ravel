@@ -13,3 +13,6 @@ serde_json = { version = "1", features = ["float_roundtrip"] }    # (numbers rea
 
 [dev-dependencies]
 file_host = { path = "../file_host" }     # (the editor on a project of its own: tests/file_host.rs)
+
+[lints]
+workspace = true

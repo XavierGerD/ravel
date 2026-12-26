@@ -16,6 +16,12 @@ pub const SIGNS: [(char, Option<&str>, &str); 4] = [('-', None, "None"), ('o', S
     ('h', Some("brassMuteHalfClosed"), "Half open"), ('c', Some("brassMuteClosed"), "Closed (+)")];
 /// a ghost note's: what a drum has in place of a spelling (a step, 0 to 6)
 pub const GHOST: i64 = 7;
+/// how loud a ghost note plays: this share of the velocity it would have
+pub const GHOST_SHARE: f64 = 0.5;
+/// a velocity made a ghost note's
+pub fn ghost_vel(vel: i64) -> i64 { ((vel as f64 * GHOST_SHARE).round() as i64).clamp(1, 127) }
+/// a ghost note's velocity as it was before it was one
+pub fn unghost_vel(vel: i64) -> i64 { ((vel as f64 / GHOST_SHARE).round() as i64).clamp(1, 127) }
 /// how far from the staff a drum can be written
 const PLACES: (i64, i64) = (-6, 16);
 
@@ -74,9 +80,17 @@ pub fn stem_from(glyph: &str, up: bool) -> f64 {
     }
 }
 
-/// a track's drum map: the notes it writes otherwise than General MIDI
+/// the setting a MIDI profile keeps its drum map in (its kit: the library's notes as drums), as a track keeps its own
+pub const KIT_SETTING: &str = "drum_map";
+/// a profile's kit, as it's kept (none: it has none)
+pub fn kit_of(p: &crate::profiles::Profile) -> Option<Vec<u8>> {
+    match p.setting(KIT_SETTING)? { crate::profiles::Value::Str(s) if !s.is_empty() => Some(s.clone()), _ => None }
+}
+
+/// a track's drum map: the notes it writes otherwise than its instrument's kit (its MIDI profile's drum map, set
+/// with with_kit), and the kit's otherwise than General MIDI. What's kept with the track is its own alone (text)
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct DrumMap(BTreeMap<i64, Drum>);
+pub struct DrumMap { own: BTreeMap<i64, Drum>, kit: BTreeMap<i64, Drum> }
 
 impl DrumMap {
     /// as it's kept (what can't be read of it left out)
@@ -90,39 +104,50 @@ impl DrumMap {
             Some((note(pitch)?, Drum { pos: pos.parse::<i64>().ok()?.clamp(PLACES.0, PLACES.1), head: HEADS.iter().find(|x| x.0 == h)?.1,
                                        foot: limb == "f", sign: SIGNS.iter().find(|x| x.0 == s)?.1, like: note(like)? }))
         };
-        DrumMap(text.split(';').filter_map(one).collect())
+        DrumMap { own: text.split(';').filter_map(one).collect(), kit: BTreeMap::new() }
     }
+    /// this map over a kit (a MIDI profile's drum map, as it's kept): what the map doesn't say, the kit says
+    pub fn with_kit(mut self, kit: &str) -> DrumMap { self.kit = DrumMap::parse(kit).own; self }
+    /// its own notes, as they're kept
     pub fn text(&self) -> String {
         let letter = |l: &[(char, Option<&str>, &str)], v: Option<&str>| l.iter().find(|x| x.1 == v).map_or(l[0].0, |x| x.0);
-        self.0.iter().map(|(p, d)| format!("{p}:{}:{}:{}:{}:{}", d.pos, letter(&HEADS, d.head), if d.foot { 'f' } else { 'h' }, letter(&SIGNS, d.sign), d.like))
+        self.own.iter().map(|(p, d)| format!("{p}:{}:{}:{}:{}:{}", d.pos, letter(&HEADS, d.head), if d.foot { 'f' } else { 'h' }, letter(&SIGNS, d.sign), d.like))
             .collect::<Vec<_>>().join(";")
     }
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
-    pub fn has(&self, pitch: i64) -> bool { self.0.contains_key(&pitch) }
+    /// whether it has no notes of its own
+    pub fn is_empty(&self) -> bool { self.own.is_empty() }
+    /// whether it writes a note its own way
+    pub fn has(&self, pitch: i64) -> bool { self.own.contains_key(&pitch) }
+    /// whether it has a kit
+    pub fn has_kit(&self) -> bool { !self.kit.is_empty() }
+    /// whether it or its kit writes a note otherwise than General MIDI
+    fn mapped(&self, pitch: i64) -> bool { self.own.contains_key(&pitch) || self.kit.contains_key(&pitch) }
     /// how a MIDI note is written
-    pub fn at(&self, pitch: i64) -> Drum { self.0.get(&pitch).copied().unwrap_or_else(|| usual(pitch)) }
+    pub fn at(&self, pitch: i64) -> Drum { self.own.get(&pitch).copied().unwrap_or_else(|| self.base(pitch)) }
+    /// ...as its kit writes it (none: General MIDI)
+    pub fn base(&self, pitch: i64) -> Drum { self.kit.get(&pitch).copied().unwrap_or_else(|| usual(pitch)) }
     pub fn name(&self, pitch: i64) -> String { gm_name(self.at(pitch).like) }
-    /// this map with a note written so (none: as General MIDI has it)
+    /// this map with a note written so (none: as its kit, or General MIDI, has it)
     pub fn with(&self, pitch: i64, drum: Option<Drum>) -> DrumMap {
         let mut m = self.clone();
-        match drum.map(|d| Drum { pos: d.pos.clamp(PLACES.0, PLACES.1), ..d }).filter(|d| *d != usual(pitch)) {
-            Some(d) => { m.0.insert(pitch, d); }
-            None => { m.0.remove(&pitch); }
+        match drum.map(|d| Drum { pos: d.pos.clamp(PLACES.0, PLACES.1), ..d }).filter(|d| *d != self.base(pitch)) {
+            Some(d) => { m.own.insert(pitch, d); }
+            None => { m.own.remove(&pitch); }
         }
         m
     }
 
-    /// the notes that are drums here, the likeliest first (its own before General MIDI's of the same drum)
+    /// the notes that are drums here, the likeliest first (its own and its kit's before General MIDI's of the same drum)
     fn drums(&self) -> Vec<(i64, Drum)> {
-        let mut l: Vec<(usize, bool, i64, Drum)> = (0..=127).filter(|p| self.has(*p) || gm_row(*p).is_some()).map(|p| {
+        let mut l: Vec<(usize, bool, i64, Drum)> = (0..=127).filter(|p| self.mapped(*p) || gm_row(*p).is_some()).map(|p| {
             let d = self.at(p);
-            (KIT.iter().position(|k| *k == d.like).unwrap_or(KIT.len()), !self.has(p), p, d)
+            (KIT.iter().position(|k| *k == d.like).unwrap_or(KIT.len()), !self.mapped(p), p, d)
         }).collect();
         l.sort_by_key(|x| (x.0, x.1, x.2));
         l.into_iter().map(|x| (x.2, x.3)).collect()
     }
     /// the note that plays a General MIDI drum here
-    pub fn playing(&self, gm: i64) -> i64 { self.0.iter().find(|(_, d)| d.like == gm).map_or(gm, |(p, _)| *p) }
+    pub fn playing(&self, gm: i64) -> i64 { (0..=127).find(|&p| self.mapped(p) && self.at(p).like == gm).unwrap_or(gm) }
     /// the note a place on the staff plays: its drum, or the nearest one's (two as near: the higher)
     pub fn near(&self, pos: i64) -> i64 {
         // (min_by_key: the first of equals, the likeliest)
@@ -195,6 +220,27 @@ mod tests {
         let x = Some("drumX");
         assert_eq!([(1, None, false), (5, None, false), (5, x, false), (9, x, false), (9, x, true), (9, Some("drumCircleX"), false), (20, None, false)]
                    .map(|(p, h, o)| m.written(p, h, o)), [36, 38, 37, 42, 46, 46, 38]);
+    }
+
+    #[test]
+    fn a_track_over_its_kit() {
+        // (the kit: the snare on 40 a diamond, the kick on 24; the track: the snare an x)
+        let kit = DrumMap::default().with(40, Some(Drum { head: Some("drumDiamond"), ..usual(38) })).with(24, Some(usual(36))).text();
+        let m = DrumMap::parse("40:5:x:h:-:38").with_kit(&kit);
+        assert!(m.has_kit() && m.has(40) && !m.has(24));
+        assert_eq!((m.at(40).head, m.at(24), m.at(42)), (Some("drumX"), usual(36), usual(42)), "its own, then the kit's, then General MIDI's");
+        assert_eq!(m.text(), "40:5:x:h:-:38", "only its own kept");
+        assert_eq!((m.playing(36), m.near(1), m.letter("f")), (24, 24, Some(24)), "the kit's kick is played and put in");
+        let back = m.with(40, None);
+        assert_eq!((back.text(), back.at(40).head), (String::new(), Some("drumDiamond")), "reset: back to the kit's, not General MIDI's");
+        assert_eq!(m.with(24, Some(usual(36))).text(), m.text(), "as the kit has it: nothing of its own");
+        assert!(DrumMap::parse("").with_kit("").is_empty() && !DrumMap::default().has_kit());
+    }
+
+    #[test]
+    fn ghost_notes_play_softer() {
+        assert_eq!([100, 80, 1, 127].map(ghost_vel), [50, 40, 1, 64]);
+        assert_eq!([50, 40, 64, 100].map(unghost_vel), [100, 80, 127, 127], "back as loud, never past 127");
     }
 
     #[test]

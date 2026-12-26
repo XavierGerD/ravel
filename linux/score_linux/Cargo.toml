@@ -19,3 +19,6 @@ fontdb = "0.24"
 [dev-dependencies]
 file_host = { path = "../../core/file_host" }
 score_host = { path = "../../core/score_host" }
+
+[lints]
+workspace = true

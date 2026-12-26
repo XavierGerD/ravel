@@ -86,6 +86,9 @@ pub struct Rules {
     pub note_timing: bool,
     /// a lane's values no marking has are written as they are, and read back (the profile's `other_values`)
     other_values: bool,
+    /// the tremolos' lane written as it is and read back, for a plugin that plays the editor's switch (the
+    /// profile's `tremolo_switch`); its tremolo rules not used
+    pub tremolo_switch: bool,
     /// a marking as the lanes' own encoding writes it: (lane, value)
     codes_of: HashMap<&'static str, (i64, i64)>,
     /// the profile's fp CC rule: (controller, value, then): the editor's fp in the dynamics lane
@@ -165,6 +168,8 @@ pub fn shorten_factors(profile: &Profile, own: &Profile) -> Vec<(i64, f64)> {
 /// they are (quarter notes; 0: 32nds, twice as fast until there are 13 a second). Three strokes without a rule
 /// of their own go by the unmeasured one's.
 pub fn repeat_rates(profile: &Profile) -> Vec<(i64, f64)> {
+    // (a plugin plays them, told by the editor's switch)
+    if profile.tremolo_switch() { return Vec::new() }
     let rate = |id: &str| {
         let r = rule(profile, id).filter(|r| r.get("type").is_some_and(|t| t.str_is("repeat")))?.get("rate")?;
         [("8ths", 0.5), ("16ths", 0.25), ("32nds", 0.125), ("unmeasured", 0.0)].iter().find(|x| r.str_is(x.0)).map(|x| x.1)
@@ -205,7 +210,9 @@ impl Rules {
                 _ => {}
             }
         }
-        for &(id, ref r) in &profile.rules {
+        // (the tremolos' rules, when the editor's switch goes to the MIDI as it is: not used)
+        let used = |id: &str| !(profile.tremolo_switch() && id.starts_with("tremolo_"));
+        for &(id, ref r) in profile.rules.iter().filter(|r| used(r.0)) {
             // (a Shorten rule with a controller: with other_values, sent beside the shorter note)
             let short = profile.other_values() && r.get("type").is_some_and(|t| t.str_is("shorten"));
             if let Some(k) = cc_rule(r, Some(127)).or_else(|| if short { code_of(r) } else { None }) { cc.insert(id, k); }
@@ -240,7 +247,7 @@ impl Rules {
             back.entry((pcc, pv)).or_insert((lane, v));
             rest.entry(pcc).or_insert(lane);
         }
-        let ks_order: Vec<(&'static str, Keyswitch)> = profile.rules.iter().filter_map(|&(id, ref r)| ks_rule(r).map(|k| (id, k))).collect();
+        let ks_order: Vec<(&'static str, Keyswitch)> = profile.rules.iter().filter(|r| used(r.0)).filter_map(|&(id, ref r)| ks_rule(r).map(|k| (id, k))).collect();
         let ks = ks_order.iter().copied().collect();
         // (each marking as the lanes hold it: the lanes' code; a one-marking lane's on as 1,
         // as the editor writes it; the editor's tremolo values)
@@ -252,7 +259,8 @@ impl Rules {
         let fp = rule(profile, "fp").filter(|r| r.get("type").is_some_and(|t| t.str_is("cc"))).and_then(|r| {
             Some((r.get("cc")?.int()?, r.get("value").and_then(Value::int).unwrap_or(127), r.get("after").and_then(Value::int).unwrap_or(49)))
         });
-        Rules { inverse, single, cc, back, rest, dyn_cc, dyn_velocity, levels, ks, ks_order, codes_of, fp, note_timing: profile.note_timing(), other_values: profile.other_values(), sfz_at: Vec::new() }
+        Rules { inverse, single, cc, back, rest, dyn_cc, dyn_velocity, levels, ks, ks_order, codes_of, fp, note_timing: profile.note_timing(), other_values: profile.other_values(),
+                tremolo_switch: profile.tremolo_switch(), sfz_at: Vec::new() }
     }
 
     /// a dynamics value of the lanes' as the profile's: between the levels both give, in
@@ -351,6 +359,11 @@ pub fn render_tagged(r: &Rendering, store: &Store) -> Vec<Rendered> {
                     } else if let Some(cc) = rules.dyn_cc {
                         out.push(Rendered { e: Event { cc, chan: e.chan, ppq: e.ppq, v: rules.level(e.v).clamp(0, 127), shape: e.shape }, origin: i, reset: false });
                     }
+                    continue;
+                }
+                // (the editor's tremolo switch, for a plugin that plays it: as it is)
+                if rules.tremolo_switch && e.cc == crate::codes::CC_TREMOLO {
+                    out.push(Rendered { e: e.clone(), origin: i, reset: false });
                     continue;
                 }
                 let key = (e.cc, e.chan);
@@ -577,6 +590,7 @@ pub fn read_back(r: &Rendering, lanes: &[i64], e: &Event) -> Option<Event> {
         Rendering::Nothing => None,
         Rendering::Rules(rules) => {
             let dyn_lane = lanes.iter().copied().find(|c| !READ_CCS.contains(c));
+            if rules.tremolo_switch && e.cc == crate::codes::CC_TREMOLO { return lanes.contains(&e.cc).then(|| e.clone()); }
             if Some(e.cc) == rules.dyn_cc {
                 return dyn_lane.map(|cc| Event { cc, v: rules.unlevel(e.v).clamp(0, 127), ..e.clone() });
             }
@@ -712,6 +726,25 @@ impl Profiles {
     pub fn rendering(&self, name: Option<&str>) -> Rendering {
         let Some(name) = name.filter(|n| !n.trim().is_empty()) else { return Rendering::Nothing };
         self.find(name).map_or(Rendering::Nothing, |(p, _)| own_codes(|own| Rendering::Rules(Rules::of(p, own))))
+    }
+    /// ...on its track: the profile as a plugin there has it played (by_plugin.rs: its dynamics where the plugin
+    /// sends them)
+    pub fn rendering_on(&self, name: Option<&str>, h: &dyn score_host::Host, track: score_host::Track) -> Rendering {
+        let Some(name) = name.filter(|n| !n.trim().is_empty()) else { return Rendering::Nothing };
+        self.find(name).map_or(Rendering::Nothing, |(p, _)| {
+            let p = crate::by_plugin::as_played(h, track, p);
+            own_codes(|own| Rendering::Rules(Rules::of(&p, own)))
+        })
+    }
+    /// the `dynamics_from` of every profile there is (what a track's reading depends on: collect.rs)
+    pub fn dynamics_from(&self) -> Vec<crate::by_plugin::DynamicsFrom> {
+        let mut v: Vec<_> = self.all().filter_map(|l| crate::by_plugin::DynamicsFrom::of(&l.profile)).collect();
+        v.dedup();
+        v
+    }
+    /// the profiles given to instruments the first time they're seen (`given_to`), in the list's order: each's name
+    pub fn given_to(&self) -> Vec<(Vec<u8>, crate::by_plugin::GivenTo)> {
+        self.all().filter_map(|l| Some((l.profile.name.clone(), crate::by_plugin::GivenTo::of(&l.profile)?))).collect()
     }
 }
 
@@ -1022,6 +1055,82 @@ mod tests {
         let st = Store { lanes: vec![11, 102], events: vec![ev(102, 0, 0, 3, 0)] };
         assert_eq!(keyswitches(&r, &st, &[(0, 0)]).iter().map(|n| n.ks.pitch).collect::<Vec<_>>(), vec![30]);
     }
+    /// tremolo_switch: the editor's switch to the MIDI as it is, fingered ones too, and back; no rule of the
+    /// profile's for them used, nor repeated notes
+    #[test]
+    fn the_tremolo_switch_as_it_is() {
+        let of = |settings: &str| profiles::from_json(format!(r#"{{"format":"ScoreEditor MIDI profile","name":"T","version":1,"settings":{settings},"rules":{{
+            "tremolo_1":{{"type":"repeat","rate":"8ths"}},"tremolo_2":{{"type":"cc","cc":40,"value":9}},"tremolo_3":{{"type":"keyswitch","note":30}}}}}}"#).as_bytes()).unwrap();
+        let p = of(r#"{"tremolo_switch":true}"#);
+        assert!(repeat_rates(&p).is_empty());
+        let r = Rendering::Rules(Rules::of(&p, &own()));
+        let st = Store { lanes: vec![11, 102], events: vec![ev(102, 0, 0, 1, 0), ev(102, 0, 480, 2, 0), ev(102, 1, 480, 5, 0), ev(102, 0, 960, 3, 0), ev(102, 0, 1440, 0, 0)] };
+        assert_eq!(render(&r, &st), st.events);
+        assert!(keyswitches(&r, &st, &[(0, 0), (960, 0)]).is_empty());
+        assert_eq!(read_back(&r, &st.lanes, &ev(102, 0, 0, 6, 0)), Some(ev(102, 0, 0, 6, 0)));
+        assert_eq!(read_back(&r, &[11], &ev(102, 0, 0, 6, 0)), None, "not a lane of the store's");
+        // (without it: the profile's rules)
+        let r = Rendering::Rules(Rules::of(&of("{}"), &own()));
+        assert_eq!(render(&r, &st), vec![ev(40, 0, 480, 9, 0), ev(40, 0, 960, 0, 0)]);
+    }
+
+    /// A profile with the settings of a plugin that reads the lanes' own encoding (NotePerformerBridge's
+    /// NotePerformer.json, its rules as the editor's own once were): its MIDI is what the lanes as they are made, event
+    /// for event, before profiles; and read back so
+    #[test]
+    fn a_profile_of_the_lanes_own_plays_as_they_did() {
+        let p = profiles::from_json(br#"{"format":"ScoreEditor MIDI profile","name":"Lanes","version":1,
+            "settings":{"note_timing":true,"other_values":true,"tremolo_switch":true},"rules":{
+            "accent":{"cc":25,"type":"cc","value":8},"arco":{"cc":18,"type":"cc","value":0},"bucket_mute":{"cc":16,"type":"cc","value":52},
+            "col_legno":{"cc":18,"type":"cc","value":15},"con_sord":{"cc":16,"type":"cc","value":55},"cup_mute":{"cc":16,"type":"cc","value":51},
+            "dyn_source":{"cc":11,"type":"cc"},"f":{"cc":11,"type":"cc","value":96},"ff":{"cc":11,"type":"cc","value":112},
+            "fff":{"cc":11,"type":"cc","value":127},"flutter":{"cc":18,"type":"cc","value":17},"fp":{"after":49,"cc":11,"type":"cc","value":127},
+            "hairpin":{"cc":11,"ramp":true,"type":"cc"},"harmon_mute":{"cc":16,"type":"cc","value":53},"harmonics":{"cc":18,"type":"cc","value":16},
+            "let_ring":{"cc":103,"type":"cc","value":1},"marcato":{"cc":25,"type":"cc","value":9},"mf":{"cc":11,"type":"cc","value":80},
+            "molto_vib":{"cc":20,"type":"cc","value":18},"mp":{"cc":11,"type":"cc","value":64},"open":{"cc":16,"type":"cc","value":0},
+            "p":{"cc":11,"type":"cc","value":49},"pedal":{"cc":64,"type":"cc","value":127},"pizzicato":{"cc":18,"type":"cc","value":12},
+            "plunger":{"cc":16,"type":"cc","value":54},"portamento":{"cc":111,"type":"cc","value":1},"pp":{"cc":11,"type":"cc","value":33},
+            "ppp":{"cc":11,"type":"cc","value":16},"senza_vib":{"cc":20,"type":"cc","value":6},"sfz":{"cc":25,"type":"cc","value":8},
+            "slur":{"cc":19,"type":"cc","value":1},"snap_pizz":{"cc":18,"type":"cc","value":14},
+            "staccatissimo":{"cc":15,"length":25,"type":"shorten","value":4},"staccato":{"cc":15,"length":50,"type":"shorten","value":3},
+            "straight_mute":{"cc":16,"type":"cc","value":50},"sul_pont":{"cc":18,"type":"cc","value":70},"sul_tasto":{"cc":18,"type":"cc","value":19},
+            "tenuto":{"cc":24,"type":"cc","value":1},"tremolo_1":{"rate":"8ths","type":"repeat"},"tremolo_2":{"rate":"16ths","type":"repeat"},
+            "tremolo_3":{"rate":"32nds","type":"repeat"},"tremolo_unmeasured":{"rate":"unmeasured","type":"repeat"},"vibrato":{"cc":20,"type":"cc","value":5}}}"#).unwrap();
+        let r = Rendering::Rules(Rules::of(&p, &own()));
+        let lanes = vec![11, 15, 16, 18, 19, 20, 24, 25, 64, 102, 103, 111];
+        // (every lane's values, a marking's or not, both voices; a hairpin, an fp, a level between two; a half pedal)
+        let mut events = vec![
+            ev(11, 0, 0, 33, 1), ev(11, 0, 960, 96, 0), ev(11, 0, 1920, 127, 0), ev(11, 0, 1935, 127, 1), ev(11, 0, 2400, 49, 0), ev(11, 0, 3000, 71, 0),
+            ev(11, 1, 0, 80, 0), ev(11, 0, 3840, 81, 0),
+        ];
+        let mut t = 0;
+        for (cc, values) in [(15, &[3, 4, 0, 2][..]), (16, &[50, 51, 52, 53, 54, 55, 0, 7]), (18, &[12, 14, 15, 16, 17, 19, 70, 0, 7]), (19, &[1, 0]),
+                             (20, &[5, 6, 18, 0, 40]), (24, &[1, 0]), (25, &[8, 9, 0]), (64, &[127, 90, 0]), (102, &[1, 2, 3, 0, 4, 5, 6, 0]),
+                             (103, &[1, 0]), (111, &[1, 0])] {
+            for &v in values {
+                t += 120;
+                events.push(ev(cc, 0, t, v, 0));
+                events.push(ev(cc, 1, t + 7, v, 0));
+            }
+        }
+        let st = Store { lanes: lanes.clone(), events };
+        let sorted = |mut v: Vec<Event>| { v.sort_by_key(|e| (e.ppq, e.cc, e.chan, e.v)); v };
+        assert_eq!(sorted(render(&r, &st)), sorted(render(&Rendering::Identity, &st)));
+        // (each event drawn in the MIDI by hand read back as a marking that writes it again: as it was, but a slur's,
+        // read as the codes' own value)
+        for e in &st.events {
+            let back = read_back(&r, &lanes, e).unwrap_or_else(|| panic!("not read back: {e:?}"));
+            assert!(back == *e || (e.cc == 19 && back.v == 127), "{e:?}: {back:?}");
+            let again = Store { lanes: lanes.clone(), events: vec![back] };
+            assert_eq!(render(&r, &again).last(), Some(e), "written again as it was");
+        }
+        assert!(repeat_rates(&p).is_empty() && Rules::of(&p, &own()).note_timing);
+        // (the one value written otherwise: a slur drawn by hand as 127, the codes' own slur, sent as the profile's,
+        // 1, as the editor writes slurs; on either way)
+        let slur = Store { lanes: lanes.clone(), events: vec![ev(19, 0, 0, 127, 0), ev(19, 0, 960, 0, 0)] };
+        assert_eq!(render(&r, &slur), vec![ev(19, 0, 0, 1, 0), ev(19, 0, 960, 0, 0)]);
+    }
+
     #[test]
     fn staccato_shortened_by_the_profile() {
         // the codes' file: half, a quarter (its Shorten rules, on CC15 = 3 and 4)

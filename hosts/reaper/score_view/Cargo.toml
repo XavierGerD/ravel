@@ -13,3 +13,6 @@ reaper_host = { path = "../reaper_host" }
 [target.'cfg(windows)'.dependencies]
 score_win = { path = "../../../windows/score_win" }
 windows = { version = "0.58", features = ["Win32_Foundation"] }
+
+[lints]
+workspace = true

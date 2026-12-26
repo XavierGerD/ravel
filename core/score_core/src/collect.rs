@@ -1,14 +1,19 @@
 //! The score's reading around its tracks' (once score/source.lua's S.collect; docs/HOSTS.md, phase 3): given
 //! the tracks shown (shown.rs), a keyboard written as a folder of tracks found (its folder's name a grand
-//! instrument's: one braced instrument, a staff per hand), and a key for each track's reading: what it's
+//! instrument's: one braced instrument, a staff per hand), each instrument's profile given the first time it's
+//! seen (a profile's `given_to`: by_plugin.rs's seeds), and a key for each track's reading: what it's
 //! read from, hashed, so a track is read again only when its key moved (its name, folders,
-//! Score Editor data, items and their takes, MIDI, selection; a hand's other hands'
-//! too; the tempo map; and how many times the profiles were read again, `profiles`: what differs
-//! from the MIDI and which notes are keyswitches go by them; 0 with the notation lanes off). score_ffi/tests/collect.rs checks the keys move when what's read does.
+//! Score Editor data, items and their takes, MIDI, selection, the parameters of its plugins its profiles
+//! watch (`dynamics_from`); a hand's other hands' too; the tempo map; and how many times the profiles were
+//! read again, `profiles`: what differs from the MIDI, which notes are keyswitches and a drum set's kit go by
+//! them). The seeds are worked out on a staged host, so the keys see them; the editor's frame makes
+//! the writes (score_ffi's read_score). score_ffi/tests/collect.rs checks the keys move when what's read does.
 
 use std::hash::{Hash, Hasher};
 
-use score_host::{Host, Track};
+use score_host::{Host, Staged, Target, Track};
+
+use crate::by_plugin::{self, DynamicsFrom, GivenTo};
 
 use crate::profiles::{self, Value};
 use crate::theory;
@@ -25,11 +30,21 @@ pub const TAKE_DATA: &[&str] = &["layer", "spell", "written", "cross", "voice", 
 /// a keyboard's hands: its folder's name and its tracks shown, in order
 pub struct Hands { pub name: Vec<u8>, pub tracks: Vec<Track> }
 
-/// S.collect's plan: each track's keyboard (an index into `hands`, two hands or more), each track's reading key
+/// S.collect's plan: each track's keyboard (an index into `hands`, two hands or more), the seeds' writes (track,
+/// key without the "ScoreEditor." prefix, value), each track's reading key
 pub struct Plan {
     pub hands: Vec<Hands>,
     pub hand_of: Vec<Option<usize>>,
+    pub writes: Vec<(Track, String, Vec<u8>)>,
     pub keys: Vec<String>,
+}
+
+/// what the profiles there are ask of the plan: those given to instruments the first time they're seen, and the
+/// plugins' parameters the tracks' readings depend on
+#[derive(Default)]
+pub struct Asks { pub given_to: Vec<(Vec<u8>, GivenTo)>, pub dynamics_from: Vec<DynamicsFrom> }
+impl Asks {
+    pub fn of(p: &crate::link::Profiles) -> Asks { Asks { given_to: p.given_to(), dynamics_from: p.dynamics_from() } }
 }
 
 /// a key's hash: two SipHashes apart, 128 bits
@@ -72,10 +87,11 @@ fn items_key(h: &dyn Host, k: &mut Key, t: Track) -> Result<(), String> {
 }
 
 /// a track's reading key (source.lua's track_key; map: the tempo map's own hash)
-fn track_key(h: &dyn Host, t: Track, hand: Option<&Hands>, map: &str) -> Result<String, String> {
+fn track_key(h: &dyn Host, t: Track, hand: Option<&Hands>, map: &str, asks: &Asks) -> Result<String, String> {
     let mut k = Key::new();
     k.put(map);
     k.put(&h.track_name_bytes(t));
+    k.put(&by_plugin::watched(h, t, &asks.dynamics_from));
     let parent = h.track_parent(t);
     k.put(&parent.map(|p| p.0 as usize));
     k.put(&parent.and_then(|p| h.track_parent(p)).map(|p| p.0 as usize));
@@ -125,17 +141,31 @@ pub fn keyboards(h: &dyn Host, tracks: &[Track]) -> (Vec<Hands>, Vec<Option<usiz
 }
 
 /// S.collect's plan for the tracks shown (in order)
-pub fn plan(h: &dyn Host, tracks: &[Track], profiles: u32) -> Result<Plan, String> {
+pub fn plan(h: &dyn Host, tracks: &[Track], profiles: u32, asks: &Asks) -> Result<Plan, String> {
     let (hands, hand_of) = keyboards(h, tracks);
-    let map = format!("{} {profiles}", map_key(h)?);
+    // (the profiles given, staged: the keys read them as written)
+    let staged = Staged::new(h);
+    if !asks.given_to.is_empty() {
+        for (i, &t) in tracks.iter().enumerate() {
+            let group = match hand_of[i] { Some(g) => hands[g].tracks.clone(), None => vec![t] };
+            for (on, key, value) in by_plugin::seeds(&staged, &asks.given_to, &group) {
+                staged.stage(Target::Track(on), &format!("ScoreEditor.{key}"), value);
+            }
+        }
+    }
+    let map = format!("{} {profiles}", map_key(&staged)?);
     let mut keys = Vec::with_capacity(tracks.len());
-    for (i, &t) in tracks.iter().enumerate() { keys.push(track_key(h, t, hand_of[i].map(|g| &hands[g]), &map)?) }
-    Ok(Plan { hands, hand_of, keys })
+    for (i, &t) in tracks.iter().enumerate() { keys.push(track_key(&staged, t, hand_of[i].map(|g| &hands[g]), &map, asks)?) }
+    let writes = staged.writes().into_iter().filter_map(|(on, key, value)| match on {
+        Target::Track(t) => Some((t, key.strip_prefix("ScoreEditor.").unwrap_or(&key).to_string(), value)),
+        _ => None,
+    }).collect();
+    Ok(Plan { hands, hand_of, writes, keys })
 }
 
 /// ScoreCore_Collect's answer for the tracks shown (each with its index, which names it; -1 one
 /// that isn't shown): "return { tracks = { index, ... }, hands = { { name =, index, ... }, ... },
-/// hand_of = { [i] = hands' number }, keys = { ... } }"
+/// hand_of = { [i] = hands' number }, writes = { { index, key, value }, ... }, keys = { ... } }"
 pub fn plan_lua(p: &Plan, shown: &[(i64, Track)]) -> String {
     let index = |t: Track| shown.iter().find(|e| e.1 == t).map_or(-1, |e| e.0);
     let mut o = String::from("return {tracks={");
@@ -150,6 +180,14 @@ pub fn plan_lua(p: &Plan, shown: &[(i64, Track)]) -> String {
     }
     o.push_str("},hand_of={");
     for (i, g) in p.hand_of.iter().enumerate() { if let Some(g) = g { o.push_str(&format!("[{}]={},", i + 1, g + 1)) } }
+    o.push_str("},writes={");
+    for (t, key, value) in &p.writes {
+        o.push_str(&format!("{{{},", index(*t)));
+        s(key.as_bytes(), &mut o);
+        o.push(',');
+        s(value, &mut o);
+        o.push_str("},");
+    }
     o.push_str("},keys={");
     for k in &p.keys { o.push_str(&format!("\"{k}\",")) }
     o.push_str("}}");

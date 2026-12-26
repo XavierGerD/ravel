@@ -208,7 +208,8 @@ fn level_at(points: &[(f64, i32, i32)], ppq: f64) -> Option<f64> {
 }
 
 /// apply_velocities(): where take t's notes follow the dynamics (not the CC), those from qn1 to the
-/// lane's next point after qn2 get its level as their velocity. Each voice goes by its own dynamics: voice 2's never
+/// lane's next point after qn2 get its level as their velocity (a ghost note: its share of it, drums.rs's
+/// GHOST_SHARE). Each voice goes by its own dynamics: voice 2's never
 /// reach voice 1's notes; voice 2's notes before any of its own are under voice 1's
 #[allow(clippy::too_many_arguments)]
 fn apply_velocities(h: &dyn Host, env: &mut dyn Env, ctx: &Ctx, takes: &[Clip], t: usize, cc: i32, qn1: f64, qn2: f64,
@@ -221,13 +222,16 @@ fn apply_velocities(h: &dyn Host, env: &mut dyn Env, ctx: &Ctx, takes: &[Clip], 
     let other: Vec<(f64, i32, i32)> = shaped(h, env, clip, cc, !chan2).into_iter().map(|(_, ppq, v, s)| (ppq, v, s)).collect();
     let (one, two) = if chan2 { (&other, &pts) } else { (&pts, &other) };
     let v2 = voice2_of(h, clip);
-    let starts: Vec<(f64, bool)> = env.stage(clip).notes.iter().map(|n| (n.s, v2(n.s, n.chan as i64, n.pitch as i64))).collect();
-    for (i, (s, second)) in starts.into_iter().enumerate() {
+    let ghost = ghosts(h, clip);
+    let starts: Vec<(f64, bool, bool)> = env.stage(clip).notes.iter()
+        .map(|n| (n.s, v2(n.s, n.chan as i64, n.pitch as i64), ghost(n.s, n.pitch as i64))).collect();
+    for (i, (s, second, ghost)) in starts.into_iter().enumerate() {
         if s >= p1 - 2.0 && s < stop - 2.0 && (second || !chan2) {
             let at = s + 2.0;   // (a dynamic sits a tick before its note)
             let level = if second { level_at(two, at).or_else(|| level_at(one, at)) } else { level_at(one, at) };
             if let Some(v) = level {
-                let vel = ((v + 0.5).floor() as i64).clamp(1, 127) as i32;
+                let vel = ((v + 0.5).floor() as i64).clamp(1, 127);
+                let vel = if ghost { crate::drums::ghost_vel(vel) } else { vel } as i32;
                 env.stage(clip).set(i, None, None, None, None, None, None, Some(vel), true);
             }
         }

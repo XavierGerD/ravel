@@ -502,6 +502,13 @@ fn played_notes(h: &dyn Host, clip: Clip, r: &Rendering) -> Vec<(i64, i64)> {
     }).collect()
 }
 
+/// the chords a clip's fingered tremolos go to, told to a plugin that plays the editor's tremolo switch (a profile's
+/// `tremolo_switch`: fingered.rs); for any other rendering, those written before taken out
+fn told(h: &dyn Host, clip: Clip, r: &Rendering) {
+    if !matches!(r, Rendering::Rules(rules) if rules.tremolo_switch) { return drop_told(h, clip) }
+    let skip = h.clip_get(clip, "ScoreEditor.ornnotes").unwrap_or_default().split_whitespace().map(str::to_owned).collect();
+    crate::fingered::write(h, clip, &skip);
+}
 /// the pitches once written beside a fingered tremolo's switch, for a plugin that played it (CC104 to 109, in a
 /// clip marked as having them): taken out, the tremolo's notes being written now
 fn drop_told(h: &dyn Host, clip: Clip) {
@@ -820,7 +827,7 @@ impl Views {
             if v.ctx.mode.pushes() {
                 let played = played_notes(h, clip, &v.ctx.rendering);
                 crate::keyswitch::write(h, clip, &link::keyswitches(&v.ctx.rendering, &store, &played), &|_| true);
-                drop_told(h, clip);
+                told(h, clip, &v.ctx.rendering);
             }
             let ok = write(h, clip, &store);
             write_gen(h, clip, &v.lanes, &gen);
@@ -839,6 +846,8 @@ impl Views {
                 crate::keyswitch::write(h, clip, &link::keyswitches(&v.ctx.rendering, &store, &played), &|_| true);
             }
         }
+        // (the chords the fingered tremolos go to follow the notes too)
+        if v.ctx.mode.pushes() && matches!(&v.ctx.rendering, Rendering::Rules(r) if r.tremolo_switch) { told(h, clip, &v.ctx.rendering) }
         if v.was_current {
             if let Some(hash) = h.midi_hash(clip) {
                 if h.clip_get(clip, HASH_KEY).as_deref() != Some(hash.as_str()) { return h.clip_set(clip, HASH_KEY, &hash); }

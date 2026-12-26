@@ -164,6 +164,8 @@ pub struct Input {
     pub perc_pitch: Option<i64>,
     /// a drum set's own drum map, as it's kept (drums.rs)
     pub drums: Option<String>,
+    /// ...its MIDI profile's, under it
+    pub kit: Option<String>,
     pub dynamics: Option<bool>,
     pub pedals: Option<bool>,
     pub dynamics_staff: Option<HashMap<i64, i64>>,
@@ -173,6 +175,10 @@ pub struct Input {
     /// the hairpins written as text (cresc. / decresc.), by where they start (S.text_pins)
     #[serde(default)]
     pub pin_text: Vec<i64>,
+}
+impl Input {
+    /// a drum set's drum map: its own over its profile's kit
+    pub fn drum_map(&self) -> DrumMap { DrumMap::parse(self.drums.as_deref().unwrap_or("")).with_kit(self.kit.as_deref().unwrap_or("")) }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -1305,7 +1311,7 @@ fn build_part(inp: &Input, part: i64, mut key: i64, minor: Option<bool>, measure
     }
     vec![build_staff(VoiceIn {
         notes: inp.notes.iter().collect(), clef: info.clef.clone().unwrap_or("treble".into()), perc_pitch: inp.perc_pitch,
-        drums: inp.drums.as_deref().map(DrumMap::parse).unwrap_or_default(),
+        drums: inp.drum_map(),
         dynamics: inp.dynamics, pedals: inp.pedals, clef_changes: info.clef_changes.clone().unwrap_or_default(),
         ottavas: info.ottavas.clone().unwrap_or_default(), lyrics: info.lyrics.clone().unwrap_or_default(),
         mark_dy: info.mark_dy.clone().unwrap_or_default(), octave_mark: info.octave_mark.clone(), trans, group: inp.group.clone(), ..base

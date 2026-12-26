@@ -7,3 +7,6 @@ description = "The DAW behind a trait (Host): docs/HOSTS.md, phase 2"
 [lib]
 
 [dependencies]
+
+[lints]
+workspace = true

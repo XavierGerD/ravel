@@ -192,7 +192,7 @@ fn drum_items(staff: usize, pitch: i64, map: &DrumMap, radial: bool) -> Vec<Item
         Item::sub("Played by", vec![write("Hands (stem up)".into(), Some(Drum { foot: false, ..now })).when(!now.foot),
                                     write("Feet (stem down)".into(), Some(Drum { foot: true, ..now })).when(now.foot)]),
         Item::sub("Sign over it", drums::SIGNS.iter().map(|s| write(s.2.into(), Some(Drum { sign: s.1, ..now })).when(now.sign == s.1)).collect()),
-        write("As General MIDI has it".into(), None).grayed(!map.has(pitch)),
+        write(if map.has_kit() { "As its MIDI profile has it" } else { "As General MIDI has it" }.into(), None).grayed(!map.has(pitch)),
     ])]
 }
 
@@ -370,7 +370,8 @@ pub fn staff_menu(h: &dyn Host, staves: &[StaffInfo], places: &[Option<i64>], si
             Item::act("Hands and feet in two voices", "drum_voices", json!({ "staff": si, "two": true })),
             Item::act("All in one voice", "drum_voices", json!({ "staff": si, "two": false })),
             Item::line(),
-            one("Every drum written as General MIDI has it", "drum_map", "").grayed(staff.drums.is_empty()),
+            one(if staff.drums.has_kit() { "Every drum written as its MIDI profile has it" } else { "Every drum written as General MIDI has it" },
+                "drum_map", "").grayed(staff.drums.is_empty()),
         ]));
     }
     // (grouping with the next instrument, a brace, or ungrouping; a keyboard's hands as a folder:

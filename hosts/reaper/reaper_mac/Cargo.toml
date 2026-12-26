@@ -11,3 +11,6 @@ crate-type = ["staticlib"]
 [dependencies]
 score_mac = { path = "../../../macos/score_mac" }
 reaper_host = { path = "../reaper_host" }
+
+[lints]
+workspace = true
