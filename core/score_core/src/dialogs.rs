@@ -105,6 +105,48 @@ pub fn banner(v: &Value, fonts: &dyn Fonts) -> Value {
     json!({ "draw": pen.out, "buttons": hits })
 }
 
+/// a popup in the middle of the room (JSON: scale, x, y: the room's corner, w, h: its far edges, mouse, title,
+/// text, buttons = { { id, label } }): its title, its text wrapped under it, its buttons at its foot, on the
+/// right. { draw, buttons = { { id, x, y, w, h } } }
+pub fn popup(v: &Value, fonts: &dyn Fonts) -> Value {
+    let mut pen = Pen { out: Vec::new(), fonts, scale: num(v, "scale", 1.0).max(0.01) };
+    let (x0, y0, x1, y1) = (num(v, "x", 0.0), num(v, "y", 0.0), num(v, "w", 800.0), num(v, "h", 600.0));
+    let (mx, my) = mouse(v);
+    let (bg, fg) = ("accent_900", "accent_100");
+    let list: Vec<(String, String)> = v.get("buttons").and_then(Value::as_array).map_or(vec![], |a| a.iter().map(|b| {
+        (b.get(0).and_then(Value::as_str).unwrap_or("").to_owned(), b.get(1).and_then(Value::as_str).unwrap_or("").to_owned())
+    }).collect());
+    let (widths, bw) = buttons(&pen, &list);
+    let bw = bw - pen.p(6.0);                                     // (no room after the last)
+    let (pad, size, tsize) = (pen.p(18.0), pen.p(14.0), pen.p(16.0));
+    let title = text(v, "title");
+    let (tw, th) = fonts.measure("Arial", tsize, true, false, title);
+    // (no wider than 420 points, nor than the room less a margin each side)
+    let most = pen.p(420.0).min(x1 - x0 - 2.0 * pen.p(24.0) - 2.0 * pad).max(pen.p(160.0));
+    let (lines, widest) = pen.wrap(text(v, "text"), most, size);
+    let lh = pen.measure("Ag", size).1;
+    let bh = pen.p(26.0);
+    let inner = widest.max(tw).max(bw).max(pen.p(240.0));
+    let (w, h) = (inner + 2.0 * pad, pad + th + pen.p(10.0) + lines.len() as f64 * lh + pen.p(18.0) + bh + pad);
+    let x = (x0 + (x1 - x0 - w) / 2.0).max(x0).floor();
+    let y = (y0 + (y1 - y0 - h) / 2.0).max(y0 + pen.p(8.0)).floor();
+    let r = pen.p(8.0);
+    pen.rrect(x, y, w, h, r, bg, true);
+    pen.rrect(x, y, w, h, r, "accent_700", false);
+    pen.out.push(json!(["text", x + pad, y + pad, title, tsize, "text", "Arial", b'b']));
+    for (i, line) in lines.iter().enumerate() {
+        pen.text(x + pad, y + pad + th + pen.p(10.0) + i as f64 * lh, line, size, fg);
+    }
+    let (mut bx, by) = (x + w - pad - bw, y + h - pad - bh);
+    let mut hits = Vec::new();
+    for (b, bw) in list.iter().zip(widths) {
+        pen.button(&b.1, bx, by, bw, bh, mx >= bx && mx < bx + bw && my >= by && my < by + bh, bg);
+        hits.push(json!({ "id": b.0, "x": bx, "y": by, "w": bw, "h": bh }));
+        bx += bw + pen.p(6.0);
+    }
+    json!({ "draw": pen.out, "buttons": hits })
+}
+
 /// a dialog in the view (JSON: scale, x, y: its corner, w: the window's width, mouse, title,
 /// fields = { { label, text, caret, anchor, extra } } (caret, anchor: characters), focus, error):
 /// its title with OK and Cancel beside it, a row to each field (its label, its box: the focused
@@ -263,6 +305,28 @@ mod tests {
     use crate::render::MockFonts;
 
     fn texts(r: &Value) -> Vec<String> { r["draw"].as_array().unwrap().iter().filter(|o| o[0] == "text").map(|o| o[3].as_str().unwrap().to_owned()).collect() }
+
+    #[test]
+    fn a_popup_in_the_middle_of_its_room() {
+        let spec = |w: f64| json!({ "scale": 1, "x": 80, "y": 94, "w": w, "h": 600, "title": "Update available",
+                                    "text": "Ravel 0.2.0 is out. You have 0.1.1.", "buttons": [["said_yes", "Download (Enter)"], ["said_no", "Cancel (Esc)"]],
+                                    "mouse": { "x": -1, "y": -1 } });
+        let r = popup(&spec(900.0), &MockFonts);
+        let b = &r["draw"][0];
+        assert_eq!(b[0], "rrect");
+        let n = |i: usize| b[i].as_f64().unwrap();
+        let (x, y, w, h) = (n(1), n(2), n(3), n(4));
+        assert!(((x + w / 2.0) - (80.0 + 900.0) / 2.0).abs() <= 1.0 && ((y + h / 2.0) - (94.0 + 600.0) / 2.0).abs() <= 1.0, "centred: {x} {y} {w} {h}");
+        assert_eq!(texts(&r), ["Update available", "Ravel 0.2.0 is out. You have 0.1.1.", "Download (Enter)", "Cancel (Esc)"]);
+        let hits = r["buttons"].as_array().unwrap();
+        let last = &hits[1];
+        assert!((last["x"].as_f64().unwrap() + last["w"].as_f64().unwrap() - (x + w - 18.0)).abs() < 0.5, "its buttons on the right");
+        assert!(last["y"].as_f64().unwrap() + last["h"].as_f64().unwrap() <= y + h, "...at its foot, inside it");
+        // a narrow room: its text wrapped, the box kept in it
+        let r = popup(&spec(400.0), &MockFonts);
+        let b = &r["draw"][0];
+        assert!(b[1].as_f64().unwrap() >= 80.0 && b[1].as_f64().unwrap() + b[3].as_f64().unwrap() <= 400.0 + 1.0, "{b}");
+    }
 
     #[test]
     fn a_banner_wrapped_with_its_buttons() {

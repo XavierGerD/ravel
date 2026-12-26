@@ -84,7 +84,11 @@ fn shapes(op: &Value, ed: &mut Editor, lay: &Layout, win: Option<&Window>, over:
     for (which, t) in &tables { take(ed.draw_setup(which, t, fonts)?) }
     // (over them: a message can be said while one is open)
     if let Some(s) = ed.said.as_ref().filter(|_| ed.recording.is_none() && ed.rubato_result.is_none()) {
-        take(dialogs::banner(&at(json!({ "text": s.text, "bg": "accent_900", "fg": "accent_100", "buttons": s.buttons() })), fonts));
+        match &s.title {
+            // (a popup: in the middle of the score's room, past the scrollbars)
+            Some(t) => take(dialogs::popup(&at(json!({ "title": t, "text": s.text, "buttons": s.buttons(), "w": n("w")? - right, "h": n("h")? - bottom })), fonts)),
+            None => take(dialogs::banner(&at(json!({ "text": s.text, "bg": "accent_900", "fg": "accent_100", "buttons": s.buttons() })), fonts)),
+        }
     }
     if ed.dialog.is_some() { take(ed.draw_dialog(&place, fonts)) }
     take(json!({ "draw": over["drag"].take() }));
@@ -138,6 +142,23 @@ mod tests {
         let v = e.version;
         ask(&mut e, json!({}));
         assert!(e.banner.is_empty() && e.version == v, "gone; drawing it changes nothing to draw again");
+    }
+
+    #[test]
+    fn a_popup_in_the_middle() {
+        let mut e = Editor::default();
+        e.sp = 9.0;
+        e.ask_popup("Update available", "Ravel 0.2.0 is out. You have 0.1.1.", "Download", None);
+        assert_eq!(over(&ask(&mut e, json!({}))), ["Zoom: 9.00", "Update available", "Ravel 0.2.0 is out. You have 0.1.1.", "Download (Enter)", "Cancel (Esc)"]);
+        assert_eq!(e.banner.iter().map(|b| b.0.as_str()).collect::<Vec<_>>(), ["said_yes", "said_no"], "answered as the banner is");
+        // (the room: past the gutter, 80, and under the toolbar, 94, to the window's 900 x 600, less the scrollbars')
+        let (yes, no) = (&e.banner[0].1, &e.banner[1].1);
+        assert!(yes.x > 80.0 + 200.0 && no.x + no.w < 900.0 - 200.0, "in the middle, not under the toolbar's left: {} to {}", yes.x, no.x + no.w);
+        assert!(yes.y > (94.0 + 600.0) / 2.0 && yes.y < 600.0 - 150.0, "its buttons at its foot, under the middle: {}", yes.y);
+        assert_eq!(yes.y, no.y);
+        e.answer(false);
+        ask(&mut e, json!({}));
+        assert!(e.banner.is_empty());
     }
 
     #[test]

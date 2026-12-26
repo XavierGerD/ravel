@@ -71,6 +71,7 @@ pub unsafe extern "C" fn ReaperPluginEntry(_instance: *mut c_void, rec: *const P
     reg(c"APIvararg_ScoreEditor_ToolbarButton".as_ptr(), toolbar::button_v as unsafe extern "C" fn(*mut *mut c_void, c_int) -> *mut c_void as *mut c_void);
 
     reaper_host::install(get);   // (before the core's API is registered)
+    reaper_host::update::version(env!("CARGO_PKG_VERSION"));
     score_linux::install_core();
     score_linux::register(reg);
     score_ffi::action::install(reg);   // its action, and the editor opened as REAPER starts
