@@ -1,7 +1,12 @@
-# Tests Ravel and builds its packages, for REAPER and the app: on macOS, on Windows, on Linux (REAPER's on Ubuntu 22.04,
-# for its older C library; the app's on Debian 12, for GTK 4.8). Each run keeps them as its artifacts. A tag v<version>
-# (the version of hosts/reaper/reaper_mac, hosts/reaper/score_view, hosts/reaper/reaper_linux and hosts/app, in their
-# Cargo.toml) also makes a draft release with all six; publishing it is done by hand, on GitHub.
+# Tests Ravel and builds its packages: a job an OS and an output, <os>-reaper and <os>-app, each keeping its package
+# as the run's artifact (Linux's REAPER on Ubuntu 22.04, for its older C library; its app on Debian 12, for GTK 4.8).
+# The core, platform-free, is tested once, in core-tests. A tag v<version> (the version of hosts/reaper/reaper_mac,
+# hosts/reaper/score_view, hosts/reaper/reaper_linux and hosts/app, in their Cargo.toml) also makes a draft release
+# with all six; publishing it is done by hand, on GitHub.
+#
+# What earlier runs compiled of the crates.io crates (target/ and cargo's downloads) is kept by GitHub, a cache a job:
+# saved by main's runs, read by every run (Ravel's own crates still compiled, but once a kind of build: the workspace,
+# Cargo.toml).
 name: Build
 
 on:
@@ -15,58 +20,141 @@ permissions:
   contents: read
 
 jobs:
-  macos:
-    # an Intel Mac: GitHub's arm64 ones are often too few, and a job left waiting for one is cancelled (the packages
-    # are built for both, arm64 and x86_64, on either)
-    runs-on: macos-15-intel
-    timeout-minutes: 60
+  # the core's tests, platform-free: on Linux, the fastest runner, beside the builds (none of them waits for it)
+  core-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: Check the tag against the versions
-        if: github.ref_type == 'tag'
-        run: |
-          for crate in hosts/reaper/reaper_mac hosts/reaper/score_view hosts/reaper/reaper_linux hosts/app; do
-            version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$crate/Cargo.toml" | head -1)
-            [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::Tag $GITHUB_REF_NAME, but $crate is version $version"; exit 1; }
-          done
 
       - name: Set up Rust
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
-      # what earlier runs compiled of the crates.io crates (target/ and cargo's downloads), kept by GitHub: saved by
-      # main's runs, read by every run (Ravel's own crates still compiled, but once a kind of build: the workspace,
-      # Cargo.toml)
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # (a crate at a time: each with its features as when built alone, which one cargo for all would unify)
       - name: Test
         run: |
-          for crate in core/score_core core/score_host core/score_scene core/score_ffi core/file_host macos/score_mac; do
+          for crate in core/score_core core/score_host core/score_scene core/score_ffi core/file_host; do
             echo "::group::$crate"
             cargo test --locked --manifest-path "$crate/Cargo.toml"
             echo "::endgroup::"
           done
 
-      - name: Build the REAPER installer
-        run: hosts/reaper/installer/macos/build_pkg.sh
+  # macOS: the Rust of both outputs, an architecture a job, side by side (the core compiled once an architecture, for
+  # the two); macos-reaper and macos-app then link the two architectures and package them
+  macos-rust:
+    strategy:
+      matrix:
+        arch: [arm64, x86_64]
+    # an Intel Mac: GitHub's arm64 ones are often too few, and a job left waiting for one is cancelled (arm64 code is
+    # built on it as well as x86_64)
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      TRIPLE: ${{ matrix.arch == 'arm64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin' }}
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Build the app's installer
-        run: hosts/app/installer/build_pkg.sh
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add "$TRIPLE"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # (the page view both outputs draw with, on this Mac's own architecture)
+      - name: Test
+        if: matrix.arch == 'x86_64'
+        run: cargo test --locked --manifest-path macos/score_mac/Cargo.toml
+
+      - name: Build the REAPER extension's Rust
+        run: hosts/reaper/build_mac.sh --rust-only ${{ matrix.arch }}
+
+      - name: Build the app's Rust
+        run: hosts/app/build_mac.sh --rust-only ${{ matrix.arch }}
+
+      # (for macos-reaper and macos-app only: not named Ravel-*, so not in a release)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-rust-reaper-${{ matrix.arch }}
+          path: target/${{ env.TRIPLE }}/release/libreaper_mac.a
+          if-no-files-found: error
+          retention-days: 1
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Ravel-macOS
-          path: |
-            hosts/reaper/installer/out/*.pkg
-            hosts/app/build/*.pkg
+          name: macos-rust-app-${{ matrix.arch }}
+          path: target/${{ env.TRIPLE }}/release/libravel_app.a
+          if-no-files-found: error
+          retention-days: 1
+
+  macos-reaper:
+    needs: macos-rust
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # (where build_mac.sh --rust-only leaves them)
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-rust-reaper-arm64
+          path: target/aarch64-apple-darwin/release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-rust-reaper-x86_64
+          path: target/x86_64-apple-darwin/release
+
+      - name: Build the REAPER package
+        run: |
+          hosts/reaper/build_mac.sh --link-only
+          hosts/reaper/installer/macos/build_pkg.sh --no-build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ravel-macOS-REAPER
+          path: hosts/reaper/installer/out/*.pkg
           if-no-files-found: error
 
-  windows:
+  macos-app:
+    needs: macos-rust
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-rust-app-arm64
+          path: target/aarch64-apple-darwin/release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-rust-app-x86_64
+          path: target/x86_64-apple-darwin/release
+
+      - name: Build the app's package
+        run: |
+          hosts/app/build_mac.sh --link-only
+          hosts/app/installer/build_pkg.sh --no-build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ravel-macOS-App
+          path: hosts/app/build/*.pkg
+          if-no-files-found: error
+
+  windows-reaper:
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -80,17 +168,14 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
 
-      # what earlier runs compiled of the crates.io crates (target/ and cargo's downloads), kept by GitHub: saved by
-      # main's runs, read by every run (Ravel's own crates still compiled, but once a kind of build: the workspace,
-      # Cargo.toml)
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # (the core is tested on macOS; here what only Windows builds)
+      # (with the page view both outputs draw with, score_win)
       - name: Test
         run: |
-          foreach ($crate in 'hosts/reaper/reaper_host', 'windows/score_win', 'hosts/reaper/score_view', 'hosts/app') {
+          foreach ($crate in 'hosts/reaper/reaper_host', 'windows/score_win', 'hosts/reaper/score_view') {
             Write-Output "::group::$crate"
             Push-Location $crate
             cargo test --locked
@@ -103,15 +188,40 @@ jobs:
       - name: Build the REAPER package
         run: ./hosts/reaper/installer/windows/build_zip.ps1
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ravel-Windows-REAPER
+          path: hosts/reaper/installer/out/*.zip
+          if-no-files-found: error
+
+  windows-app:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Test
+        run: cargo test --locked --manifest-path hosts/app/Cargo.toml
+
       - name: Build the app's package
         run: ./hosts/app/installer/windows/build_zip.ps1
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Ravel-Windows
-          path: |
-            hosts/reaper/installer/out/*.zip
-            hosts/app/build/*.zip
+          name: Ravel-Windows-App
+          path: hosts/app/build/*.zip
           if-no-files-found: error
 
   linux-reaper:
@@ -129,7 +239,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # (the drawing is platform-free and tested here; the core on macOS)
+      # (with the page view both outputs draw with, score_linux)
       - name: Test
         run: |
           for crate in linux/score_linux hosts/reaper/reaper_linux; do
@@ -182,11 +292,20 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [macos, windows, linux-reaper, linux-app]
+    needs: [core-tests, macos-reaper, macos-app, windows-reaper, windows-app, linux-reaper, linux-app]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag against the versions
+        run: |
+          for crate in hosts/reaper/reaper_mac hosts/reaper/score_view hosts/reaper/reaper_linux hosts/app; do
+            version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$crate/Cargo.toml" | head -1)
+            [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::Tag $GITHUB_REF_NAME, but $crate is version $version"; exit 1; }
+          done
+
       - uses: actions/download-artifact@v4
         with:
           pattern: Ravel-*
