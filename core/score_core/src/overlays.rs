@@ -150,6 +150,10 @@ impl Pen {
             }
         }
     }
+    /// an instrument's + before its name (the MIDI tab shown; open: its lane is, a −), its text's cell at x, y
+    pub fn plus(&mut self, x: f64, y: f64, size: f64, open: bool) {
+        self.out.push(json!(["text", x.floor(), y.floor(), if open { "\u{2212}" } else { "+" }, size, "accent"]));
+    }
     /// the barline selected at x (on the pixel grid), from y, h tall
     pub fn barline(&mut self, x: f64, y: f64, h: f64) {
         let (dx, w) = (self.p(2.0), self.p(3.0));

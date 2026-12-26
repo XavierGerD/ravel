@@ -48,6 +48,7 @@ pub(crate) fn act_of(item: &str) -> Option<Value> {
         "clear_format" => act("clear"),
         "unhide_staves" => act("show_all_staves"),
         "select_all" => act("select_staves"),
+        "close_lanes" => act("close_lanes"),
         "link" => act("link_menu"),
         _ if SETTINGS.iter().any(|s| s.0 == item) => json!({ "act": "setting", "name": item }),
         _ if OWN.contains(&item) || TRANSPORT.contains(&item) => json!({ "act": "own", "run": item }),
@@ -146,6 +147,7 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
                 f.set("dock", "hidden", told("app"));
             }
             "filter" => for item in ["select_all", "filter_by"] { f.grayed(item, !a.shown) },
+            "midi" => f.grayed("close_lanes", !a.shown || a.lay.lanes.iter().all(Option::is_none)),
             _ => {}
         }
     }

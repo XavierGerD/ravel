@@ -1844,6 +1844,12 @@ got = [did('MOCK.PV.act("staff_data", { writes = { { 0, "clef", "alto" }, { 1, "
 check("a staff's menu's settings kept with its tracks; every instrument hidden: each back from Instrument Setup",
       got == ["", "alto", 1, "", 0, "", "", "", 2], got)
 
+LANE = 'MOCK.PV.act("midi_lane", { staff = %d })'
+got = [did(LANE % 1)[2], tx(1, "lane"), did(LANE % 1)[2], tx(1, "lane"), did(LANE % 1)[2], did(LANE % 2)[2], [tx(1, "lane"), tx(2, "lane")],
+       did('MOCK.PV.act("close_lanes")')[2], [tx(1, "lane"), tx(2, "lane")]]
+check("an Edit MIDI button: its staff's lane kept with its track, shown then hidden; Close all: every lane closed",
+      got == ["", "velocity", "", "", "", "", ["velocity", "velocity"], "", ["", ""]], got)
+
 s31.lua.execute('MOCK.ext["ScoreEditor/link"] = "push"')
 got = [did('MOCK.PV.act("link_menu")', [0]), us("link"), did('MOCK.PV.act("link_menu")', [3])[1], us("link"), did('MOCK.PV.act("link_menu")', [4])[1], us("link")]
 check("the Link mode picked from its menu, the one set checked; Bidirectional: none kept",

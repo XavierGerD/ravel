@@ -1355,8 +1355,20 @@ impl score_core::desk::Desk for StateDesk<'_> {
         redraw(s)
     }
     fn export(&mut self, path: &str, fmt: &str) -> Result<Vec<String>, String> {
+        // (the MIDI lanes are the screen's only: the pages laid out without them, then with them again)
+        let lanes = std::mem::take(&mut self.s.core.lopts.lanes);
+        if !lanes.is_empty() { self.s.core.rebuild(None); }
         let fonts: &dyn render::Fonts = if self.s.mock { &MockFonts } else { &self.s.fonts };
-        score_core::export::write(&self.s.core.layout, self.s.core.pages.as_ref().ok_or("no pages")?, fonts, path, fmt)
+        let out = match self.s.core.pages.as_ref() {
+            Some(pages) => score_core::export::write(&self.s.core.layout, pages, fonts, path, fmt),
+            None => Err("no pages".into()),
+        };
+        if !lanes.is_empty() {
+            self.s.core.lopts.lanes = lanes;
+            self.s.core.rebuild(None);
+            self.s.lines = vec![None; self.s.core.pages.as_ref().map_or(0, |p| p.systems.len())];
+        }
+        out
     }
     fn export_views(&mut self, views: &[(score_core::project::Writes, String)], fmt: &str) -> Vec<Result<Vec<String>, String>> {
         let h = self.h;

@@ -85,6 +85,7 @@ fn press(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
         return answer("palette", if left { act("palette", vec![]) } else { none() });
     }
     if let Some(b) = u.filter(|_| left && !alt).and_then(Under::scrollbar) { return answer(b.kind(), act("scrollbar", vec![])) }
+    if let Some(si) = u.filter(|_| left).and_then(Under::midi_name) { return answer("gutter", with("midi_lane", json!({ "staff": si }))) }
     if u.is_some_and(|u| mx < u.names_end()) { return answer("gutter", none()) }
     // the selected marking's handles: a hairpin's ends, an anchor (a beam's end, a flag's stem tip),
     // a slur's pins

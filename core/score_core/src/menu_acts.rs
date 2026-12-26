@@ -18,6 +18,7 @@ use crate::menus::{custom_dictionary, custom_label, Item, CUSTOM_EFFECTS, DYNAMI
 use crate::pages::Paper;
 use crate::press_view::Held;
 use crate::profiles::c_g;
+use crate::rebuild_opts::LANE_KEY;
 use crate::project::{self, lua_tostring, CREDITS};
 use crate::theory;
 use crate::track::{self, tonumber, Num};
@@ -309,6 +310,30 @@ impl Edits<'_> {
         Ok(true)
     }
 
+    /// a staff's MIDI lane (staff: 1-based) shown, or hidden when it is: its track's setting (an Edit MIDI button's)
+    fn midi_lane(&mut self, op: &Value) -> Result<bool, String> {
+        let si = op.get("staff").and_then(Value::as_u64).ok_or("act: no staff")? as usize;
+        let tracks = self.staff_tracks();
+        let t = si.checked_sub(1).and_then(|k| tracks.get(k).copied().flatten()).ok_or("act: the staff has no track")?;
+        let a = self.desk.act();
+        let on = a.h.track_get_bytes(t, LANE_KEY).as_deref() == Some(b"velocity");
+        a.undo.set_track(a.h, t, "lane", if on { b"" } else { b"velocity" }, false);
+        Ok(true)
+    }
+    /// every MIDI lane closed (the MIDI tab's Close all)
+    fn close_lanes(&mut self) -> Result<bool, String> {
+        let tracks = self.staff_tracks();
+        let a = self.desk.act();
+        let mut any = false;
+        for t in tracks.into_iter().flatten() {
+            if a.h.track_get_bytes(t, LANE_KEY).as_deref() == Some(b"velocity") {
+                a.undo.set_track(a.h, t, "lane", b"", false);
+                any = true;
+            }
+        }
+        Ok(any)
+    }
+
     /// An instrument's transposition (written pitch minus sounding pitch; its tracks, its name) typed in
     /// semitones, up or down (its spelling theory.rs's interval). Empty, or the one its name gives: from the
     /// name again
@@ -359,6 +384,8 @@ impl Edits<'_> {
             "page_setup" => self.page_setup(op),
             "page_settings" => self.page_settings(op),
             "staff_data" => self.staff_data(op),
+            "midi_lane" => self.midi_lane(op),
+            "close_lanes" => self.close_lanes(),
             "transposition" => self.transposition(op),
             "link_menu" => self.link_menu(op),
             _ => return None,

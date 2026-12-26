@@ -181,6 +181,8 @@ pub struct SNote {
     pub play_s: Option<i64>, pub play_e: Option<i64>, pub cuts: Option<Vec<i64>>,
     /// the second of two notes of a pitch in its voice (layer::TWIN)
     pub twin: bool,
+    /// its MIDI note's velocity, as it plays (the MIDI lane's)
+    pub vel: Option<i64>,
 }
 
 /// the notes a take leaves out as keyswitches (S.keyswitch_out): on these pitches, or these "ppq:pitch"
@@ -273,7 +275,7 @@ pub fn track_notes(h: &dyn Host, track: Track, keyswitches: &mut dyn FnMut(Clip)
             add(out, r.s, eppq, SNote {
                 index: r.index, p: r.pitch, sel: r.sel, spell: spelling(r.s, r.pitch), cross: cross.get(&key).copied(),
                 look: look_at(r.s, r.chan), grace: grace.get(&key).cloned(), orn: orns.get(&key).cloned(),
-                orn_end: orn_ends.get(&key).copied(), voice: voice_of(r), twin: layer::twin(r.chan), ..Default::default()
+                orn_end: orn_ends.get(&key).copied(), voice: voice_of(r), twin: layer::twin(r.chan), vel: Some(r.vel), ..Default::default()
             });
         };
         let Some(recs) = recs else {
@@ -309,7 +311,7 @@ pub fn track_notes(h: &dyn Host, track: Track, keyswitches: &mut dyn FnMut(Clip)
                 grace: grace.get(&kr).cloned(),
                 orn: orns.get(&ks).or_else(|| orns.get(&kr)).cloned(),
                 orn_end: orn_ends.get(&ks).or_else(|| orn_ends.get(&kr)).copied(),
-                voice: voice_of(r), play_s, play_e, cuts: cuts_at(rec), twin: layer::twin(r.chan), ..Default::default()
+                voice: voice_of(r), play_s, play_e, cuts: cuts_at(rec), twin: layer::twin(r.chan), vel: Some(r.vel), ..Default::default()
             });
         }
         for (k, r) in raw.iter().enumerate() {                  // (a note added in the MIDI: in the score as it is)
@@ -326,7 +328,7 @@ pub fn notes_lua(notes: &[SNote]) -> String {
         let _ = write!(out, "{{item={},index={},s={},e={},p={},sel={}", n.item, n.index, n.s, n.e, n.p, n.sel);
         let mut int = |k: &str, v: Option<i64>| if let Some(v) = v { let _ = write!(out, ",{k}={v}"); };
         int("spell", n.spell); int("cross", n.cross); int("orn_end", n.orn_end); int("voice", n.voice);
-        int("play_s", n.play_s); int("play_e", n.play_e);
+        int("play_s", n.play_s); int("play_e", n.play_e); int("vel", n.vel);
         for (k, v) in [("look", &n.look), ("grace", &n.grace), ("orn", &n.orn)] {
             if let Some(v) = v { let _ = write!(out, ",{k}=\"{v}\""); }       // (letters only)
         }

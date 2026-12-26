@@ -22,6 +22,9 @@ use crate::project::{self, num_eq};
 use crate::reads::Reads;
 use crate::track::{self, tonumber, Num};
 
+/// what a track's staff shows in a MIDI lane under it (P_EXT:ScoreEditor.lane): "velocity", or nothing (none)
+pub const LANE_KEY: &str = "ScoreEditor.lane";
+
 /// the score's time: its bars and tempo markings; and whether empty bars are drawn as multi-bar
 /// rests (a part shown, parts.rs, or the tests asking for them)
 #[derive(Clone, Debug, Default)]
@@ -163,7 +166,7 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
         staff_extents: ed.staff_extents.clone(),
         ..Default::default()
     };
-    // room below a staff by hand (its name's menu), and its slurs reshaped and flipped, by its track
+    // room below a staff by hand (its name's menu), its MIDI lane, and its slurs reshaped and flipped, by its track
     let mut shapes = Shapes::new();
     if inputs.iter().any(|(_, i)| i.track.is_some()) {
         let by_guid = tracks_by_guid(h);
@@ -172,6 +175,7 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
             let Some(&t) = by_guid.get(guid) else { continue };
             let g = h.track_get_bytes(t, "ScoreEditor.gap").unwrap_or_default();   // (P_EXT:ScoreEditor.gap)
             if let Some(g) = tonumber(&g).and_then(finite) { lopts.staff_gap.insert(name.clone(), g); }
+            if h.track_get_bytes(t, LANE_KEY).as_deref() == Some(b"velocity") { lopts.lanes.insert(name.clone()); }
             track_shapes(h, t, key, &mut shapes);
         }
     }

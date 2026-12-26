@@ -35,6 +35,9 @@ const SLUR: f64 = 0.7;
 /// how far from its middle a staff's name is still clicked (spaces)
 const NAME: f64 = 4.0;
 
+/// how far left of its line a name's + may go (the longest name's), in staff spaces: the names' size twice
+pub(crate) const PLUS_ROOM: f64 = 2.0 * crate::pages::NAME_SIZE;
+
 /// the mouse on a page line: the line (its place among the pages', 0-based), and where that is on it,
 /// in layout units, as the line is drawn (its hidden staves left out, its spaced ones moved)
 struct OnLine<'a> { at: usize, sy: &'a System, x: f64, y: f64, fold: Option<Fold> }
@@ -222,6 +225,17 @@ impl<'a> Under<'a> {
             off(self.mx, x, size) <= more && off(self.my, y, size) <= more
         }).map(|sy| sy.m2 as i64 - 1)
     }
+    /// the MIDI tab shown, the staff (1-based) whose instrument's name is at the mouse, from its + to where its line's
+    /// staves start: the whole name opens or closes its lane
+    pub(crate) fn midi_name(&self) -> Option<usize> {
+        if self.ed.ribbon_tab != "midi" { return None }
+        let sp = self.ed.sp;
+        let r = self.pages.systems.iter().map(|sy| (sy, self.ed.line_rect(&self.win, self.lay, sy)))
+            .find(|(_, r)| self.my >= r.y - NAME * sp && self.my <= r.y + r.h + NAME * sp)
+            .filter(|(sy, r)| sy.names_w > 0.0 && self.mx >= r.x - PLUS_ROOM * sp && self.mx < r.x + (sy.names_w + self.lay.left) * sp);
+        r?;
+        self.named().filter(|&si| self.staves.get(si - 1).is_some_and(|s| s.track.is_some()))
+    }
     /// the barline under the mouse: the bar it ends (0-based), the staff there (1-based)
     pub fn barline(&self) -> Option<(i64, usize)> {
         let p = self.place();
@@ -355,6 +369,22 @@ pub(crate) mod tests {
         assert!(Under::of(&s.h, &s.ed, &s.lay, &s.staves, None, &op).unwrap().is_none());
         op["view"] = json!({ "layout": false });
         assert!(Under::of(&s.h, &s.ed, &s.lay, &s.staves, Some(&s.pages), &op).unwrap().is_none());
+    }
+
+    #[test]
+    fn an_instruments_name_opens_its_midi_lane() {
+        let mut s = Sheet::new();
+        for (st, t) in s.staves.iter_mut().zip(["Flute", "Cello"]) { st.track = Some(t.into()) }
+        // (its names: 4 spaces of them and the 2.5 before the first barline; the + up to 3.2 left of them)
+        let name = |s: &Sheet, x: f64, y: f64| s.at(x, y, |u| u.midi_name());
+        assert_eq!(name(&s, -3.0, 2.0), None, "another tab shown: the name's own menu only");
+        s.ed.ribbon_tab = "midi".into();
+        assert_eq!([2.0, 12.0].map(|y| name(&s, -3.0, y)), [Some(1), Some(2)], "anywhere on the name");
+        assert_eq!([-6.5 - 3.1, -0.1].map(|x| name(&s, x, 2.0)), [Some(1), Some(1)], "from its + to the staves");
+        assert_eq!([-6.5 - 3.3, 0.1].map(|x| name(&s, x, 2.0)), [None, None], "past the +; the music");
+        assert_eq!(name(&s, -3.0, 6.5), None, "between the names");
+        s.staves[1].track = None;
+        assert_eq!(name(&s, -3.0, 12.0), None, "a staff of no track: no lane");
     }
 
     #[test]

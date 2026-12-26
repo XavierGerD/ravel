@@ -32,9 +32,9 @@ pub struct Given { pub tables: Vec<(&'static str, Value)>, pub ribbon: Value }
 #[allow(clippy::too_many_arguments)]
 pub fn run(op: &Value, ed: &mut Editor, h: &dyn Host, lay: &Layout, staves: &[Staff], pages: Option<&Pages>, fonts: &dyn Fonts,
            given: Given) -> Result<Value, String> {
-    if op["how"] == "lines" { return over::run(op, ed, h, lay, staves, pages) }
+    if op["how"] == "lines" { return over::run(op, ed, h, lay, staves, pages, fonts) }
     let native = op["native"] == true;
-    let mut lines = if native { over::run(op, ed, h, lay, staves, pages)? } else { json!({}) };
+    let mut lines = if native { over::run(op, ed, h, lay, staves, pages, fonts)? } else { json!({}) };
     let mut text: String = lines["lines"].as_array().into_iter().flatten().filter_map(|l| l["text"].as_str()).collect();
     text.push_str("W\n");
     let win = Window::of(&op["view"], pages)?;

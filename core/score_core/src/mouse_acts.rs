@@ -188,6 +188,7 @@ impl Mouse<'_> {
                 match r["act"].as_str().map(str::to_string) { Some(name) => self.act(&name, r), None => Ok(()) }
             }
             "lift" => lifts::start(self.desk, &json!({ "which": fact })),
+            "midi_lane" => self.act("midi_lane", fact.clone()),
             // (a break's mark, a note, a barline, a marking: each selected; a band begun: select_acts.rs)
             n if n.starts_with("click_") => {
                 self.act(n, fact.clone())?;
