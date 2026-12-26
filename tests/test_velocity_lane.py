@@ -147,6 +147,56 @@ for mode in ["pull", "off"]:
     shown = [o["s"] for o in frame_ops_e(u) if o["op"] == "text" and "Link is" in o["s"]]
     check(f"...and it says why", any(mode.capitalize() in t for t in shown), shown)
 
+# a line folded (an empty staff hidden under the lane's, another under it): the lane drawn again where the score has
+# it, moved with its staff, once
+rows = ", ".join(f"{{ {i * Q}, {(i + 1) * Q}, {72 + 2 * i}, false, {v}, 0 }}" for i, v in enumerate([40, 80, 120, 100]))
+f = Session(f"""MOCK.setup({{ {{ name = "Flute", items = {{ {{ pos = 0, len = 8, notes = {{ {rows} }}, ccs = {{}} }} }} }},
+  {{ name = "Oboe", items = {{ {{ pos = 0, len = 8, notes = {{}}, ccs = {{}} }} }} }},
+  {{ name = "Cello", items = {{ {{ pos = 0, len = 8, notes = {{ {{ 0, 3840, 48, false, 90, 0 }} }}, ccs = {{}} }} }} }} }}, {{ 1 }})
+MOCK.ext["ScoreEditor/no_smooth"] = "1"
+MOCK.projext["ScoreEditor/hide_staves"] = "0:{{guid-2}}:0" """)
+f.idle(3)
+f.lua.execute(CAPTURE)
+f.frame('MOCK.PV.act("midi_lane", { staff = 1 })')
+f.idle(3)
+fb = caps(frame_ops_e(f))
+x, y = fb[1][0], fb[1][1] + 4
+f.click((x, y))
+ops = f.drag((x, y), (x, y - 30 * per), record=True)
+redrawn = over_lane(ops)
+check("folded: the lane drawn again once, each bar but the dragged one where the score has it",
+      redrawn is not None and len(redrawn[0]) == 4 and all(abs(a[0] - b[0]) < 0.01 and abs(a[1] - b[1]) < 0.01 for k, (a, b) in enumerate(zip(redrawn[0], fb)) if k != 1),
+      (redrawn and redrawn[0], fb))
+covers = [o for o in ops if o["op"] == "rect" and o["c"] == [1.0, 1.0, 1.0, 1.0] and abs(o["h"] - 56) < 0.5]
+foot_f = max(st["y"] + st["h"] for st in ops if st["op"] == "rect" and abs(st["c"][3] - 0.6) < 1e-6 and st["w"] < 8 and st["x"] > SCORE_LEFT)
+check("...its ground where the score's is", covers and all(abs(c["y"] + 1 + 6 * sp - 0.6 * sp - foot_f) < 0.6 for c in covers), ([c["y"] for c in covers], foot_f))
+check("...written", [n[1] for n in sorted((n[0], n[4]) for n in to_py(f.lua.eval("MOCK.tracks[1].items[1].notes")))] == [40, 110, 120, 100])
+
+# a section's barlines through the lane (a violin and a viola in a folder, the lane under the violin): still drawn
+# while it's edited, over the page put on it
+g = Session(f"""MOCK.setup({{ {{ name = "Strings" }},
+  {{ name = "Violin", parent = 1, items = {{ {{ pos = 0, len = 8, notes = {{ {rows} }}, ccs = {{}} }} }} }},
+  {{ name = "Viola", parent = 1, items = {{ {{ pos = 0, len = 8, notes = {{ {{ 0, 3840, 60, false, 90, 0 }} }}, ccs = {{}} }} }} }} }}, {{ 1 }})
+MOCK.ext["ScoreEditor/no_smooth"] = "1" """)
+g.idle(3)
+g.lua.execute(CAPTURE)
+g.frame('MOCK.PV.act("midi_lane", { staff = 1 })')
+g.idle(3)
+gops = frame_ops_e(g)
+gb = caps(gops)
+cover_y = [o for o in gops if o["op"] == "rect" and abs(o["c"][3] - 0.04) < 1e-6 and abs(o["h"] - 6 * sp) < 0.5][0]["y"]
+lines = sorted({round(o["x"], 2) for o in gops if o["op"] == "rect" and o["x"] > SCORE_LEFT and o["w"] < 6 and o["c"][3] == 1.0
+                and o["y"] < cover_y and o["y"] + o["h"] > cover_y + 6 * sp})
+x, y = gb[1][0], gb[1][1] + 4
+g.click((x, y))
+ops = g.drag((x, y), (x, y - 30 * per), record=True)
+cover = [i for i, o in enumerate(ops) if o["op"] == "rect" and o["c"] == [1.0, 1.0, 1.0, 1.0] and abs(o["h"] - 56) < 0.5]
+over = sorted({round(o["x"], 2) for o in ops[cover[0]:] if o["op"] == "rect" and o["c"][3] == 1.0 and o["w"] < 6 and abs(o["h"] - 56) < 0.5}) if cover else []
+check("a section: its barlines through the lane", len(lines) >= 2, lines)
+spans = [(o["x"], o["x"] + o["w"]) for o in ops[cover[0]:] if o["op"] == "rect" and o["c"] == [1.0, 1.0, 1.0, 1.0] and abs(o["h"] - 56) < 0.5] if cover else []
+under = [x for x in lines if any(a - 0.01 <= x <= b for a, b in spans)]   # (the line's own barline is left of it)
+check("...still drawn there while it's edited, where they are", len(under) >= 2 and over == under, (over, under))
+
 # no lane: the same place is the score's
 t = session([40, 80, 120, 100])
 t.click((bars[1][0], bars[1][1] + 4))

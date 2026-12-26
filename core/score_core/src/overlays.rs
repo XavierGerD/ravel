@@ -157,6 +157,8 @@ impl Pen {
         self.rect(x, y, x2 - x, y2 - y, json!("black"), 0.04);
         for (ry, a) in rules.into_iter().zip([0.12, 0.12, 0.4]) { self.rect(x, ry - t / 2.0, x2 - x, t.max(1.0), json!("black"), a) }
     }
+    /// a barline through a lane being edited, over the page put there: x, its width, y to y + h
+    pub fn lane_barline(&mut self, x: f64, w: f64, y: f64, h: f64, a: f64) { self.rect(x, y, w.max(1.0), h, json!("black"), a) }
     /// a velocity's bar: from its foot (y2) up to y, its round head at y, centred on x (sp: pixels a space); edited:
     /// in the accent, else in c (the ink, or the selection's colour)
     pub fn velocity(&mut self, x: f64, y: f64, y2: f64, sp: f64, edited: bool, c: &str) {

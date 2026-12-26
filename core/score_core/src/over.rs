@@ -180,7 +180,6 @@ impl Over<'_> {
                     draw(b.dy * sp, y1, y2 - y1, content, &|pen| {
                         self.entering(pen, &pane);
                         self.at_ends(pen, &pane, at);
-                        self.velocities(pen, &pane);
                     })?;
                 }
                 pane.fold = Fold::of(sy, lay);
@@ -188,6 +187,9 @@ impl Over<'_> {
                     self.tempo(pen, &pane);
                     self.cursors(pen, &pane);
                     self.passage(pen, &pane);
+                    // (a lane: once, moved with its staff as the score moves it, not a band at a time: a band's
+                    // edge can cross it, drawing it twice)
+                    self.velocities(pen, &pane);
                     self.marks(pen, &pane);
                 })?;
             }
@@ -251,6 +253,18 @@ impl Over<'_> {
             let m = &self.lay.measures[mi];
             let (x1, x2) = (px(if mi == 0 { m.x.max(m.first_x - 1.0) } else { m.x }).max(p.l), px(m.x + m.w).min(p.r));
             if x2 > x1 { pen.lane_ground(x1, x2, py(top), py(top + LANE_H), rules, LANE_RULE * sp) }
+        }
+        // the barlines through it (a section's, a group's), as the page put over it covered them
+        let (y1, y2) = (self.lay.staves[si].top + at, self.lay.staves[si].top + at + LANE_H);   // (the lane, not moved)
+        for mi in p.sy.m1.saturating_sub(1)..p.sy.m2.min(self.lay.by_bar.len()) {
+            for run in self.lay.by_bar[mi].chunks(2) {
+                let [a, b] = run else { continue };
+                for q in self.lay.prims.get(*a..=*b).unwrap_or(&[]) {
+                    if q.k != crate::layout::K::Rect || q.skip || q.w > 1.0 || q.y > y1 || q.y + q.h < y2 { continue }
+                    let (x1, x2) = (px(q.x).max(p.l), px(q.x + q.w).min(p.r));
+                    if x2 > x1 { pen.lane_barline(x1, x2 - x1, py(top) - 1.0, LANE_H * sp + 2.0, q.alpha.unwrap_or(1.0)) }
+                }
+            }
         }
         for b in lane_bars(&self.lay.hits, self.d.staves, si).into_iter().filter(|b| b.x >= xa && b.x <= xb) {
             let x = px(b.x);
