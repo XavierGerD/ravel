@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ravel
+GenericName=Score Editor
+Comment=Engrave and edit the score of a MIDI file
+Exec=ravel %f
+Icon=ravel
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+MimeType=audio/midi;audio/x-midi;
+StartupWMClass=ravel

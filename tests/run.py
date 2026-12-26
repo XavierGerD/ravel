@@ -277,11 +277,11 @@ class CargoSuite(Suite):
 
 def suites():
     out = [PythonSuite(p) for p in sorted(TESTS.glob("test_*.py"))]
-    for toml in sorted(ROOT.glob("core/*/Cargo.toml")) + sorted(ROOT.glob("macos/*/Cargo.toml")) + sorted(ROOT.glob("hosts/**/Cargo.toml")):
+    for toml in sorted(ROOT.glob("core/*/Cargo.toml")) + sorted(ROOT.glob("macos/*/Cargo.toml")) + sorted(ROOT.glob("windows/*/Cargo.toml")) + sorted(ROOT.glob("linux/*/Cargo.toml")) + sorted(ROOT.glob("hosts/**/Cargo.toml")):
         crate = toml.parent
         if MADE & set(crate.relative_to(ROOT).parts) or crate.name == "window_spike":
             continue
-        if crate.name == "score_view" and sys.platform != "win32" or "macos" in crate.parts and sys.platform != "darwin":
+        if (crate.name == "score_view" or "windows" in crate.parts) and sys.platform != "win32" or "macos" in crate.parts and sys.platform != "darwin":
             continue
         if any("#[test]" in p.read_text(encoding="utf-8") for d in ("src", "tests") for p in (crate / d).rglob("*.rs")):
             out.append(CargoSuite(crate))

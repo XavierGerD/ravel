@@ -59,8 +59,43 @@ unsafe fn gdi_ratios(face: &str, bold: bool, italic: bool) -> Option<(f32, f32)>
     Some(((tm.tmHeight - tm.tmInternalLeading) as f32 / h, tm.tmAscent as f32 / h))
 }
 
+/// The editor's own fonts (the music's, Leland and Leland Text, and the icons'), inside the DLL or the app: nothing
+/// needs to be installed for them (one the user has installed is there too, as well)
+static OWN: [&[u8]; 3] = [score_core::export::LELAND, score_core::export::LELAND_TEXT, include_bytes!("../../../assets/fonts/lucide.ttf")];
+
+/// the own fonts made GDI's, for this process alone (gdi_ratios reads their metrics through it)
+fn own_for_gdi() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        for f in OWN {
+            let mut n = 0u32;
+            unsafe { AddFontMemResourceEx(f.as_ptr() as *const core::ffi::c_void, f.len() as u32, None, &mut n) };
+        }
+    });
+}
+
+/// the system's fonts and the own ones, in one collection (Windows 10's font sets)
+unsafe fn with_own(dwrite: &IDWriteFactory) -> Result<IDWriteFontCollection> {
+    let f5: IDWriteFactory5 = dwrite.cast()?;
+    let loader = f5.CreateInMemoryFontFileLoader()?;
+    f5.RegisterFontFileLoader(&loader)?;
+    let builder: IDWriteFontSetBuilder1 = f5.CreateFontSetBuilder()?.cast()?;
+    builder.AddFontSet(&f5.GetSystemFontSet()?)?;
+    for data in OWN {
+        let file = loader.CreateInMemoryFontFileReference(&f5, data.as_ptr() as *const core::ffi::c_void, data.len() as u32, None)?;
+        builder.AddFontFile(&file)?;
+    }
+    let set = builder.CreateFontSet()?;
+    f5.CreateFontCollectionFromFontSet(&set)?.cast()
+}
+
 impl Fonts {
     pub fn new(dwrite: &IDWriteFactory) -> Result<Fonts> {
+        own_for_gdi();
+        if let Ok(collection) = unsafe { with_own(dwrite) } {
+            return Ok(Fonts { collection, map: HashMap::new() });
+        }
+        // (before Windows 10: the system's alone, the fonts installed by the REAPER package)
         let mut collection = None;
         unsafe { dwrite.GetSystemFontCollection(&mut collection, false)? };
         Ok(Fonts { collection: collection.unwrap(), map: HashMap::new() })

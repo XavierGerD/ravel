@@ -915,7 +915,7 @@ end
 -- The native view (reaper_score_view.dll, on macOS reaper_ScoreEditor.dylib), faked: MOCK.nv holds what it was sent (where it goes, the scene, the lines by id, the
 -- overlay, the view; nv.calls counts the calls). MOCK.nv_move(x, y, sp) moves the view as its own
 -- input would (the wheel, a drag); MOCK.nv_dump(path) writes what it would draw now (for
--- hosts/reaper/score_view's examples/render).
+-- windows/score_win's examples/render).
 -- a button of the ribbon pressed by its name (its tab shown for it), or a tab's menu (view, score, layout,
 -- filter: a right-click on it): the running script's
 function MOCK.ribbon(name) return require("score_where").ribbon(name) end

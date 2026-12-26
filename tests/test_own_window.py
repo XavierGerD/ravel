@@ -1,4 +1,4 @@
-"""The editor's window (docs/HOSTS.md, phase 5 step 2; ScoreView_Window, hosts/reaper/score_view/src/editor_window.rs, faked
+"""The editor's window (docs/HOSTS.md, phase 5 step 2; ScoreView_Window, windows/score_win/src/editor_window.rs, faked
 by the fake REAPER: MOCK.native_view), driven by the editor (core/score_ffi/src/app.rs): opened as it was
 (docked or floating, from the saved state); each frame its size and scale taken on; docked and floated;
 its close ends the editor, which saves its state; everything drawn in it by the view; its mouse, its keys,

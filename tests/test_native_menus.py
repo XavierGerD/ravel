@@ -1,4 +1,4 @@
-"""The editor's popup menus, shown by its extension (ScoreView_ShowMenu, hosts/reaper/score_view/src/popup.rs): a scenario for
+"""The editor's popup menus, shown by its extension (ScoreView_ShowMenu, windows/score_win/src/popup.rs): a scenario for
 each kind (the slur's, a marking's, the dynamics menu, the custom markings' two, the note's, the bar menu, the
 toolbar's: a tab's menu and the ribbon's drop-downs); the fake REAPER logs each menu a scenario shows
 (MOCK.menu_log: its text, where)."""
