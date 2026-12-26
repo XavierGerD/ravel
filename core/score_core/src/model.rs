@@ -230,6 +230,9 @@ pub struct Opts {
     /// the cues written (a part shown)
     #[serde(default)]
     pub cues: bool,
+    /// their notes' size, to a note's (none: layout::CUE_SCALE): the staff's rests kept clear of their stems
+    #[serde(default)]
+    pub cue_scale: Option<f64>,
 }
 
 // ---- the model ----
@@ -761,6 +764,7 @@ struct VoiceIn<'a> {
     voice_stem: Option<&'static str>,
     gid_base: i64,
     cues: &'a [InCue],
+    cue_scale: f64,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -1112,39 +1116,66 @@ fn clear_of(ev: &Event, others: &[Event], above: bool) -> Option<i64> {
         .reduce(|l, p| if above { l.max(p) } else { l.min(p) })
 }
 
-/// a cue put on the staff: its notes a voice of their own, stems up, in the bars of its span where it has
-/// some (and the staff one voice), the staff's own rests there below them and its stems down; its rests
-/// not drawn
+/// a cue put on the staff: its notes a voice of their own, stems up (two when the cued notes are: the lower
+/// one's stems down), in the bars of its span where it has some (and the staff one voice), the staff's own
+/// rests there below them and its stems down; its rests not drawn. Where the staff has notes of its own, only
+/// the cue's upper voice.
 fn add_cue(staff: &mut Staff, input: &VoiceIn<'_>, cue: &InCue, k: usize, measures: &[Measure], grid: i64) {
     if cue.notes.is_empty() { return }
-    let notes: Vec<&InNote> = cue.notes.iter().collect();
-    let other = build_voice(&VoiceIn { notes, voice_stem: Some("up"), gid_base: 20000 + 1000 * k as i64, cc: None, pedals: Some(false),
-                                       dynamics: Some(false), custom_marks: None, pin_text: None, lyrics: Vec::new(), cues: &[], ..input.clone() },
-                            measures, grid, None);
+    let (low, high): (Vec<&InNote>, Vec<&InNote>) = cue.notes.iter().partition(|n| n.voice == Some(2));
+    let voice = |notes: Vec<&InNote>, stem: &'static str, base: i64| {
+        build_voice(&VoiceIn { notes, voice_stem: Some(stem), gid_base: base, cc: None, pedals: Some(false), dynamics: Some(false),
+                               custom_marks: None, pin_text: None, lyrics: Vec::new(), cues: &[], ..input.clone() }, measures, grid, None)
+    };
+    let base = 20000 + 1000 * k as i64;
+    // (one voice: stems up, whichever it is)
+    let (upper, lower) = match (high.is_empty(), low.is_empty()) {
+        (true, true) => return,
+        (false, true) => (voice(high, "up", base), None),
+        (true, false) => (voice(low, "up", base), None),
+        (false, false) => (voice(high, "up", base), Some(voice(low, "down", base + 500))),
+    };
+    let stem = (7.0 * input.cue_scale).ceil() as i64;      // (a small stem, in staff steps)
     let mut label = Some(cue.label.clone()).filter(|l| !l.is_empty());
-    for (mi, om) in other.measures.iter().enumerate() {
+    for (mi, om) in upper.measures.iter().enumerate() {
         let m = &measures[mi];
-        if m.start + m.len <= cue.t1 || m.start >= cue.t2 || !om.events.iter().any(|e| e.chord) { continue }
+        if m.start + m.len <= cue.t1 || m.start >= cue.t2 { continue }
         let mm = &mut staff.measures[mi];
         if mm.events.iter().any(|e| e.voice == Some(2) || e.cue) { continue }
+        let own = mm.events.iter().any(|e| e.chord);
+        let ol = lower.as_ref().map(|l| &l.measures[mi]).filter(|l| !own && l.events.iter().any(|e| e.chord));
+        if !om.events.iter().any(|e| e.chord) && ol.is_none() { continue }
         for i in 0..mm.events.len() {
             if mm.events[i].chord {
                 let ev = &mut mm.events[i];
                 if ev.stem.is_some() { ev.stem = Some("down") }
             } else {
-                let c = clear_of(&mm.events[i], &om.events, false);
+                let mut c = clear_of(&mm.events[i], &om.events, false);
+                if let Some(l) = ol.and_then(|ol| clear_of(&mm.events[i], &ol.events, false)) { c = Some(c.map_or(l - stem, |c| c.min(l - stem))) }
                 let ev = &mut mm.events[i];
                 ev.rest_pos = Some(0);
                 ev.clear_below = c;
             }
             mm.events[i].two_voices = true;
         }
-        for ev0 in &om.events {
-            let mut ev = ev0.clone();
-            ev.voice = Some(3);
+        let mut evs: Vec<Event> = om.events.iter().map(|e| { let mut e = e.clone(); e.voice = Some(3); e }).collect();
+        if let Some(ol) = ol {
+            for e0 in &ol.events {
+                let mut e = e0.clone();
+                e.voice = Some(4);
+                if e.chord {
+                    let top = e.notes[e.notes.len() - 1].pos;
+                    if om.events.iter().any(|u| u.chord && u.t == e.t && u.notes[0].pos - top <= 1) { e.xoff = Some(1.3) }
+                }
+                evs.push(e);
+            }
+        }
+        // (the label over the cue's first struck chord)
+        let first = evs.iter().enumerate().filter(|(_, e)| e.chord && e.notes.iter().any(|n| !n.tie_end)).min_by_key(|(i, e)| (e.t, *i)).map(|(i, _)| i);
+        for (i, mut ev) in evs.into_iter().enumerate() {
             ev.cue = true;
             ev.two_voices = true;
-            if ev.chord { if ev.notes.iter().any(|n| !n.tie_end) { ev.cue_label = label.take() } } else { ev.hidden = true }
+            if !ev.chord { ev.hidden = true } else if Some(i) == first { ev.cue_label = label.take() }
             mm.events.push(ev);
         }
     }
@@ -1369,7 +1400,8 @@ fn build_part(inp: &Input, part: i64, mut key: i64, minor: Option<bool>, measure
         name: inp.name.clone(), short: inp.short.clone(), key, minor, shift: info.shift, track: inp.track.clone(), part, cc: Some(cc), dyn_cc: inp.dyn_cc,
         dynamics_staff: inp.dynamics_staff.as_ref(), hand_index: inp.hand_index,
         custom_marks: Some(&inp.custom_marks), pin_text: Some(&inp.pin_text), trans: trans.clone(),
-        keys, folder: inp.folder.clone(), cues: if opts.cues { &inp.cues } else { &[] }, ..Default::default()
+        keys, folder: inp.folder.clone(), cues: if opts.cues { &inp.cues } else { &[] },
+        cue_scale: opts.cue_scale.unwrap_or(crate::layout::CUE_SCALE), ..Default::default()
     };
     if info.grand {
         let (upper, lower): (Vec<&InNote>, Vec<&InNote>) = inp.notes.iter().partition(|n| n.p + info.shift - trans.as_ref().map_or(0, |tr| tr.semis) >= 60);

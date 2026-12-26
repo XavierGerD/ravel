@@ -37,11 +37,11 @@ const LINK_MODES: [(&str, &str); 4] = [("off", "Off"), ("push", "Push (score to 
 
 /// the page's settings: the editor's field and setting, with none saved anywhere
 const PAGE_SETTINGS: [(&str, f64); 7] = [("staff_mm", 7.0), ("default_staff_gap", 0.0), ("default_group_gap", 3.0),
-                                        ("paper_w", 210.0), ("paper_h", 297.0), ("margin", 12.0), ("cue_scale", 0.35)];
+                                        ("paper_w", 210.0), ("paper_h", 297.0), ("margin", 12.0), ("cue_scale", 0.5)];
 const PAGE_PROBLEM: &str = "Enter staff size from 3 to 12 mm, and spacing values from 0 to 12 spaces.";
 const PAPER_PROBLEM: &str = "Write the paper as A4, Letter, A3, Tabloid, Legal or A5, with landscape after it if it lies on its side, or its width and height in mm, e.g. 230 x 305.";
 const MARGIN_PROBLEM: &str = "Enter margins from 3 to 40 mm.";
-const CUE_PROBLEM: &str = "Enter the cue notes' size as a part of a note's, from 0.2 to 1 (0.35: about a third).";
+const CUE_PROBLEM: &str = "Enter the cue notes' size as a part of a note's, from 0.2 to 1 (0.5: half).";
 const TRANSPOSITION_PROBLEM: &str = "Enter a whole number of semitones, + up or - down (a B-flat instrument: 2).";
 
 /// without the white space around it, as Lua's "^%s*(.-)%s*$" has it

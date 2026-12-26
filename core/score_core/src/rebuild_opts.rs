@@ -148,6 +148,7 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
         minor: Some(minor),
         written: text(h, "written") == b"1",
         cues: !crate::parts::shown(h).is_empty(),
+        cue_scale: Some(ed.cue_scale),
     };
 
     let mut lopts = layout::Opts {

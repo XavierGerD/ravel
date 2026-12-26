@@ -45,13 +45,13 @@ def act(s, name, facts):
     return [u.replace("Score Editor: ", "") for u in (to_py(s.mock.undo) or [])[n:]]
 
 
-def drawn(s):
-    """a frame's noteheads (their sizes, left to right) and its texts"""
+def drawn(s, glyphs=False):
+    """a frame's noteheads (their sizes, left to right; glyphs: with their glyphs) and its texts"""
     s.idle()
     s.frame("MOCK.record_frame = MOCK.frames + 1; MOCK.ops = {}; gfx.h = gfx.h + 1")
     ops = [o for o in to_py(s.mock.ops) or [] if o["op"] == "text" and o["x"] > SCORE_LEFT]
     heads = sorted((o for o in ops if o["face"] == "Leland" and o["s"] in NOTEHEADS), key=lambda o: o["x"])
-    return [round(o["size"], 1) for o in heads], [o["s"] for o in ops if o["face"] != "Leland"]
+    return [(round(o["size"], 1), o["s"]) if glyphs else round(o["size"], 1) for o in heads], [o["s"] for o in ops if o["face"] != "Leland"]
 
 
 def kept(s):
@@ -86,8 +86,8 @@ heads, texts = drawn(s)
 small = [h for h in heads if h < normal]
 check("Cue from > Flute on bar 2: one step, kept with the oboe's track",
       undo == ["cue from Fl."] and kept(s) == "4:8:{guid-1};", (undo, kept(s)))
-check("...the flute's 8 eighths of bar 2 written small, about 0.35 of a note's size, the oboe's own as it was",
-      len(small) == 8 and all(abs(h / normal - 0.35) < 0.05 for h in small) and len(heads) == 9, heads)
+check("...the flute's 8 eighths of bar 2 written small, about 0.5 of a note's size, the oboe's own as it was",
+      len(small) == 8 and all(abs(h / normal - 0.5) < 0.05 for h in small) and len(heads) == 9, heads)
 check("...labelled with the flute's abbreviation", texts.count("Fl.") == 1, texts)
 got = act(s, "cue", "{ s1 = 1, s2 = 1, m1 = 1, m2 = 2, from = { 0 } }"), kept(s), drawn(s)[0]
 check("over bars 2 and 3: the one there made one with it, bar 3's eighths too",
@@ -110,7 +110,7 @@ def page_setup(s, typed=None):
 
 
 offered, _, _ = page_setup(s)
-check("Page setup: the cue notes' size, 0.35 unless set", offered.endswith("|0.35"), offered)
+check("Page setup: the cue notes' size, 0.5 unless set", offered.endswith("|0.5"), offered)
 _, said, _ = page_setup(s, "7|0|3|||0.6")
 heads, _ = drawn(s)
 check("...0.6 typed: kept with the project and for new ones, the cue drawn that size",
@@ -118,7 +118,7 @@ check("...0.6 typed: kept with the project and for new ones, the cue drawn that 
       and len([h for h in heads if abs(h / normal - 0.6) < 0.05]) == 16, (said, heads))
 _, said, _ = page_setup(s, "7|0|3|||5")
 check("...5: said, and left as it was", said.startswith("Enter the cue notes' size") and s.lua.eval('MOCK.projext["ScoreEditor/cue_scale"]') == "0.6", said)
-page_setup(s, "7|0|3|||0.35")
+page_setup(s, "7|0|3|||0.5")
 
 act(s, "show_part", "{ tracks = {} }")
 heads, texts = drawn(s)
@@ -145,6 +145,26 @@ check("...and from every bar: none left", kept(s) == "" and len(heads) == 1 and 
 s.keys(26)
 s.idle(2)
 check("undone: bar 2's again", kept(s) == "4:8:{guid-1};" and len(drawn(s)[0]) == 8, kept(s))
+
+# the flute in two voices in bar 2: its eighths over two half notes on C, its second voice (channel 2)
+s = session("""for h = 0, 1 do table.insert(MOCK.tracks[1].items[1].notes, { 3840 + h * 1920, 3840 + (h + 1) * 1920, 60, false, 100, 1 }) end
+MOCK.reread()""")
+act(s, "show_part", "{ tracks = { 1 } }")
+text, undo = menu(s, 1, "Cue from>Flute")
+check("an instrument in two voices: both cued, or either", ">Cue from|Flute|Flute (upper voice)|<Flute (lower voice)|Remove cues" in text, text)
+heads, _ = drawn(s)
+check("...both: its eighths and the two half notes on C, not C in every eighth",
+      undo == ["cue from Fl."] and kept(s) == "4:8:{guid-1};" and len([h for h in heads if h < max(heads)]) == 10, (undo, kept(s), heads))
+halves = [size for size, g in drawn(s, glyphs=True)[0] if g == "\ue0a3"]
+check("...the C two half notes, small", len(halves) == 2 and all(h < max(heads) for h in halves), halves)
+_, undo = menu(s, 1, "Cue from>Flute (upper voice)")
+heads, _ = drawn(s)
+check("the upper voice only: kept as such, its 8 eighths", undo == ["cue from Fl. (upper voice)"] and kept(s) == "4:8:{guid-1}:1;"
+      and len([h for h in heads if h < max(heads)]) == 8, (undo, kept(s), heads))
+_, undo = menu(s, 1, "Cue from>Flute (lower voice)")
+heads, _ = drawn(s)
+check("the lower voice only: its two half notes", undo == ["cue from Fl. (lower voice)"] and kept(s) == "4:8:{guid-1}:2;"
+      and len([h for h in heads if h < max(heads)]) == 2, (undo, kept(s), heads))
 
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

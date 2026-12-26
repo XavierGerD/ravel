@@ -140,7 +140,7 @@ fn lasts(ev: &Event) -> i64 {
     match ev.tuplet { Some(tp) if tp.num > 0 => (2 * ev.dur * tp.normal + tp.num) / (2 * tp.num), _ => ev.dur }
 }
 /// an event's voice: 1, 2, or a cue's (3)
-fn voice_of(ev: &Event) -> usize { if ev.cue { 3 } else if ev.voice == Some(2) { 2 } else { 1 } }
+fn voice_of(ev: &Event) -> usize { if ev.cue { if ev.voice == Some(4) { 4 } else { 3 } } else if ev.voice == Some(2) { 2 } else { 1 } }
 /// a voice's events of a bar, in order
 fn voice(events: &[Event], v: usize) -> Vec<usize> {
     let mut out: Vec<usize> = (0..events.len()).filter(|&i| voice_of(&events[i]) == v).collect();
@@ -521,7 +521,7 @@ impl Writer<'_> {
                 self.line(&format!("<barline location=\"left\">{}{starts}{}</barline>", if begins { "<bar-style>heavy-light</bar-style>" } else { "" }, if begins { "<repeat direction=\"forward\"/>" } else { "" }));
             }
             for (own, si) in (first..=last).enumerate() {
-                for v in 1..=3 {
+                for v in 1..=4 {
                     if v > 1 && !staves[si].measures[mi].events.iter().any(|e| voice_of(e) == v) { continue }
                     if own > 0 || v > 1 { self.line(&format!("<backup><duration>{}</duration></backup>", bar.len)) }
                     self.voice(si, mi, own, v, part, pi, &marks[own]);
