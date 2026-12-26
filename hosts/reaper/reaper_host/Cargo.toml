@@ -11,3 +11,6 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 score_host = { path = "../../../core/score_host" }
 score_ffi = { path = "../../../core/score_ffi" }
+
+[lints]
+workspace = true

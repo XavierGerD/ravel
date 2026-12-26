@@ -9,3 +9,6 @@ description = "A project of its own behind the core's Host trait, on a MIDI file
 [dependencies]
 score_host = { path = "../score_host" }
 serde_json = { version = "1", features = ["float_roundtrip"] }    # (a place in seconds read back as it was written)
+
+[lints]
+workspace = true

@@ -39,3 +39,6 @@ features = [
   "Win32_System_Threading",
   "Foundation_Numerics",
 ]
+
+[lints]
+workspace = true

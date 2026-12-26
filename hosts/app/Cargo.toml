@@ -13,3 +13,6 @@ file_host = { path = "../../core/file_host" }
 score_ffi = { path = "../../core/score_ffi" }
 score_host = { path = "../../core/score_host" }
 score_mac = { path = "../../macos/score_mac" }
+
+[lints]
+workspace = true

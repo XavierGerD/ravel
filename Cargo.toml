@@ -16,6 +16,11 @@ members = [
 ]
 exclude = ["hosts/reaper/window_spike"]    # (a spike, built on its own)
 
+# The lints every crate takes ([lints] workspace = true in each): set a level here, for all of them at once.
+[workspace.lints.rust]
+
+[workspace.lints.clippy]
+
 [profile.release]
 opt-level = 3
 lto = "thin"    # (some 10 s a library and an architecture; fat LTO, lto = true, took a minute)
