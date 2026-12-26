@@ -35,7 +35,7 @@ pub const FLAG_SCALE: f64 = 0.75;
 const PAREN_W: f64 = 0.56;
 pub const GRACE_SCALE: f64 = 0.62;
 pub const GRACE_W: f64 = 1.25;
-/// a cue's notes, to the staff's (cues.rs)
+/// a cue's notes, to the staff's, unless Page setup says otherwise (cues.rs)
 pub const CUE_SCALE: f64 = 0.35;
 pub const FOLDER_GAP: f64 = 3.0;
 pub const CLEF_CHANGE_SCALE: f64 = 0.75;
@@ -120,6 +120,8 @@ pub struct Opts {
     /// again instead of its notes' own, so that an edit moves the notes and not the staves (the
     /// Lua's opts.staff_extents)
     pub staff_extents: HashMap<String, (f64, f64)>,
+    /// a cue's notes, to the staff's (none: CUE_SCALE)
+    pub cue_scale: Option<f64>,
 }
 
 /// a staff's key in Opts::staff_extents: its track and grand-staff part (the Lua's L.extent_key)
@@ -161,6 +163,7 @@ impl Opts {
         o.number_first = v.get("number_first").and_then(Value::as_bool).unwrap_or(false);
         o.bar_numbers = v.get("bar_numbers").and_then(Value::as_str).unwrap_or("all").to_string();
         o.bar_numbers_dy = v.get("bar_numbers_dy").and_then(Value::as_f64).unwrap_or(0.0);
+        o.cue_scale = v.get("cue_scale").and_then(Value::as_f64);
         if let Some(Value::Object(m)) = v.get("staff_extents") {
             o.staff_extents = m.iter().filter_map(|(k, e)| {
                 Some((k.clone(), (e.get(0)?.as_f64()?, e.get(1)?.as_f64()?)))
@@ -313,6 +316,14 @@ fn glyph_p(g: &'static str, x: f64, y: f64) -> Prim { Prim { k: K::Glyph, g, x, 
 fn rect_p(x: f64, y: f64, w: f64, h: f64) -> Prim { Prim { k: K::Rect, x, y, w, h, ..Default::default() } }
 fn line_p(x1: f64, y1: f64, x2: f64, y2: f64, w: f64) -> Prim { Prim { k: K::Line, x1, y1, x2, y2, w, ..Default::default() } }
 fn text_p(s: String, x: f64, y: f64, size: f64, italic: bool) -> Prim { Prim { k: K::Text, s, x, y, size, italic, ..Default::default() } }
+
+/// a beam's thickness and how far one beam is from the next, its notes this size (a cue's: never thinner than
+/// two stems, so that it reads as a beam)
+fn beam_size(k: f64) -> (f64, f64) {
+    if k >= 1.0 { return (BEAM, BEAM_GAP) }
+    let t = (BEAM * k).max(2.0 * STEM);
+    (t, t + (BEAM_GAP - BEAM) * k)
+}
 
 /// a clickable notehead: its box, its note (an event's, or a grace note's), its staff (1-based)
 #[derive(Clone, Debug)]
@@ -960,19 +971,20 @@ fn displace(ev: &mut Event, hw: f64) -> f64 {
 fn staff_bar(st: &mut Staff, mi: usize) -> (Vec<(i64, f64, f64, bool)>, Vec<i64>, bool) {
     let mut out = Vec::new();
     let mut whole = true;
+    let cue = st.cue_scale;
     let mm = &mut st.measures[mi];
     for ev in mm.events.iter_mut() {
         if !ev.whole_rest { whole = false }
         let (mut lead, minw);
         if ev.chord {
             ev.head = head_glyph(ev.written_base());
-            let hw = width(ev.head) * if ev.cue { CUE_SCALE } else { 1.0 };
+            let hw = width(ev.head) * if ev.cue { cue } else { 1.0 };
             ev.hw = hw;
             let left = displace(ev, hw);
             let mut ld = place_accidentals(&mut ev.notes, left);
             if ev.cue {                         // (a cue's accidentals as small as its heads, as near them)
-                for n in ev.notes.iter_mut() { n.acc_x = n.acc_x.map(|ax| ax * CUE_SCALE) }
-                ld *= CUE_SCALE;
+                for n in ev.notes.iter_mut() { n.acc_x = n.acc_x.map(|ax| ax * cue) }
+                ld *= cue;
             }
             if let Some(gs) = &ev.graces { ld += gs.len() as f64 * GRACE_W + 0.3 }
             lead = ld + left;                   // (an arpeggio's line: none, a marking, drawn in the room before it)
@@ -1113,6 +1125,7 @@ fn time_glyph(d: char) -> &'static str {
 ///
 /// prev: the last layout, its parts taken again (moved over) where what they're drawn from is the same
 pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Option<&mut Layout>) -> Layout {
+    for st in staves.iter_mut() { st.cue_scale = opts.cue_scale.unwrap_or(CUE_SCALE) }
     let ns = staves.len();
     // vertical placement
     let mut extents: Vec<(f64, f64)> = staves.iter_mut().map(|st| {
@@ -1330,6 +1343,7 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
     let sections = staves.iter().map(|s| format!("{}:{}:{}", s.folder.as_deref().unwrap_or("nil"), s.brace.unwrap_or(1), s.clef))
         .collect::<Vec<_>>().join("|");
     let numbers = format!("{}:{}", if opts.bar_numbers.is_empty() { "all" } else { &opts.bar_numbers }, opts.bar_numbers_dy);
+    let sections = format!("{sections}|cue {}", opts.cue_scale.unwrap_or(CUE_SCALE));   // (another cue size: drawn again)
     let place = Place { tops: tops.clone(), tempos: tempos.to_vec(), height, above1, number_first: opts.number_first, repeats: opts.repeats.clone(), numbers, sections,
                         bars: measures.len() };
     let mut prev = prev.filter(|p| p.parts.is_some() && !p.skipped && p.place.as_ref().map_or(false, |q| same_frame(q, &place))
@@ -1870,7 +1884,8 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
     let n = group.len();
     let ev0 = &staves[si].measures[mi].events[group[0]];
     let fingered = ev0.fingered > 0;
-    let ck = if ev0.cue { CUE_SCALE } else { 1.0 };         // (a cue's: small)
+    let ck = if ev0.cue { staves[si].cue_scale } else { 1.0 };         // (a cue's: small)
+    let (bt, bg) = beam_size(ck);
     if fingered && ev0.stem.is_none() { return draw_whole_tremolo(d, staves, si, mi, group, top, ties, timemap) }
     // (a quarter's strokes clear of its stems and under their ends: to the stems, they'd be an 8th's beams)
     let floating = fingered && ev0.written_base() < 2 * TPQ;
@@ -1937,7 +1952,7 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
         beam_line = Box::new(move |xx| y + slope * (xx - mx));
     } else {
         up = forced.or(staves[si].measures[mi].events[group[0]].stem) == Some("up");
-        let extra = 0.75 * ck * (maxb - 1) as f64;
+        let extra = if ck < 1.0 { bg } else { 0.75 } * (maxb - 1) as f64;
         let mut nat = vec![0.0; n];
         for k in 0..n {
             let gtop = gtops[k];
@@ -1994,9 +2009,9 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
     let gx: Vec<f64> = group.iter().map(|&j| staves[si].measures[mi].events[j].x.unwrap()).collect();
     let beams: Vec<i64> = group.iter().map(|&j| staves[si].measures[mi].events[j].beams.unwrap_or(0)).collect();
     let beam = |d: &mut Draw, xa: f64, xb: f64, level: i64, a1: f64, a2: f64| {
-        let off = ((level - 1) as f64 * BEAM_GAP * ck + if floating { 0.4 } else { 0.0 }) * if up { 1.0 } else { -1.0 };
+        let off = ((level - 1) as f64 * bg + if floating { 0.4 } else { 0.0 }) * if up { 1.0 } else { -1.0 };
         let (ya, yb) = (beam_line(xa) + off, beam_line(xb) + off);
-        let th = if up { BEAM * ck } else { -BEAM * ck };
+        let th = if up { bt } else { -bt };
         d.add(Prim { k: K::Poly, pts: vec![xa, ya, xb, yb, xb, yb + th, xa, ya + th], sel,
                      sel_ref: Sel::Beam(si, refs.clone()), ax1: Some(a1), ax2: Some(a2),
                      bm: if mixed { vec![bmid(xa), bmid(xb)] } else { Vec::new() }, ..Default::default() });
@@ -2111,7 +2126,7 @@ fn draw_chord_of(d: &mut Draw, st: &Staff, si: usize, r: EvRef, beam_tip: Option
     let hw = ev.hw;
     let x = ev.x.unwrap();
     // (a cue's: small, and not to be picked)
-    let cs = if ev.cue { CUE_SCALE } else { 1.0 };
+    let cs = if ev.cue { st.cue_scale } else { 1.0 };
     let small = ev.cue.then_some(cs);
     let mut sel_any: Option<bool> = Some(false);
     for (k, n) in ev.notes.iter().enumerate() {
@@ -2284,13 +2299,13 @@ fn draw_chord_of(d: &mut Draw, st: &Staff, si: usize, r: EvRef, beam_tip: Option
         };
         // (a beamed one ends half a beam inside its outermost beam, not on its edge: each snapped to
         // the pixels on its own, a stem ending on the edge showed past it)
-        let inset = if beam_tip.is_some() { BEAM / 2.0 } else { 0.0 };
+        let inset = if beam_tip.is_some() { beam_size(cs).0 / 2.0 } else { 0.0 };
         // (a flag's stem lengthened or shortened by hand)
         let tip = if beam_tip.is_none() && beams > 0 {
             tip + st.mark_dy.get(&format!("stem:{}:{}", ev.tick, ev.voice.unwrap_or(1))).copied().unwrap_or(0.0)
         } else { tip };
         let cref = Sel::Chord(si, r);
-        let from = |n: &Note| n.head.map_or(0.1, |h| stem_from(glyph_of(h, ev.written_base()), up));
+        let from = |n: &Note| n.head.map_or(0.1, |h| stem_from(glyph_of(h, ev.written_base()), up)) * cs;
         if up {
             d.add(Prim { sel: sel_any, sel_ref: cref.clone(), ax: Some(x), span: d.stem_bm.is_some(), bm: d.stem_bm.into_iter().collect(),
                          ..rect_p(sx, tip + inset, STEM, y_lo - tip - inset - from(&ev.notes[0])) });

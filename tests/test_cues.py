@@ -96,6 +96,30 @@ check("...never the oboe's MIDI", oboe_midi(s) == midi, oboe_midi(s))
 measures = to_py(s.lua.eval("(function() local o = {} for i, m in ipairs(MOCK.ST.layout.measures) do o[i] = m.multi or 0 end return o end)()"))
 check("...its bars not in a multi-bar rest, the empty ones after the entrance still one", measures[1:3] == [0, 0] and measures[4] == 4, measures)
 
+
+
+def page_setup(s, typed=None):
+    """Page setup, this typed in it (None: cancelled): what it offered, what it said, the steps added"""
+    n = len(to_py(s.mock.undo) or [])
+    s.lua.execute("MOCK.last_input = nil; MOCK.user_input = " + ("nil" if typed is None else f"[[{typed}]]"))
+    s.frame('MOCK.PV.act("page_setup")')
+    s.lua.execute("MOCK.user_input = nil")
+    s.idle()
+    said = s.lua.eval('(function() local d = MOCK.ST.dialog; local e = d and d.error or ""; if d then require("score.editor").dialog({ op = "close" }) end return e end)()') or ""
+    return s.lua.eval("MOCK.last_input and MOCK.last_input.defaults") or "", said, [u.replace("Score Editor: ", "") for u in (to_py(s.mock.undo) or [])[n:]]
+
+
+offered, _, _ = page_setup(s)
+check("Page setup: the cue notes' size, 0.35 unless set", offered.endswith("|0.35"), offered)
+_, said, _ = page_setup(s, "7|0|3|||0.6")
+heads, _ = drawn(s)
+check("...0.6 typed: kept with the project and for new ones, the cue drawn that size",
+      s.lua.eval('MOCK.projext["ScoreEditor/cue_scale"]') == "0.6" and s.lua.eval('MOCK.ext["ScoreEditor/cue_scale"]') == "0.6"
+      and len([h for h in heads if abs(h / normal - 0.6) < 0.05]) == 16, (said, heads))
+_, said, _ = page_setup(s, "7|0|3|||5")
+check("...5: said, and left as it was", said.startswith("Enter the cue notes' size") and s.lua.eval('MOCK.projext["ScoreEditor/cue_scale"]') == "0.6", said)
+page_setup(s, "7|0|3|||0.35")
+
 act(s, "show_part", "{ tracks = {} }")
 heads, texts = drawn(s)
 check("the score: no cue", len(heads) == 17 and len(set(heads)) == 1 and "Fl." not in texts, (heads, texts))

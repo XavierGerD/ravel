@@ -251,6 +251,24 @@ mod tests {
         assert_eq!(lay.hits.len(), 1, "only the staff's own note can be picked");
         assert!(lay.prims.iter().any(|p| p.k == K::Text && p.s == "Fl."), "labelled");
         assert!(lay.measures.iter().all(|m| !m.folded), "its bar not folded into a multi-bar rest");
+        // (its stems end inside its beams, which are thicker than they are; at Page setup's size too)
+        for k in [layout::CUE_SCALE, 0.2, 0.6, 1.0] {
+            let (measures, mut st) = staff(true);
+            let lay = layout::layout(&mut st, &measures, &layout::Opts { cue_scale: Some(k), ..Default::default() }, None);
+            let bar = &lay.measures[1];
+            let inside = |x: f64| x > bar.x + 0.5 && x < bar.x + bar.w - 0.5;
+            let beams: Vec<&layout::Prim> = lay.prims.iter().filter(|p| p.k == K::Poly && inside(p.pts[0])).collect();
+            let stems: Vec<&layout::Prim> = lay.prims.iter().filter(|p| p.k == K::Rect && p.w == layout::STEM && inside(p.x)).collect();
+            assert_eq!((beams.len(), stems.len()), (3, 6), "at {k}: three beamed pairs");
+            for b in &beams { assert!(b.pts[7] - b.pts[1] > layout::STEM, "at {k}: a beam {} thick", b.pts[7] - b.pts[1]) }
+            for sm in &stems {
+                let b = beams.iter().find(|b| sm.x >= b.pts[0] - 1e-9 && sm.x <= b.pts[2] + 1e-9).expect("its beam");
+                let top = b.pts[1] + (b.pts[3] - b.pts[1]) * (sm.x - b.pts[0]) / (b.pts[2] - b.pts[0]);
+                assert!(sm.y > top && sm.y < top + b.pts[7] - b.pts[1], "at {k}: a stem from {} to its beam from {top}", sm.y);
+            }
+            let heads = lay.prims.iter().filter(|p| p.k == K::Glyph && p.g.starts_with("notehead") && p.scale == Some(k)).count();
+            assert_eq!(heads, 6, "at {k}: its heads that size");
+        }
         let (_, mut score) = staff(false);
         let lay = layout::layout(&mut score, &measures, &layout::Opts { multirest: true, ..Default::default() }, None);
         assert!(lay.measures[1].folded, "without the cue: bars 1 and 2 one rest");

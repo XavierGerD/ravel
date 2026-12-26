@@ -455,6 +455,8 @@ pub struct Staff {
     pub dyn_row: f64,
     pub dyn_up_row: f64,
     pub ped_row: Option<f64>,
+    /// its cues' size, to a note's (layout::Opts's cue_scale)
+    pub cue_scale: f64,
 }
 
 impl Staff {

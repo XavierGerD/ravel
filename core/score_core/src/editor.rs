@@ -140,6 +140,8 @@ editor! {
     paper_w: Num = 210.0,
     paper_h: Num = 297.0,
     margin: Num = 12.0,
+    // a cue's notes, to a note (cues.rs)
+    cue_scale: Num = 0.35,
     // note input: on, its caret (a tick) and staff, the value being entered (its length in ticks,
     // dots, tuplet), the voice, the last pitch, a grace note next
     input: Bool = false,
@@ -233,6 +235,7 @@ impl Editor {
             paper_w: num("paper_w", 210.0),
             paper_h: num("paper_h", 297.0),
             margin: num("margin", 12.0),
+            cue_scale: num("cue_scale", 0.35).clamp(0.2, 1.0),
             ribbon_tab: crate::ribbon_view::saved_tab(h),
             ..Editor::default()
         }
@@ -381,7 +384,7 @@ mod tests {
         let t = e.lua();
         assert!(t.starts_with("return {scroll_x=0.0,scroll_y=0.0,sp=9.0,follow=true,"), "{t}");
         assert!(t.contains("tuplet=3.0,") && !t.contains("caret=") && t.contains("caret_staff=1.0,"), "{t}");
-        assert_eq!(Editor::FIELDS.len(), 30);
+        assert_eq!(Editor::FIELDS.len(), 31);
     }
 
     use score_host::{Cc, Clip};
