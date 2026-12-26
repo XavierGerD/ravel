@@ -305,6 +305,8 @@ pub fn input_json(text: &str, names: &Names) -> Result<Value, String> {
         notes.push(Value::Object(m));
     }
     o.insert("notes".into(), Value::Array(notes));
+    // (its cues: their notes as they are, notation only)
+    if let Some(v) = inp.get("cues").filter(|v| !v.entries().is_empty()) { o.insert("cues".into(), wvalue(v)); }
     Ok(Value::Object(o))
 }
 

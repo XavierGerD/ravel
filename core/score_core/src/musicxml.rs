@@ -139,9 +139,11 @@ struct Marks {
 fn lasts(ev: &Event) -> i64 {
     match ev.tuplet { Some(tp) if tp.num > 0 => (2 * ev.dur * tp.normal + tp.num) / (2 * tp.num), _ => ev.dur }
 }
+/// an event's voice: 1, 2, or a cue's (3)
+fn voice_of(ev: &Event) -> usize { if ev.cue { 3 } else if ev.voice == Some(2) { 2 } else { 1 } }
 /// a voice's events of a bar, in order
-fn voice(events: &[Event], v2: bool) -> Vec<usize> {
-    let mut out: Vec<usize> = (0..events.len()).filter(|&i| (events[i].voice == Some(2)) == v2).collect();
+fn voice(events: &[Event], v: usize) -> Vec<usize> {
+    let mut out: Vec<usize> = (0..events.len()).filter(|&i| voice_of(&events[i]) == v).collect();
     out.sort_by_key(|&i| events[i].t);
     out
 }
@@ -172,10 +174,10 @@ impl Writer<'_> {
         }
         // glissandos to the voice's next chord, trill lines to their end
         let mut order: Vec<EvRef> = (0..st.measures.len()).flat_map(|mi| (0..st.measures[mi].events.len()).map(move |ei| EvRef { mi, ei })).filter(|&r| st.ev(r).chord).collect();
-        order.sort_by_key(|&r| (st.ev(r).voice == Some(2), st.ev(r).tick));
+        order.sort_by_key(|&r| (voice_of(st.ev(r)), st.ev(r).tick));
         for (k, &r) in order.iter().enumerate() {
             let ev = st.ev(r);
-            let same = |q: &&EvRef| (st.ev(**q).voice == Some(2)) == (ev.voice == Some(2));
+            let same = |q: &&EvRef| voice_of(st.ev(**q)) == voice_of(ev);
             let struck = ev.notes.iter().any(|n| !n.tie_end);
             match ev.orn.as_deref() {
                 Some("gl") if struck => if let Some(&q) = order[k + 1..].iter().take_while(same).find(|q| st.ev(**q).notes.iter().any(|n| !n.tie_end)) {
@@ -337,7 +339,9 @@ impl Writer<'_> {
         let staff = if part.n > 1 { format!("<staff>{staff}</staff>") } else { String::new() };
         // (how it's written: its value, its dots, its tuplet or two-note tremolo)
         let mut value = String::new();
-        if let Some(ty) = type_of(ev.written_base()) { let _ = write!(value, "<type>{ty}</type>"); }
+        let size = if ev.cue { " size=\"cue\"" } else { "" };
+        if let Some(ty) = type_of(ev.written_base()) { let _ = write!(value, "<type{size}>{ty}</type>"); }
+        let cue = if ev.cue { "<cue/>" } else { "" };
         for _ in 0..ev.dots { value.push_str("<dot/>") }
         let mut time = String::new();
         if let Some(tp) = ev.tuplet {
@@ -357,7 +361,7 @@ impl Writer<'_> {
             let hidden = if ev.hidden { " print-object=\"no\"" } else { "" };
             if ev.whole_rest { value.clear() }
             let notations = if notations.is_empty() { notations } else { format!("<notations>{notations}</notations>") };
-            self.line(&format!("<note{hidden}>{rest}<duration>{dur}</duration><voice>{v}</voice>{value}{time}{staff}{notations}</note>"));
+            self.line(&format!("<note{hidden}>{cue}{rest}<duration>{dur}</duration><voice>{v}</voice>{value}{time}{staff}{notations}</note>"));
             return
         }
         for g in ev.graces.iter().flatten() {
@@ -385,7 +389,7 @@ impl Writer<'_> {
                 format!("<unpitched><display-step>{}</display-step><display-octave>{}</display-octave></unpitched>", STEPS[imod(dn, 7) as usize], idiv(dn, 7))
             } else { Self::pitch(st, n.pitch, n.step, n.alter, n.octave) };
             let tie = |on: bool, how: &str, what: &str| if on { format!("<{what} type=\"{how}\"/>") } else { String::new() };
-            let ties = tie(n.tie_end, "stop", "tie") + &tie(n.tie_start, "start", "tie");
+            let ties = if ev.cue { String::new() } else { tie(n.tie_end, "stop", "tie") + &tie(n.tie_start, "start", "tie") };
             let mut own = tie(n.tie_end, "stop", "tied") + &tie(n.tie_start, "start", "tied");
             if k == 0 { own.push_str(&notations) }
             if ev.orn.as_deref() == Some("ar") && struck(n) { own.push_str("<arpeggiate/>") }
@@ -399,19 +403,20 @@ impl Writer<'_> {
             let head = n.head.and_then(|h| name_in(&HEADS, h)).or(n.ghost.then_some("normal"))
                 .map_or(String::new(), |h| format!("<notehead{}>{h}</notehead>", if n.ghost { " parentheses=\"yes\"" } else { "" }));
             let (chord, beams) = if k > 0 { ("<chord/>", "") } else { ("", beams) };
-            let lyric = if k == 0 && struck(n) && ev.voice != Some(2) { marks.lyrics.get(&ev.tick).map_or("", String::as_str) } else { "" };
-            self.line(&format!("<note>{chord}{p}<duration>{dur}</duration>{ties}{instrument}<voice>{v}</voice>{value}{acc}{time}{stem}{head}{staff}{beams}{own}{lyric}</note>"));
+            let lyric = if k == 0 && struck(n) && voice_of(ev) == 1 { marks.lyrics.get(&ev.tick).map_or("", String::as_str) } else { "" };
+            self.line(&format!("<note>{cue}{chord}{p}<duration>{dur}</duration>{ties}{instrument}<voice>{v}</voice>{value}{acc}{time}{stem}{head}{staff}{beams}{own}{lyric}</note>"));
         }
     }
 
     /// a bar of a staff in one voice: its notes, and with them (directions: the first voice's) what's written
     /// at their places. What's between two notes is written before the later one's, so far off it
     #[allow(clippy::too_many_arguments)]
-    fn voice(&mut self, si: usize, mi: usize, own: usize, v2: bool, part: &Part, pi: usize, marks: &Marks) {
+    fn voice(&mut self, si: usize, mi: usize, own: usize, v: usize, part: &Part, pi: usize, marks: &Marks) {
         let (st, bar) = (&self.staves[si], &self.score.bars[mi]);
         let events = &st.measures[mi].events;
-        let order = voice(events, v2);
-        let number = own * 4 + 1 + usize::from(v2);
+        let order = voice(events, v);
+        let number = own * 4 + v;
+        let v2 = v > 1;
         let staff = if part.n > 1 { format!("<staff>{}</staff>", own + 1) } else { String::new() };
         let end = bar.start + bar.len;
         // (what's here: from this bar's start on, what ends at its end; what starts there is the next one's)
@@ -516,10 +521,10 @@ impl Writer<'_> {
                 self.line(&format!("<barline location=\"left\">{}{starts}{}</barline>", if begins { "<bar-style>heavy-light</bar-style>" } else { "" }, if begins { "<repeat direction=\"forward\"/>" } else { "" }));
             }
             for (own, si) in (first..=last).enumerate() {
-                for v2 in [false, true] {
-                    if v2 && !staves[si].measures[mi].events.iter().any(|e| e.voice == Some(2)) { continue }
-                    if own > 0 || v2 { self.line(&format!("<backup><duration>{}</duration></backup>", bar.len)) }
-                    self.voice(si, mi, own, v2, part, pi, &marks[own]);
+                for v in 1..=3 {
+                    if v > 1 && !staves[si].measures[mi].events.iter().any(|e| voice_of(e) == v) { continue }
+                    if own > 0 || v > 1 { self.line(&format!("<backup><duration>{}</duration></backup>", bar.len)) }
+                    self.voice(si, mi, own, v, part, pi, &marks[own]);
                 }
             }
             let times = signs.map_or(0, |s| s.end);

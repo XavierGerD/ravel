@@ -1,6 +1,6 @@
 //! What's kept by its place in time, moved with bars added or removed (moved_bars.rs): a track's clef changes, 8va
-//! lines, lyrics, slurs reshaped and flipped, markings moved by hand, hairpins written as text and the staff its
-//! dynamics are on; the project's tempo texts, their beats and a recorded rubato's old markers. An item's take
+//! lines, lyrics, slurs reshaped and flipped, markings moved by hand, hairpins written as text, the staff its
+//! dynamics are on and its cues (as its 8va lines); the project's tempo texts, their beats and a recorded rubato's old markers. An item's take
 //! keeps its own by its MIDI's ticks, which go where the item goes: only an 8va line going on past the place
 //! changes there, and what a cut leaves before an item's start.
 //!
@@ -88,7 +88,7 @@ fn clefs(text: &[u8], c: &Change) -> Vec<u8> {
 /// a track's data (key past "ScoreEditor.") with the bars moved
 fn track_value(key: &str, v: &[u8], c: &Change) -> Vec<u8> {
     if CLEFS.contains(&key) { return clefs(v, c) }
-    if LINES.contains(&key) { return lines(v, c) }
+    if LINES.contains(&key) || key == crate::cues::KEY { return lines(v, c) }
     if let Some(&(_, sep)) = BY_QN.iter().find(|k| k.0 == key) { return by_qn(v, sep, if key == "pins_text" { 10 } else { 6 }, c) }
     if key == DYNAMICS {
         return each(v, b';', |e| { let Some((t, rest)) = head(e) else { return Some(e.to_vec()) }; Some([tick(t, c)?.to_string().as_bytes(), rest].concat()) })
@@ -100,7 +100,7 @@ fn track_value(key: &str, v: &[u8], c: &Change) -> Vec<u8> {
     })
 }
 fn track_keys() -> impl Iterator<Item = &'static str> {
-    CLEFS.into_iter().chain(LINES).chain(BY_QN.into_iter().map(|k| k.0).filter(|k| *k != "tempo_beats")).chain(OFFSETS).chain([DYNAMICS])
+    CLEFS.into_iter().chain(LINES).chain(BY_QN.into_iter().map(|k| k.0).filter(|k| *k != "tempo_beats")).chain(OFFSETS).chain([DYNAMICS, crate::cues::KEY])
 }
 
 /// the project's tempo texts, the beats their markings count and a recorded rubato's old markers. One that
@@ -283,6 +283,7 @@ mod tests {
     fn a_tracks_own_put_in() {
         assert_eq!(moved("clefs", "4:bass;16:treble;20.5:alto", &IN), "4:bass;24:treble;28.5:alto");
         assert_eq!(moved("ottava", "8:16:1;12:20:-1;16:18:1;", &IN), "8:16:1;12:28:-1;24:26:1;", "one ending there stays, one through it goes on over the new bars");
+        assert_eq!(moved("cues", "8:16:{G1};12:20:{G1},{G2};", &IN), "8:16:{G1};12:28:{G1},{G2};", "a cue as an 8va line");
         assert_eq!(moved("lyrics", "15\t-\tla; 16\n16\t_2\tlu\n", &IN), "15\t-\tla; 16\n24\t_2\tlu\n");
         assert_eq!(moved("slurs", "4:0,0,0,0,1.5,0,0,0;17:1,0,0,0,0,0,0,0", &IN), "4:0,0,0,0,1.5,0,0,0;25:1,0,0,0,0,0,0,0");
         assert_eq!((moved("slurs_flip", "4 17", &IN), moved("pins_text", "4 15.99895833", &IN)), ("4 25".into(), "4 23.99895833".into()), "a hairpin a tick before its note");
@@ -296,6 +297,7 @@ mod tests {
         assert_eq!(moved("clefs", "4:bass;17:treble;20:alto;30:bass", &OUT), "4:bass;16:alto;22:bass", "the last clef there is the one after it");
         assert_eq!(moved("clefs", "17:treble;24:bass", &OUT), "16:bass");
         assert_eq!(moved("ottava", "8:18:1;17:20:1;20:30:-1;26:28:1;", &OUT), "8:16:1;16:22:-1;18:20:1;");
+        assert_eq!(moved("cues", "17:20:{G1};20:30:{G1};", &OUT), "16:22:{G1};", "one in the bars taken out: gone");
         assert_eq!((moved("lyrics", "17\t\tla\n24\t\tlu\n", &OUT), moved("slurs_flip", "17", &OUT)), ("16\t\tlu\n".into(), String::new()));
         assert_eq!(moved("marks_dy", "dyn:16320:p=1;", &OUT), "");
     }

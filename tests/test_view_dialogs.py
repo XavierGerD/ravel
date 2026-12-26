@@ -329,15 +329,16 @@ if CORE:
     s.keys(13)
     check("then typed: 125", tempos(s) == [125], tempos(s))
 
-    # 14. Page setup: five fields; the third's changed; a staff size out of range said in it
+    # 14. Page setup: six fields; the third's changed; a staff size out of range said in it
     s = session()
     picked = toolbar_pick(s, "Layout ", "Page setup")
     shown = [f[0] for f in fields(s) or []]                 # (what it opens with: the stored values)
     mm, gap = (shown + [None, None])[:2]
     drawn = texts(s)
-    check("Page setup: a dialog of five fields", picked and dialog(s) and len(fields(s)) == 5 and dialog(s)["title"] == "Page setup"
+    check("Page setup: a dialog of six fields", picked and dialog(s) and len(fields(s)) == 6 and dialog(s)["title"] == "Page setup"
           and all(t in drawn for t in ("Staff size (mm, 3 to 12)", "Default staff spacing (0 to 12 spaces)",
-                                       "Default space between groups (0 to 12 spaces)", "Paper (A4, Letter landscape, 230 x 305...)", "Margins (mm, 3 to 40)")), (picked, fields(s)))
+                                       "Default space between groups (0 to 12 spaces)", "Paper (A4, Letter landscape, 230 x 305...)", "Margins (mm, 3 to 40)",
+                                       "Cue notes' size (to a note's, 0.2 to 1)")), (picked, fields(s)))
     s.keys(9, 9)
     typed(s, "4")
     s.keys(13)
@@ -351,9 +352,9 @@ if CORE:
     s.keys(9)
     typed(s, "15.5")
     s.keys(13)
-    check("Letter on its side, wider margins", was == ["A4", "12"] and papers() == ("279.4", "215.9", "15.5") and dialog(s) is None, (was, papers(), dialog(s)))
+    check("Letter on its side, wider margins", was == ["A4", "12", "0.35"] and papers() == ("279.4", "215.9", "15.5") and dialog(s) is None, (was, papers(), dialog(s)))
     toolbar_pick(s, "Layout ", "Page setup")
-    check("...shown by its name", [f[0] for f in fields(s)][3:] == ["Letter landscape", "15.5"], fields(s))
+    check("...shown by its name", [f[0] for f in fields(s)][3:] == ["Letter landscape", "15.5", "0.35"], fields(s))
     s.keys(9, 9, 9)
     typed(s, "B9")
     s.keys(13)

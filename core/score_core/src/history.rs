@@ -16,10 +16,10 @@ pub const FIELD: &str = "ScoreEditor.layout_state";
 pub const BASELINE: &str = "layout_baseline";
 /// the project's layout settings, in the mirror's order
 /// (new ones at the end: a mirror made before has only the first ones)
-pub const KEYS: [&str; 26] = ["line_gaps", "breaks", "hide_staves", "hidden_marks", "bar_widths", "bar_numbers",
+pub const KEYS: [&str; 27] = ["line_gaps", "breaks", "hide_staves", "hidden_marks", "bar_widths", "bar_numbers",
     "bar_numbers_dy", "credit_title", "credit_subtitle", "credit_composer", "credit_lyricist",
     "written", "score_key", "note_spacing", "staff_mm", "default_staff_gap", "default_group_gap",
-    "keys", "unmeasured", "part", "part_layouts", "repeats", "paper_w", "paper_h", "margin", "bar_places"];
+    "keys", "unmeasured", "part", "part_layouts", "repeats", "paper_w", "paper_h", "margin", "bar_places", "cue_scale"];
 /// how many of them every mirror has
 const FIRST: usize = 17;
 

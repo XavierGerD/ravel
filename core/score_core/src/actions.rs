@@ -422,7 +422,7 @@ pub fn run(desk: &mut dyn Desk, op: &Value) -> Result<Value, String> {
         "delete_notes" => d.delete_notes(),
         "delete_mark" => d.delete_selected_mark(),
         "delete_marks" => d.delete_marks(),
-        _ => match d.note_act(act, op).or_else(|| d.value_act(act, op)).or_else(|| d.mark_act(act, op)).or_else(|| d.bar_act(act, op)).or_else(|| d.unmeasured_act(act, op)).or_else(|| d.part_act(act, op)).or_else(|| d.repeat_act(act, op))
+        _ => match d.note_act(act, op).or_else(|| d.value_act(act, op)).or_else(|| d.mark_act(act, op)).or_else(|| d.bar_act(act, op)).or_else(|| d.unmeasured_act(act, op)).or_else(|| d.part_act(act, op)).or_else(|| d.cue_act(act, op)).or_else(|| d.repeat_act(act, op))
             .or_else(|| d.tempo_mark_act(act, op)).or_else(|| d.input_act(act, op)).or_else(|| d.copy_act(act))
             .or_else(|| d.take_act(act, op)).or_else(|| d.lyric_act(act, op)).or_else(|| d.select_act(act, op))
             .or_else(|| d.menu_act(act, op)).or_else(|| d.score_menu_act(act, op)).or_else(|| d.setup_act(act, op))

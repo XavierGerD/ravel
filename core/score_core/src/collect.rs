@@ -21,7 +21,7 @@ use crate::theory;
 /// what a track keeps for the score that its reading depends on (source.lua's TRACK_DATA)
 pub const TRACK_DATA: &[&str] = &["clef", "group", "clef_upper", "clef_lower", "key", "perc_pitch", "drum_map", "clefs", "clefs_upper", "clefs_lower",
                                    "ottava", "ottava_upper", "ottava_lower", "lyrics", "marks_dy", "marks_dy_upper", "marks_dy_lower",
-                                   "dynamics_staff", "transposition", "pins_text", "abbr", "midi_profile"];
+                                   "dynamics_staff", "transposition", "pins_text", "abbr", "midi_profile", "cues"];
 /// what a take keeps (source.lua's TAKE_DATA)
 pub const TAKE_DATA: &[&str] = &["layer", "spell", "written", "cross", "voice", "grace", "notation", "ornament", "ornnotes", "ksnotes",
                                   "mark_repeats", "clefs", "clefs_upper", "clefs_lower", "ottava", "ottava_upper", "ottava_lower",
@@ -104,6 +104,14 @@ fn track_key(h: &dyn Host, t: Track, hand: Option<&Hands>, map: &str, asks: &Ask
             if o == t { continue }
             k.put(&(o.0 as usize));
             data(&mut k, TRACK_DATA, &|key| h.track_get_bytes(o, key));
+            items_key(h, &mut k, o)?;
+        }
+    }
+    // (its cues: the cued tracks' notes, their names)
+    for c in crate::cues::cues(h, t) {
+        for o in crate::cues::tracks(h, &c.from) {
+            k.put(&h.track_name_bytes(o));
+            data(&mut k, &["abbr"], &|key| h.track_get_bytes(o, key));
             items_key(h, &mut k, o)?;
         }
     }

@@ -36,11 +36,12 @@ const EFFECT_LABELS: [&str; CUSTOM_EFFECTS.len()] = [
 const LINK_MODES: [(&str, &str); 4] = [("off", "Off"), ("push", "Push (score to MIDI)"), ("pull", "Pull (MIDI to score)"), ("bi", "Bidirectional")];
 
 /// the page's settings: the editor's field and setting, with none saved anywhere
-const PAGE_SETTINGS: [(&str, f64); 6] = [("staff_mm", 7.0), ("default_staff_gap", 0.0), ("default_group_gap", 3.0),
-                                        ("paper_w", 210.0), ("paper_h", 297.0), ("margin", 12.0)];
+const PAGE_SETTINGS: [(&str, f64); 7] = [("staff_mm", 7.0), ("default_staff_gap", 0.0), ("default_group_gap", 3.0),
+                                        ("paper_w", 210.0), ("paper_h", 297.0), ("margin", 12.0), ("cue_scale", 0.35)];
 const PAGE_PROBLEM: &str = "Enter staff size from 3 to 12 mm, and spacing values from 0 to 12 spaces.";
 const PAPER_PROBLEM: &str = "Write the paper as A4, Letter, A3, Tabloid, Legal or A5, with landscape after it if it lies on its side, or its width and height in mm, e.g. 230 x 305.";
 const MARGIN_PROBLEM: &str = "Enter margins from 3 to 40 mm.";
+const CUE_PROBLEM: &str = "Enter the cue notes' size as a part of a note's, from 0.2 to 1 (0.35: about a third).";
 const TRANSPOSITION_PROBLEM: &str = "Enter a whole number of semitones, + up or - down (a B-flat instrument: 2).";
 
 /// without the white space around it, as Lua's "^%s*(.-)%s*$" has it
@@ -242,14 +243,16 @@ impl Edits<'_> {
         Ok(true)
     }
 
-    /// the staves' height, the room between them and the paper, typed: the project's, and the user's for new ones
+    /// the staves' height, the room between them, the paper and the cue notes' size, typed: the project's, and the user's
+    /// for new ones
     fn page_setup(&mut self, op: &Value) -> Result<bool, String> {
         let mut a = self.desk.act();
         let Some(t) = typed(op) else {
             let g = |v: f64| c_g(v, 6);
             let fields = json!([["Staff size (mm, 3 to 12)", g(a.ed.staff_mm), 80], ["Default staff spacing (0 to 12 spaces)", g(a.ed.default_staff_gap)],
                                 ["Default space between groups (0 to 12 spaces)", g(a.ed.default_group_gap)],
-                                ["Paper (A4, Letter landscape, 230 x 305...)", a.ed.paper().name()], ["Margins (mm, 3 to 40)", g(a.ed.margin)]]);
+                                ["Paper (A4, Letter landscape, 230 x 305...)", a.ed.paper().name()], ["Margins (mm, 3 to 40)", g(a.ed.margin)],
+                                ["Cue notes' size (to a note's, 0.2 to 1)", g(a.ed.cue_scale)]]);
             return self.ask(json!({ "act": "page_setup", "facts": {}, "title": "Page setup", "fields": fields }))
         };
         let within = |k: usize, lo: f64| tonumber(field(&t, k).as_bytes()).filter(|n| (lo..=12.0).contains(&n.f()));
@@ -258,8 +261,10 @@ impl Edits<'_> {
         let (paper, margin) = (field(&t, 3), field(&t, 4));
         let Some((w, h)) = (if paper.trim().is_empty() { Some((a.ed.paper().w, a.ed.paper().h)) } else { Paper::read(paper) }) else { return self.problem(PAPER_PROBLEM) };
         let Some(m) = (if margin.trim().is_empty() { Some(a.ed.margin) } else { tonumber(margin.as_bytes()).map(Num::f).filter(|m| (3.0..=40.0).contains(m)) }) else { return self.problem(MARGIN_PROBLEM) };
+        let cue = field(&t, 5);
+        let Some(cue) = (if cue.trim().is_empty() { Some(a.ed.cue_scale) } else { tonumber(cue.as_bytes()).map(Num::f).filter(|c| (0.2..=1.0).contains(c)) }) else { return self.problem(CUE_PROBLEM) };
         let mm_of = |v: f64| (Num::F(v), c_g(v, 6));
-        for ((key, _), (n, v)) in PAGE_SETTINGS.iter().zip([(mm, c_g(mm.f(), 6)), (staff, lua_tostring(staff)), (group, lua_tostring(group)), mm_of(w), mm_of(h), mm_of(m)]) {
+        for ((key, _), (n, v)) in PAGE_SETTINGS.iter().zip([(mm, c_g(mm.f(), 6)), (staff, lua_tostring(staff)), (group, lua_tostring(group)), mm_of(w), mm_of(h), mm_of(m), mm_of(cue)]) {
             a.ed.change(key, Field::Num(n.f()))?;
             a.h.setting_set(SECTION, key, &v);
             a.write_one(key, v.as_bytes());

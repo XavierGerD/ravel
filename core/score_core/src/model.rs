@@ -49,6 +49,18 @@ pub struct InNote {
     pub grace: Option<Value>,
 }
 
+/// a cue (cues.rs): another instrument's notes from t1 to t2, written small in a part, labelled with
+/// that instrument's abbreviation
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct InCue {
+    pub t1: i64,
+    pub t2: i64,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub notes: Vec<InNote>,
+}
+
 /// CC lanes by number; voice 2's of their own
 #[derive(Clone, Debug, Default)]
 pub struct Lanes {
@@ -175,6 +187,9 @@ pub struct Input {
     /// the hairpins written as text (cresc. / decresc.), by where they start (S.text_pins)
     #[serde(default)]
     pub pin_text: Vec<i64>,
+    /// its cues (notation only: never its notes)
+    #[serde(default)]
+    pub cues: Vec<InCue>,
 }
 impl Input {
     /// a drum set's drum map: its own over its profile's kit
@@ -212,6 +227,9 @@ pub struct Opts {
     pub minor: Option<bool>,
     #[serde(default)]
     pub written: bool,
+    /// the cues written (a part shown)
+    #[serde(default)]
+    pub cues: bool,
 }
 
 // ---- the model ----
@@ -302,6 +320,9 @@ pub struct Event {
     pub clear_below: Option<i64>,
     pub xoff: Option<f64>,
     pub hidden: bool,
+    /// a cue's note (or rest: hidden), drawn small; its first chord has its label
+    pub cue: bool,
+    pub cue_label: Option<String>,
     // (the layout's)
     pub head: &'static str,
     pub hw: f64,
@@ -434,6 +455,8 @@ pub struct Staff {
     pub dyn_row: f64,
     pub dyn_up_row: f64,
     pub ped_row: Option<f64>,
+    /// its cues' size, to a note's (layout::Opts's cue_scale)
+    pub cue_scale: f64,
 }
 
 impl Staff {
@@ -737,6 +760,7 @@ struct VoiceIn<'a> {
     trans: Option<Trans>,
     voice_stem: Option<&'static str>,
     gid_base: i64,
+    cues: &'a [InCue],
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -1070,8 +1094,64 @@ fn build_voice(input: &VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: 
     staff
 }
 
-/// a staff, with a second voice when some of its notes are in voice 2
+/// a staff, with a second voice when some of its notes are in voice 2, and its cues
 fn build_staff(input: VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: Option<&Piece>) -> Staff {
+    let cues = input.cues;
+    let mut staff = build_voices(VoiceIn { cues: &[], ..input.clone() }, measures, grid, piece_sel);
+    for (k, cue) in cues.iter().enumerate() { add_cue(&mut staff, &input, cue, k, measures, grid) }
+    staff
+}
+
+/// the lowest (above: highest) place of the chords of `others` that sound with ev
+fn clear_of(ev: &Event, others: &[Event], above: bool) -> Option<i64> {
+    let span = |ev: &Event| (ev.t, ev.t + ev.dur.max(1));
+    let (mut a, mut b) = span(ev);
+    if ev.whole_rest { a = i64::MIN; b = i64::MAX }
+    others.iter().filter(|o| o.chord && { let (c, d) = span(o); c < b && a < d })
+        .map(|o| if above { o.notes[o.notes.len() - 1].pos } else { o.notes[0].pos })
+        .reduce(|l, p| if above { l.max(p) } else { l.min(p) })
+}
+
+/// a cue put on the staff: its notes a voice of their own, stems up, in the bars of its span where it has
+/// some (and the staff one voice), the staff's own rests there below them and its stems down; its rests
+/// not drawn
+fn add_cue(staff: &mut Staff, input: &VoiceIn<'_>, cue: &InCue, k: usize, measures: &[Measure], grid: i64) {
+    if cue.notes.is_empty() { return }
+    let notes: Vec<&InNote> = cue.notes.iter().collect();
+    let other = build_voice(&VoiceIn { notes, voice_stem: Some("up"), gid_base: 20000 + 1000 * k as i64, cc: None, pedals: Some(false),
+                                       dynamics: Some(false), custom_marks: None, pin_text: None, lyrics: Vec::new(), cues: &[], ..input.clone() },
+                            measures, grid, None);
+    let mut label = Some(cue.label.clone()).filter(|l| !l.is_empty());
+    for (mi, om) in other.measures.iter().enumerate() {
+        let m = &measures[mi];
+        if m.start + m.len <= cue.t1 || m.start >= cue.t2 || !om.events.iter().any(|e| e.chord) { continue }
+        let mm = &mut staff.measures[mi];
+        if mm.events.iter().any(|e| e.voice == Some(2) || e.cue) { continue }
+        for i in 0..mm.events.len() {
+            if mm.events[i].chord {
+                let ev = &mut mm.events[i];
+                if ev.stem.is_some() { ev.stem = Some("down") }
+            } else {
+                let c = clear_of(&mm.events[i], &om.events, false);
+                let ev = &mut mm.events[i];
+                ev.rest_pos = Some(0);
+                ev.clear_below = c;
+            }
+            mm.events[i].two_voices = true;
+        }
+        for ev0 in &om.events {
+            let mut ev = ev0.clone();
+            ev.voice = Some(3);
+            ev.cue = true;
+            ev.two_voices = true;
+            if ev.chord { if ev.notes.iter().any(|n| !n.tie_end) { ev.cue_label = label.take() } } else { ev.hidden = true }
+            mm.events.push(ev);
+        }
+    }
+}
+
+/// a staff, with a second voice when some of its notes are in voice 2
+fn build_voices(input: VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: Option<&Piece>) -> Staff {
     let (v2, v1): (Vec<&InNote>, Vec<&InNote>) = input.notes.iter().copied().partition(|n| n.voice == Some(2) && !truthy(&n.grace));
     if v2.is_empty() { return build_voice(&input, measures, grid, piece_sel) }
     let mut staff = build_voice(&VoiceIn { notes: v1, voice_stem: Some("up"), ..input.clone() }, measures, grid, piece_sel);
@@ -1289,7 +1369,7 @@ fn build_part(inp: &Input, part: i64, mut key: i64, minor: Option<bool>, measure
         name: inp.name.clone(), short: inp.short.clone(), key, minor, shift: info.shift, track: inp.track.clone(), part, cc: Some(cc), dyn_cc: inp.dyn_cc,
         dynamics_staff: inp.dynamics_staff.as_ref(), hand_index: inp.hand_index,
         custom_marks: Some(&inp.custom_marks), pin_text: Some(&inp.pin_text), trans: trans.clone(),
-        keys, folder: inp.folder.clone(), ..Default::default()
+        keys, folder: inp.folder.clone(), cues: if opts.cues { &inp.cues } else { &[] }, ..Default::default()
     };
     if info.grand {
         let (upper, lower): (Vec<&InNote>, Vec<&InNote>) = inp.notes.iter().partition(|n| n.p + info.shift - trans.as_ref().map_or(0, |tr| tr.semis) >= 60);
@@ -1302,7 +1382,7 @@ fn build_part(inp: &Input, part: i64, mut key: i64, minor: Option<bool>, measure
         let mut s2 = build_staff(VoiceIn {
             name: String::new(), short: None, notes: lower, clef: info.lower_clef.clone().unwrap_or("bass".into()),
             clef_changes: info.lower_changes.clone().unwrap_or_default(), ottavas: info.lower_ottavas.clone().unwrap_or_default(),
-            mark_dy: info.lower_mark_dy.clone().unwrap_or_default(), hand_index: Some(2), ..base
+            mark_dy: info.lower_mark_dy.clone().unwrap_or_default(), hand_index: Some(2), cues: &[], ..base
         }, measures, grid, piece);
         s1.brace = Some(2);
         s1.grand_part = Some(1);
@@ -1505,6 +1585,8 @@ pub fn event_value(ev: &Event) -> Value {
     opt(&mut m, "clear_below", &ev.clear_below);
     opt(&mut m, "xoff", &ev.xoff);
     flag(&mut m, "hidden", ev.hidden);
+    flag(&mut m, "cue", ev.cue);
+    opt(&mut m, "cue_label", &ev.cue_label);
     Value::Object(m)
 }
 

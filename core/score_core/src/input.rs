@@ -397,6 +397,7 @@ pub fn track_input(h: &dyn Host, r: &mut dyn Reads, t: Track, hand: Option<&Hand
         }
         o.push('}');
     }
+    o.push_str(&crate::cues::input_lua(h, t, &mut |c| r.keyswitches(c)));
     o.push('}');
     Ok(TrackInput { lua: o, last, default_clef, no_profile, diffs })
 }
