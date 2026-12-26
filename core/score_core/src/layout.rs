@@ -37,8 +37,8 @@ const PAREN_W: f64 = 0.56;
 /// its rules' weight
 pub const LANE_H: f64 = 6.0;
 const LANE_PAD: f64 = 1.2;
-const LANE_IN: f64 = 0.6;
-const LANE_RULE: f64 = 0.08;
+pub const LANE_IN: f64 = 0.6;
+pub const LANE_RULE: f64 = 0.08;
 pub const GRACE_SCALE: f64 = 0.62;
 pub const GRACE_W: f64 = 1.25;
 /// a cue's notes, to the staff's, unless Page setup says otherwise (cues.rs)
@@ -1629,21 +1629,48 @@ pub fn lane_staff(staves: &[Staff], i: usize) -> bool {
     staves.get(i + 1).is_none_or(|next| next.track.as_deref() != Some(track))
 }
 
+/// a velocity's bar in a lane: where across (under its head; a chord's notes side by side), its hit (its place
+/// in the layout's hits), its note's velocity and whether it's selected
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneBar { pub x: f64, pub hit: usize, pub vel: i64, pub sel: Option<bool> }
+
+/// the velocities' bars of the lane under staff si (0-based), by x: each note that has a velocity, of every staff of
+/// its track (a grand staff's two)
+pub fn lane_bars(hits: &[Hit], staves: &[Staff], si: usize) -> Vec<LaneBar> {
+    let track = staves.get(si).and_then(|s| s.track.as_deref());
+    let of = |s: usize| s == si || track.is_some() && staves.get(s).and_then(|x| x.track.as_deref()) == track;
+    let mut bars: Vec<LaneBar> = hits.iter().enumerate().filter_map(|(hit, h)| match &h.note {
+        Sel::Note(s, r, k) if of(*s) => {
+            let n = &staves.get(*s)?.ev(*r).notes.get(*k)?;
+            Some(LaneBar { x: (h.x1 + h.x2) / 2.0, hit, vel: n.vel?, sel: n.sel })
+        }
+        _ => None,
+    }).collect();
+    bars.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let mut last = f64::NEG_INFINITY;
+    for b in &mut bars {
+        if b.x - last < 0.6 { b.x = last + 0.6 }
+        last = b.x;
+    }
+    bars
+}
+/// a velocity's height in a lane whose top is at y: where its bar's top is, and its foot (0's line)
+/// a lane's velocity at a height in it (y: the lane's top), not kept to 0..127: lane_y's other way
+pub fn lane_vel(y: f64, at: f64) -> f64 { let (top, foot) = (y + LANE_IN, y + LANE_H - LANE_IN); (foot - at) / (foot - top) * 127.0 }
+/// a velocity's head in a lane: a dot this wide (spaces), on its bar's top
+pub const LANE_HEAD: f64 = 0.7;
+pub fn lane_y(y: f64, vel: i64) -> (f64, f64) {
+    let (top, foot) = (y + LANE_IN, y + LANE_H - LANE_IN);
+    (foot - (foot - top) * vel.clamp(0, 127) as f64 / 127.0, foot)
+}
+
 /// staff si's MIDI lane, its top at y: a band a bar, faintly shaded, with rules at 127, 64 and 0, and a bar
 /// for each of the staff's notes up to its velocity, where its head is (a selected note's in the selection's
 /// colour, as its head; a chord's side by side). The bars' prims each in its bar, so a page line draws its own.
 fn draw_lane(d: &mut Draw, staves: &[Staff], si: usize, y: f64) {
     let (top, foot) = (y + LANE_IN, y + LANE_H - LANE_IN);       // (127's line, 0's)
-    let mut heads: Vec<(f64, Sel, i64, Option<bool>)> = d.hits.iter().filter_map(|h| match &h.note {
-        Sel::Note(s, r, k) if *s == si => {
-            let n = &staves[*s].ev(*r).notes[*k];
-            Some(((h.x1 + h.x2) / 2.0, h.note.clone(), n.vel?, n.sel))
-        }
-        _ => None,
-    }).collect();
-    heads.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let heads = lane_bars(&d.hits, staves, si);
     let mut k = 0;
-    let mut last = f64::NEG_INFINITY;
     for mi in 0..d.mlayout.len() {
         let m = &d.mlayout[mi];                                // (the first bar's from where its music starts, past the score's clef and time,
         let x1 = if mi == 0 { m.x.max(m.first_x - 1.0) } else { m.x };   //  as later lines' lanes start past their margins)
@@ -1655,14 +1682,14 @@ fn draw_lane(d: &mut Draw, staves: &[Staff], si: usize, y: f64) {
         for (ry, a) in [(top, 0.12), ((top + foot) / 2.0, 0.12), (foot, 0.4)] {
             d.add(Prim { alpha: Some(a), bar, ..rect_p(x1, ry - LANE_RULE / 2.0, x2 - x1, LANE_RULE) });
         }
-        while k < heads.len() && heads[k].0 < x2 {
-            let (hx, sel_ref, vel, sel) = heads[k].clone();
+        while k < heads.len() && heads[k].x < x2 {
+            let LaneBar { x, hit, vel, sel } = heads[k].clone();
             k += 1;
-            let x = if hx - last < 0.6 { last + 0.6 } else { hx };   // (a chord's notes side by side)
-            last = x;
-            let vy = foot - (foot - top) * vel.clamp(0, 127) as f64 / 127.0;
+            let sel_ref = d.hits[hit].note.clone();
+            let (vy, _) = lane_y(y, vel);
             d.add(Prim { alpha: Some(0.6), sel, sel_ref: sel_ref.clone(), bar, ..rect_p(x - 0.2, vy, 0.4, foot - vy) });
-            d.add(Prim { sel, sel_ref, bar, ..rect_p(x - 0.4, vy - 0.15, 0.8, 0.3) });
+            let k = LANE_HEAD / glyph("augDot").adv;               // (the augmentation dot, as wide as a head: round)
+            d.add(Prim { sel, sel_ref, bar, scale: Some(k), ..glyph_p("augDot", x - LANE_HEAD / 2.0, vy) });
         }
     }
     d.cur_bar = None;
@@ -3290,10 +3317,12 @@ mod tests {
             for (i, (a, b)) in l.prims.iter().zip(&base.prims).enumerate() {
                 if prim_value(a, &st) == prim_value(b, &staves) { continue }
                 changed += 1;
-                // (a velocity's bar or its cap: as wide, where it was across, up or down in the lane only)
-                assert!(a.k == K::Rect && matches!(a.sel_ref, Sel::Note(0, ..)), "{vel:?}: shape {i} changed, not a velocity's: {a:?}");
-                assert!(a.x == b.x && a.w == b.w && a.sel == b.sel && a.bar == b.bar, "{vel:?}: shape {i} moved across: {a:?}");
-                assert!(a.y >= lane - 1e-9 && a.y + a.h <= lane + LANE_H + 1e-9, "{vel:?}: shape {i} out of its lane: {a:?}");
+                // (a velocity's bar or its round head: as wide, where it was across, up or down in the lane only)
+                let head = a.k == K::Glyph && a.g == "augDot";
+                assert!((a.k == K::Rect || head) && matches!(a.sel_ref, Sel::Note(0, ..)), "{vel:?}: shape {i} changed, not a velocity's: {a:?}");
+                assert!(a.x == b.x && a.w == b.w && a.scale == b.scale && a.sel == b.sel && a.bar == b.bar, "{vel:?}: shape {i} moved across: {a:?}");
+                let (y1, y2) = if head { (a.y - LANE_HEAD / 2.0, a.y + LANE_HEAD / 2.0) } else { (a.y, a.y + a.h) };
+                assert!(y1 >= lane - 1e-9 && y2 <= lane + LANE_H + 1e-9, "{vel:?}: shape {i} out of its lane: {a:?}");
             }
             assert!(changed > 0 && changed <= 2 * 4, "{vel:?}: {changed} shapes changed: two a note at most");
         }
@@ -3387,6 +3416,10 @@ mod tests {
         let opts = Opts { lanes: HashSet::from(["pn".to_string()]), spacing: 1.0, ..Default::default() };
         let l = layout(&mut staves, &measures, &opts, None);
         assert_eq!((l.lanes[0].is_some(), l.lanes[1].is_some()), (false, true));
-        assert!(lane_bars(&l, 0).is_empty() && lane_bars(&l, 1).len() == 1, "each hand's notes under its own staff only when it has the lane");
+        let (upper, lower) = (lane_bars(&l, 0), lane_bars(&l, 1));
+        assert!(upper.len() == 1 && lower.len() == 1, "both hands' notes in the one lane");
+        let top = l.staves[1].top + l.lanes[1].unwrap();
+        assert!([upper[0], lower[0]].iter().all(|b| b.1 >= top && b.1 + b.2 <= top + LANE_H), "under the lower staff");
+        assert!((upper[0].0 - lower[0].0).abs() >= 0.6 - 1e-9, "at one time: side by side, as a chord's");
     }
 }

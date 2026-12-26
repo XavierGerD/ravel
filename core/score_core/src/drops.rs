@@ -55,6 +55,38 @@ impl Edits<'_> {
         Ok(())
     }
 
+    /// a velocity dragged in a MIDI lane: its instrument's selected notes' velocities up or down by as much, as one step
+    fn drop_velocities(&mut self, p: &Press) -> Result<(), String> {
+        let (Some(si), by) = (p.lane, p.steps as i64) else { return Ok(()) };
+        let Some(s) = self.staff(Some(si + 1)) else { return Ok(()) };
+        let takes = self.desk.act().h.track_clips(s.track);
+        self.guarded(|d| {
+            if by == 0 || d.selected(&takes).is_empty() { return Ok(()) }
+            d.undo("note velocity", |d| d.edit(&takes, &[], |h, env, _| edits::nudge_velocity(h, env, &takes, by))).map(|_| ())
+        })
+    }
+
+    /// a curve drawn across a MIDI lane: each of its instrument's notes under it given the curve's velocity there, as
+    /// one step
+    fn drop_drawn(&mut self, p: &Press) -> Result<(), String> {
+        let Some(c) = p.pencil.as_ref() else { return Ok(()) };
+        let Some(s) = self.staff(Some(c.si + 1)) else { return Ok(()) };
+        let named: Vec<(String, i64, i64)> = {
+            let a = self.desk.act();
+            crate::layout::lane_bars(&a.lay.hits, a.staves, c.si).into_iter().filter_map(|b| {
+                let v = c.at(b.x).filter(|&v| v != b.vel)?;
+                let crate::layout::Sel::Note(si, r, k) = a.lay.hits.get(b.hit)?.note else { return None };
+                let id = a.staves.get(si)?.ev(r).notes.get(k)?.id.as_ref()?;
+                Some((id.take.to_string(), id.index, v))
+            }).collect()
+        };
+        let takes = self.desk.act().h.track_clips(s.track);
+        let notes: Vec<(score_host::Clip, usize, i64)> = named.into_iter()
+            .filter_map(|(t, i, v)| Some((self.desk.take_named(&t).filter(|c| takes.contains(c))?, usize::try_from(i).ok()?, v))).collect();
+        if notes.is_empty() { return Ok(()) }
+        self.guarded(|d| d.undo("note velocity", |d| d.edit(&takes, &[], |_, env, _| edits::set_velocities(env, &notes))).map(|_| ()))
+    }
+
     /// a barline's bar as wide as it was laid out
     fn drop_barline(&mut self, p: &Press) -> Result<bool, String> {
         let (Some(bar), Some(f)) = (p.bar, p.f) else { return Ok(false) };
@@ -239,6 +271,8 @@ pub fn release(desk: &mut dyn Desk, frame: &Value) -> Result<V, String> {
         ("note", _) if matches!(act.get(2), Some(V::Str(m)) if m == b"select") => { d.just_the_note(); Ok(false) }
         ("band", _) => d.band_end(&p, &frame, yes(2), yes(3)).map(|_| false),
         ("add_note", _) => d.click(&frame),
+        ("velocity_drop", _) => d.drop_velocities(&p).map(|_| true),
+        ("lane_draw", _) => d.drop_drawn(&p).map(|_| true),
         ("barline_drop", _) => d.drop_barline(&p),
         ("trill_drop", Some((m, _))) => d.drop_trill(&p, m),
         ("move_mark", Some((m, Some(to)))) => d.drop_mark(m, *to),

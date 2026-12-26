@@ -40,6 +40,34 @@ pub struct Press {
     /// how far a note's staff is written from what sounds (semitones), a drum set's drum map; in a staff's dynamics row: the place
     /// pressed there, the span chosen before
     pub shift: i64, pub drums: Option<DrumMap>, pub dyn_at: Option<DynSpan>, pub old_span: Option<DynSpan>,
+    /// a velocity dragged in a MIDI lane (steps: by how much): its staff (0-based), the velocity of the note pressed
+    pub lane: Option<usize>, pub vel: Option<i64>,
+    /// a curve drawn across a MIDI lane
+    pub pencil: Option<Pencil>,
+}
+
+/// a curve drawn across a MIDI lane, pressed where it has no bar: its staff (0-based), where it was pressed
+/// (spaces across, the lane's velocity there), its line's span across, and the points drawn, in order (across,
+/// velocity from 1 to 127)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pencil { pub si: usize, pub x0: f64, pub v0: f64, pub xa: f64, pub xb: f64, pub pts: Vec<(f64, f64)> }
+impl Pencil {
+    /// a point drawn: the mouse at (dx, dy) pixels from the press, sp pixels a space
+    pub fn draw(&mut self, dx: f64, dy: f64, sp: f64) {
+        let per = (crate::layout::LANE_H - 2.0 * crate::layout::LANE_IN) * sp / 127.0;
+        self.pts.push((self.x0 + dx / sp, (self.v0 - dy / per).clamp(1.0, 127.0)));
+    }
+    /// the velocity drawn at x: the latest stroke across it; none: not drawn there, or past its line
+    pub fn at(&self, x: f64) -> Option<i64> {
+        if x < self.xa || x > self.xb { return None }
+        let mut got = None;
+        for w in self.pts.windows(2) {
+            let ((x1, v1), (x2, v2)) = (w[0], w[1]);
+            if x < x1.min(x2) || x > x1.max(x2) { continue }
+            got = Some(if (x2 - x1).abs() < 1e-9 { v2 } else { v1 + (v2 - v1) * (x - x1) / (x2 - x1) });
+        }
+        got.map(|v| (v.round() as i64).clamp(1, 127))
+    }
 }
 
 /// the marking a press took hold of, as the layout had it then: its record, its voice, a tremolo's
@@ -62,6 +90,13 @@ pub const PLAIN: &[&str] = &["kind", "x", "y", "sx", "sy", "cap", "moved", "axis
 impl Press {
     /// a note dragged up or down: its new name, as written
     pub(crate) fn label(&self) -> Option<String> {
+        if self.kind == "pencil" {               // (a curve drawn: the velocity at the mouse)
+            return self.pencil.as_ref().filter(|_| self.moved).and_then(|c| c.pts.last()).map(|&(_, v)| format!("Velocity {}", v.round() as i64));
+        }
+        if self.kind == "velocity" {             // (a velocity dragged: the pressed note's, and by how much)
+            let by = self.steps as i64;
+            return self.vel.filter(|_| self.moved).map(|v| format!("Velocity {} ({by:+})", (v + by).clamp(1, 127)));
+        }
         let p = self.pitch.filter(|_| self.kind == "note" && self.moved && self.steps != 0.0)? as i64;
         if let Some(m) = &self.drums { return Some(m.name(m.stepped(p, self.steps as i64))) }
         let key = self.fifths.unwrap_or(0.0) as i64;
@@ -177,6 +212,12 @@ impl Editor {
                 }
             }
             b"slide" => p.dx = num_of(a.get(1)).unwrap_or(0.0),
+            b"velocity" => p.steps = num_of(a.get(1)).unwrap_or(0.0),
+            b"pencil" => {
+                let sp = frame.get("sp").and_then(Value::as_f64).unwrap_or(1.0);
+                let (x, y) = (p.x, p.y);
+                if let Some(c) = p.pencil.as_mut() { c.draw(mx - x, my - y, sp) }
+            }
             b"slur_pin" | b"hairpin_pin" => {
                 if flag_of(a.get(1)) { p.skipped = true }
                 p.delta = Some((num_of(a.get(2)).unwrap_or(0.0), num_of(a.get(3)).unwrap_or(0.0)));
@@ -291,6 +332,28 @@ mod tests {
 
     fn frame(mx: f64, my: f64, cap: i64) -> Value {
         json!({ "mx": mx, "my": my, "cap": cap, "ui": 1.0, "sp": 10.0, "native": false, "gutter_w": 0, "toolbar_h": 30 })
+    }
+
+    #[test]
+    fn a_curve_drawn_across_a_lane() {
+        // pressed at 10 spaces across, velocity 20; its line from 5 to 40 spaces; 10 pixels a space (the lane's 4.8
+        // spaces: 48 pixels for 127)
+        let mut e = Editor::default();
+        let c = Pencil { si: 0, x0: 10.0, v0: 20.0, xa: 5.0, xb: 40.0, pts: vec![(10.0, 20.0)] };
+        e.put_press(Some(Press { kind: "pencil".into(), x: 100.0, y: 200.0, cap: 1, pencil: Some(c), ..Press::default() }));
+        e.press_drag(&frame(200.0, 200.0 - 48.0 * 100.0 / 127.0, 1)).unwrap();    // (to 20 spaces, velocity 120)
+        let p = e.press.clone().unwrap();
+        let c = p.pencil.as_ref().unwrap();
+        assert!(p.moved && c.pts.len() == 2 && (c.pts[1].0 - 20.0).abs() < 1e-9 && (c.pts[1].1 - 120.0).abs() < 1e-6, "{c:?}");
+        assert_eq!([9.0, 10.0, 15.0, 20.0, 21.0].map(|x| c.at(x)), [None, Some(20), Some(70), Some(120), None], "between its ends only");
+        assert_eq!(p.label().as_deref(), Some("Velocity 120"));
+        // back over itself, and past the top: the latest stroke across a place, kept to 127
+        e.press_drag(&frame(150.0, 100.0, 1)).unwrap();
+        let c = e.press.clone().unwrap().pencil.unwrap();
+        assert_eq!([12.0, 15.0, 18.0].map(|x| c.at(x)), [Some(40), Some(127), Some(123)]);   // (18: on the way back, 120 to 127)
+        // past its line: not drawn there
+        let c = Pencil { pts: vec![(30.0, 64.0), (50.0, 64.0)], ..c };
+        assert_eq!([35.0, 40.0, 45.0].map(|x| c.at(x)), [Some(64), Some(64), None]);
     }
 
     #[test]

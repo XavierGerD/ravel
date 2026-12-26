@@ -150,6 +150,24 @@ impl Pen {
             }
         }
     }
+    /// a MIDI lane's bar being edited, drawn again: the page over it (x to x2, y to y2), then its ground and its
+    /// lines at 127, 64 and 0 (rules: their heights; t: their thickness), as the layout draws them
+    pub fn lane_ground(&mut self, x: f64, x2: f64, y: f64, y2: f64, rules: [f64; 3], t: f64) {
+        self.rect(x, y - 1.0, x2 - x, y2 - y + 2.0, json!([1, 1, 1]), 1.0);
+        self.rect(x, y, x2 - x, y2 - y, json!("black"), 0.04);
+        for (ry, a) in rules.into_iter().zip([0.12, 0.12, 0.4]) { self.rect(x, ry - t / 2.0, x2 - x, t.max(1.0), json!("black"), a) }
+    }
+    /// a velocity's bar: from its foot (y2) up to y, its round head at y, centred on x (sp: pixels a space); edited:
+    /// in the accent, else in c (the ink, or the selection's colour)
+    pub fn velocity(&mut self, x: f64, y: f64, y2: f64, sp: f64, edited: bool, c: &str) {
+        let c = if edited { "accent" } else { c };
+        self.rect(x - 0.2 * sp, y, 0.4 * sp, (y2 - y).max(0.0), json!(c), 0.6);
+        self.out.push(json!(["circle", x, y, crate::layout::LANE_HEAD / 2.0 * sp, c, 1, 1]));
+    }
+    /// the curve being drawn across a lane, its points in pixels
+    pub fn drawn(&mut self, pts: &[(f64, f64)]) {
+        for w in pts.windows(2) { self.aline(w[0].0, w[0].1, w[1].0, w[1].1, "accent_600", 0.9) }
+    }
     /// an instrument's + before its name (the MIDI tab shown; open: its lane is, a −), its text's cell at x, y
     pub fn plus(&mut self, x: f64, y: f64, size: f64, open: bool) {
         self.out.push(json!(["text", x.floor(), y.floor(), if open { "\u{2212}" } else { "+" }, size, "accent"]));

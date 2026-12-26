@@ -641,6 +641,21 @@ pub fn ghost(h: &dyn Host, env: &mut dyn Env, takes: &[Clip]) -> Result<Out, Str
     Ok(Out::default())
 }
 
+/// the selected notes' velocities up or down by `by` (a velocity dragged in a MIDI lane), kept from 1 to 127
+pub fn nudge_velocity(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], by: i64) -> Result<Out, String> {
+    for n in selected(h, env, takes) {
+        env.stage(takes[n.t]).set(n.index, None, None, None, None, None, None, Some((n.vel + by).clamp(1, 127) as i32), true);
+    }
+    Ok(Out::default())
+}
+
+/// notes' velocities set (a curve drawn across a MIDI lane): each its take, its index there, its velocity (kept
+/// from 1 to 127)
+pub fn set_velocities(env: &mut dyn Env, notes: &[(Clip, usize, i64)]) -> Result<Out, String> {
+    for &(clip, i, v) in notes { env.stage(clip).set(i, None, None, None, None, None, None, Some(v.clamp(1, 127) as i32), true); }
+    Ok(Out::default())
+}
+
 /// E.set_voice: the selected notes into voice v (2: MIDI channel 2; else 1)
 pub fn set_voice(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], v: i64) -> Result<Out, String> {
     let notes = selected(h, env, takes);

@@ -180,6 +180,7 @@ impl Over<'_> {
                     draw(b.dy * sp, y1, y2 - y1, content, &|pen| {
                         self.entering(pen, &pane);
                         self.at_ends(pen, &pane, at);
+                        self.velocities(pen, &pane);
                     })?;
                 }
                 pane.fold = Fold::of(sy, lay);
@@ -197,6 +198,7 @@ impl Over<'_> {
                     self.entering(pen, &pane);
                     self.passage(pen, &pane);
                     self.at_ends(pen, &pane, at);
+                    self.velocities(pen, &pane);
                     self.marks(pen, &pane);
                 })?;
             }
@@ -227,6 +229,42 @@ impl Over<'_> {
             let open = (n.first - 1..n.last).any(|k| self.lay.lanes.get(k).is_some_and(Option::is_some));
             let yc = y + (a.top - da + b.top - db + 4.0) / 2.0 * sp;
             pen.plus(right - w - 0.4 * size - pw, yc - ph / 2.0, size, open);
+        }
+    }
+    /// a MIDI lane being edited (a velocity dragged, a curve drawn): drawn again on this line as it would be let go,
+    /// each bar at its new velocity (the selected notes' by as much; those under the curve, the curve's), none where
+    /// it was
+    fn velocities(&self, pen: &mut Pen, p: &Pane) {
+        use crate::layout::{lane_bars, lane_y, LANE_H, LANE_IN, LANE_RULE};
+        let Some(press) = self.ed.press.as_ref().filter(|p| p.moved && matches!(p.kind.as_str(), "velocity" | "pencil")) else { return };
+        let pencil = press.pencil.as_ref().filter(|_| press.kind == "pencil");
+        let Some(si) = pencil.map(|c| c.si).or(press.lane) else { return };
+        let Some(at) = self.lay.lanes.get(si).copied().flatten() else { return };
+        let Some(up) = p.fold.as_ref().map_or(Some(0.0), |f| f.staff_dy(si)) else { return };
+        let (sp, by) = (self.ed.sp, press.steps as i64);
+        let top = self.lay.staves[si].top - up + at;
+        let (px, py) = (|x: f64| p.ox + x * sp, |y: f64| p.oy + y * sp);
+        let (xa, xb) = (p.sy.xa, p.sy.xb);
+        // its ground, bar by bar (the first bar's from where its music starts)
+        let rules = [top + LANE_IN, top + LANE_H / 2.0, top + LANE_H - LANE_IN].map(py);
+        for mi in p.sy.m1.saturating_sub(1)..p.sy.m2.min(self.lay.measures.len()) {
+            let m = &self.lay.measures[mi];
+            let (x1, x2) = (px(if mi == 0 { m.x.max(m.first_x - 1.0) } else { m.x }).max(p.l), px(m.x + m.w).min(p.r));
+            if x2 > x1 { pen.lane_ground(x1, x2, py(top), py(top + LANE_H), rules, LANE_RULE * sp) }
+        }
+        for b in lane_bars(&self.lay.hits, self.d.staves, si).into_iter().filter(|b| b.x >= xa && b.x <= xb) {
+            let x = px(b.x);
+            if x < p.l || x > p.r { continue }
+            let now = match pencil {
+                Some(c) => c.at(b.x),
+                None => (b.sel == Some(true)).then(|| (b.vel + by).clamp(1, 127)),   // (as the drop writes it)
+            };
+            let (vy, foot) = lane_y(top, now.unwrap_or(b.vel));
+            pen.velocity(x, py(vy), py(foot), sp, now.is_some_and(|v| v != b.vel), if b.sel == Some(true) { "sel" } else { "black" });
+        }
+        if let Some(c) = pencil {
+            let pts: Vec<(f64, f64)> = c.pts.iter().map(|&(x, v)| (px(x), py(top + LANE_H - LANE_IN - v / 127.0 * (LANE_H - 2.0 * LANE_IN)))).collect();
+            pen.drawn(&pts);
         }
     }
     /// where a tick is across a line; none: not on it
