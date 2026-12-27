@@ -1,108 +1,128 @@
+<p align="center"><img src="hosts/app/installer/linux/ravel.png" width="96" alt="Ravel's icon: an R and a double barline on a staff"></p>
+
 # Ravel
 
-A score editor for your MIDI: it engraves it as pages you can edit, and writes your edits and markings back as MIDI.
-It works inside REAPER (there its action and button are called *Score Editor*) and as an app of its own, on MIDI files.
-In alpha; macOS first, Windows and Linux in testing. The site: [docs/index.html](docs/index.html).
+A score editor for your MIDI. Ravel engraves the MIDI in your DAW, or in a MIDI file, as pages you can edit, print and
+play from, and writes your edits and markings back as MIDI.
+
+It runs inside REAPER, where its action and button are called *Score Editor*, and as an app of its own on MIDI files.
+It's in alpha: macOS first, Windows and Linux in testing. The site is [docs/index.html](docs/index.html).
+
+<p align="center"><img src="docs/score.svg" width="520" alt="A page engraved by Ravel: Petite valse, for flute, clarinet, harp and strings"></p>
+
+```mermaid
+flowchart LR
+    midi["MIDI<br>REAPER's tracks or a .mid file"] -- engraved --> score["The score<br>pages you edit"]
+    score -- "notes and markings,<br>through MIDI profiles" --> midi
+    score -- export --> out["PDF, PNG, SVG,<br>MusicXML, parts"]
+```
+
+A marking sends nothing until its instrument has a MIDI profile. The profile says what it sends: a keyswitch, a CC, a
+program change, velocity. The settings a sample library needs beyond that are in
+[core/score_core/profiles/SETTINGS.md](core/score_core/profiles/SETTINGS.md).
 
 ## Install
 
 From the [releases](https://github.com/XavierGerD/ravel/releases):
 
-- `Ravel-REAPER-<version>-macOS.pkg` (macOS 10.13 or later): Ravel in REAPER. Start REAPER once before.
-- `Ravel-<version>-macOS.pkg`: the app.
-- `Ravel-REAPER-<version>-Windows.zip` (64-bit Windows): Ravel in REAPER. Unzip it, start REAPER once and close it,
-  then run `Install.cmd`; its `README.txt` says the rest.
-- `Ravel-<version>-Windows.zip` (64-bit Windows 10 or later): the app, `Ravel.exe`, which needs no install.
-- `Ravel-REAPER-<version>-Linux-x86_64.tar.gz`: Ravel in REAPER. Unpack it, start REAPER once and close it, then run
-  `./install.sh`.
-- `Ravel-<version>-Linux-x86_64.tar.gz` (GTK 4.8 or later: Debian 12, Ubuntu 23.04, Fedora 37): the app. Unpack it and
-  run `./install.sh`, or `./ravel`. To hear the score it needs a General MIDI SoundFont (`fluid-soundfont-gm`).
+| | In REAPER | The app |
+|---|---|---|
+| macOS 10.13+ | `Ravel-REAPER-<version>-macOS.pkg` | `Ravel-<version>-macOS.pkg` |
+| Windows 10+, 64-bit | `Ravel-REAPER-<version>-Windows.zip`: unzip, then run `Install.cmd` | `Ravel-<version>-Windows.zip`: unzip and open `Ravel.exe` |
+| Linux x86_64 | `Ravel-REAPER-<version>-Linux-x86_64.tar.gz`: unpack, then run `./install.sh` | `Ravel-<version>-Linux-x86_64.tar.gz`: unpack, then run `./install.sh` or `./ravel` |
 
-They aren't signed yet, so macOS blocks a downloaded package the first time: System Settings > Privacy & Security >
-Open Anyway. Windows may warn about the zip's files the same way.
+For REAPER, start it once and close it before installing. On Linux the app needs GTK 4.8 or later (Debian 12, Ubuntu
+23.04, Fedora 37), and a General MIDI SoundFont (`fluid-soundfont-gm`) to play the score.
 
-## Folders
+The packages aren't signed yet. macOS blocks one the first time you open it: allow it in System Settings > Privacy &
+Security > Open Anyway. Windows may warn about the zip's files too.
+
+## How it's built
+
+```mermaid
+flowchart TB
+    hosts["<b>hosts/</b><br>reaper: Ravel in REAPER<br>app: Ravel on a MIDI file"]
+    systems["<b>a window and its drawing for each system</b><br>macos/score_mac<br>windows/score_win<br>linux/score_linux"]
+    core["<b>core/</b><br>the editor: no DAW, no windows"]
+    hosts --> systems --> core
+    hosts --> core
+```
+
+A host depends on the core, never the core on a host, and no host on another. When a second host needs something
+from `hosts/reaper`, it moves to `core/`, or to a system's folder if it belongs to a system.
 
 ```
-core/                   the editor itself: no DAW's functions and no system's windows here
-  score_core/           the score: model, layout, drawing lists, edits, menus, keys, exports, MIDI profiles
-  score_host/           `Host`: what the core asks of a DAW
-  file_host/            `Host` with no DAW: a MIDI file, its sidecar, undo, playing
-  score_ffi/            the editor's frames, and its ScoreCore_* functions, on whatever host it's given
-  score_scene/          what every window shares: the drawing read, the view, pixels, the mouse and keys
-macos/score_mac/        the editor's window and drawing on macOS, for any host, with appkit/ (Objective-C)
-windows/score_win/      the editor's window and drawing on Windows (Direct2D), for any host
-linux/score_linux/      the editor's drawing (in software: tiny-skia), view and window's mouse and keys on Linux, for any host
-hosts/                  one folder for each DAW, and one for the app
-  app/                  Ravel on its own, on a MIDI file: appkit/ on macOS, src/win on Windows, src/linux (GTK 4) on Linux
+core/
+  score_core/       the score: model, layout, drawing, edits, menus, keys, export, MIDI profiles
+  score_host/       `Host`: what the core asks of a DAW
+  file_host/        `Host` with no DAW: a MIDI file and its .rv sidecar, undo, playback
+  score_ffi/        the editor's frames and its ScoreCore_* functions, on any host
+  score_scene/      what every window shares: the drawing, the view, the mouse and keys
+macos/score_mac/    the window and drawing on macOS, with appkit/ (Objective-C)
+windows/score_win/  the window and drawing on Windows
+linux/score_linux/  the drawing, view, mouse and keys on Linux
+hosts/
+  app/              the app: appkit/ on macOS, src/win on Windows, src/linux (GTK 4) on Linux
   reaper/
-    reaper_host/        `Host` on REAPER's API
-    reaper_mac/         the macOS extension's Rust, with extension/ (Objective-C)
-    score_view/         the Windows extension (windows/score_win in REAPER)
-    reaper_linux/       the Linux extension (linux/score_linux in a SWELL window)
-    scripts/, setup/    the action, the startup block, the fonts and the button, on Windows
-    window_spike/       an experiment with REAPER's docked windows on Windows
-assets/                 fonts
-docs/                   the site
-tests/, tools/          the tests run the editor on a fake REAPER; tests/reaper_rt runs the real one
+    reaper_host/    `Host` on REAPER's API
+    reaper_mac/     the macOS extension, with extension/ (Objective-C)
+    score_view/     the Windows extension
+    reaper_linux/   the Linux extension, in a SWELL window
+    scripts/, setup/  the action, startup block, fonts and toolbar button on Windows
+    window_spike/   an experiment with REAPER's docked windows (not in the workspace)
+assets/             the fonts: Leland, LelandText, Lucide
+docs/               the site
+tests/, tools/      the Python suites, the test runner, and scripts
 ```
 
-**The rule:** a host depends on the core, never the core on a host, nor one host on another. What a second host turns
-out to need from `hosts/reaper` moves to `core/`, or to a folder of its own if it belongs to a system.
+The crates form one Cargo workspace, so they share a `Cargo.lock` and a `target/` at the root.
 
-A MIDI profile's `settings` (what an instrument library needs beyond its markings' rules) are described in
-[core/score_core/profiles/SETTINGS.md](core/score_core/profiles/SETTINGS.md).
+Comments that name `docs/HOSTS.md`, `docs/ROADMAP.md` or `docs/MIDI_PROFILES.md` refer to working notes kept outside
+this repository.
 
-(Comments that name `docs/HOSTS.md`, `docs/ROADMAP.md` or `docs/MIDI_PROFILES.md` mean working notes kept outside this
-repository.)
+## Building
 
-## Building on macOS
+You need Rust. On macOS, also the Xcode command line tools and both targets
+(`rustup target add aarch64-apple-darwin x86_64-apple-darwin`). On Windows, Visual Studio's C++ build tools. On
+Debian or Ubuntu, `build-essential pkg-config`, plus `libgtk-4-dev libasound2-dev` for the app.
 
-With the Xcode command line tools and Rust, both macOS targets installed
-(`rustup target add aarch64-apple-darwin x86_64-apple-darwin`):
+| | In REAPER | The app |
+|---|---|---|
+| macOS | `hosts/reaper/build_mac.sh` → `hosts/reaper/dist/UserPlugins/reaper_ScoreEditor.dylib` | `hosts/app/build_mac.sh` → `hosts/app/build/Ravel.app` |
+| Windows | `hosts\reaper\install.ps1` builds and installs it | `cargo build --release --bin ravel` in `hosts\app` |
+| Linux | `hosts/reaper/build_linux.sh` → `hosts/reaper/dist/UserPlugins/reaper_ScoreEditor.so` | `cargo run --release --manifest-path hosts/app/Cargo.toml --bin ravel` |
 
-| | |
-|---|---|
-| `hosts/reaper/build_mac.sh` | the extension, `hosts/reaper/dist/UserPlugins/reaper_ScoreEditor.dylib` |
-| `hosts/reaper/install.sh` | puts that extension into REAPER (closed) |
-| `hosts/reaper/installer/macos/build_pkg.sh` | builds it and its package, in `hosts/reaper/installer/out/` |
-| `hosts/app/build_mac.sh` | the app, `hosts/app/build/Ravel.app` |
-| `hosts/app/installer/build_pkg.sh` | builds it and its package, in `hosts/app/build/` |
+On macOS and Linux, `hosts/reaper/install.sh` copies the built extension into REAPER (close REAPER first).
 
-On Windows, `hosts\reaper\install.ps1` builds the extension with Rust and installs it, and
-`hosts\reaper\installer\windows\build_zip.ps1` builds it and its zip, in `hosts\reaper\installer\out\`.
-`hosts\app\installer\windows\build_zip.ps1` builds the app (`cargo build --release --bin ravel` in `hosts\app`) and
-its zip, in `hosts\app\build\`. Both need Visual Studio's C++ build tools.
+The packages:
 
-## Building on Linux
-
-With Rust and a C toolchain (Debian, Ubuntu: `build-essential pkg-config`; for the app also
-`libgtk-4-dev libasound2-dev`):
-
-| | |
-|---|---|
-| `hosts/reaper/build_linux.sh` | the extension, `hosts/reaper/dist/UserPlugins/reaper_ScoreEditor.so` |
-| `hosts/reaper/install.sh` | puts that extension into REAPER (closed), in `~/.config/REAPER` |
-| `hosts/reaper/installer/linux/build_tar.sh` | builds it and its package, in `hosts/reaper/installer/out/` |
-| `cargo run --release --manifest-path hosts/app/Cargo.toml --bin ravel` | the app |
-| `hosts/app/installer/linux/build_tar.sh` | builds it and its package, in `hosts/app/build/` |
-
-## Releasing
-
-GitHub tests and builds every push to `main`, on macOS, Windows and Linux, and keeps the packages as the run's artifacts.
-To release, set the same `version` in `hosts/reaper/reaper_mac/Cargo.toml`, `hosts/reaper/score_view/Cargo.toml`,
-`hosts/reaper/reaper_linux/Cargo.toml` and `hosts/app/Cargo.toml`, commit, and push the tag `v<version>`: GitHub builds
-a draft release with the six packages. Once published there, it shows on the site by itself.
+| | In REAPER, into `hosts/reaper/installer/out/` | The app, into `hosts/app/build/` |
+|---|---|---|
+| macOS | `hosts/reaper/installer/macos/build_pkg.sh` | `hosts/app/installer/build_pkg.sh` |
+| Windows | `hosts\reaper\installer\windows\build_zip.ps1` | `hosts\app\installer\windows\build_zip.ps1` |
+| Linux | `hosts/reaper/installer/linux/build_tar.sh` | `hosts/app/installer/linux/build_tar.sh` |
 
 ## Tests
 
-`cargo test` in a crate runs its own. The Python suites need `lupa` and `pillow`:
+Most of the editor's tests are Rust: `cargo test` in a crate runs its own, and `core/score_ffi/tests` drives the whole
+editor on a file host and a fake DAW. The suites in `tests/test_*.py` are still Python, and need `lupa` and `pillow`:
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install lupa pillow
 .venv/bin/python tests/run.py
 ```
 
-`tests/run.py` builds the core's library, then runs the Python suites and the crates' `cargo test`: only those that
-something they read has changed for since they last passed. `-n` says what would run and why, `--all` runs everything,
-a name (`undo`, `cargo:`) only the suites with it in theirs.
+`tests/run.py` builds the core's library, then runs the Python suites and each crate's `cargo test`, but only the ones
+whose inputs changed since they last passed. `-n` shows what would run and why, `--all` runs everything, and a name
+(`undo`, `cargo:`) runs only the suites that match it. `tests/reaper_rt` has the scripts that run the editor in a real
+REAPER.
+
+## Releasing
+
+GitHub builds and tests every push to `main` on macOS, Windows and Linux, and keeps the packages as the run's
+artifacts. To release:
+
+1. Set the same `version` in `hosts/app/Cargo.toml`, `hosts/reaper/reaper_mac/Cargo.toml`,
+   `hosts/reaper/score_view/Cargo.toml` and `hosts/reaper/reaper_linux/Cargo.toml`.
+2. Commit, and push the tag `v<version>`.
+3. GitHub makes a draft release with the six packages. Publish it, and the site picks it up.
