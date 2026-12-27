@@ -12,10 +12,10 @@ use crate::render::Fonts;
 
 const BOLD: i64 = b'b' as i64;
 
-/// one cell of a row: its text (or a check box), its ink ("name": the text's colour; "warn": in
-/// yellow; else grey, lighter under the mouse), whether a press does anything, its text's indent
-/// (pixels)
-struct Cell { text: String, ink: String, check: Option<bool>, enabled: bool, indent: f64 }
+/// one cell of a row: its text (or a check box; with text too, the box before it), a radio button before its
+/// text (on or not), its ink ("name": the text's colour; "warn": in yellow; "off": greyed; else grey, lighter
+/// under the mouse), whether a press does anything, its text's indent (pixels)
+struct Cell { text: String, ink: String, check: Option<bool>, radio: Option<bool>, enabled: bool, indent: f64 }
 enum Row { Title(String), Cells(Vec<Cell>) }
 
 struct Pen<'a> { out: Vec<Value>, fonts: &'a dyn Fonts }
@@ -53,10 +53,10 @@ fn boxed(x: f64, y: f64, w: f64, h: f64) -> Value { json!({ "x": x, "y": y, "w":
 
 /// the dialog at this frame (JSON: scale, area = { x, y, w, h }, mouse = { x, y }, dim, margin,
 /// row_h, head_h, foot_h (points), title, cols = { { id, label, width } }, button = { caption,
-/// text } or none, rows = { { title } or { cells = { { text, ink, check, enabled, indent } } } },
+/// text } or none, rows = { { title } or { cells = { { text, ink, check, radio, enabled, indent } } } },
 /// stripes, empty, first, hint, warn, range (with {a}, {b}, {n}, {hint}: the hint when the rows
-/// don't all show, unless it warns)): { draw, cells = { { x, y, w, h, row, col } }, button,
-/// done, first, visible }
+/// don't all show, unless it warns), done: its button's label (Done), cancel: a button's before it): { draw,
+/// cells = { { x, y, w, h, row, col } }, button, done, cancel, first, visible }
 pub fn dialog(v: &Value, fonts: &dyn Fonts) -> Value {
     let num = |o: &Value, k: &str, d: f64| o.get(k).and_then(Value::as_f64).unwrap_or(d);
     let st = |o: &Value, k: &str| o.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
@@ -73,7 +73,7 @@ pub fn dialog(v: &Value, fonts: &dyn Fonts) -> Value {
     let rows: Vec<Row> = v.get("rows").and_then(Value::as_array).map_or(vec![], |a| a.iter().map(|r| match r.get("title").and_then(Value::as_str) {
         Some(t) => Row::Title(t.to_owned()),
         None => Row::Cells(r.get("cells").and_then(Value::as_array).map_or(vec![], |cs| cs.iter().map(|c| Cell {
-            text: st(c, "text"), ink: st(c, "ink"), check: c.get("check").and_then(Value::as_bool),
+            text: st(c, "text"), ink: st(c, "ink"), check: c.get("check").and_then(Value::as_bool), radio: c.get("radio").and_then(Value::as_bool),
             enabled: c.get("enabled").and_then(Value::as_bool).unwrap_or(false), indent: num(c, "indent", 0.0),
         }).collect())),
     }).collect());
@@ -140,18 +140,30 @@ pub fn dialog(v: &Value, fonts: &dyn Fonts) -> Value {
                     let cw = (p(c.2) * k).floor();
                     let hover = cell.enabled && inside(cx, ry, cw, row_h);
                     if hover { pen.rrect(cx + 1.0, ry + 1.0, cw - 2.0, row_h - 2.0, p(4.0), "accent_900", true) }
-                    if let Some(on) = cell.check {        // a check box
-                        let b = p(14.0);
-                        let (bx, by) = (cx + ((cw - b) / 2.0).floor(), ry + ((row_h - b) / 2.0).floor());
-                        pen.rrect(bx, by, b, b, p(3.0), if !cell.enabled { "neutral_700" } else if on { "accent" } else { "neutral_500" }, on);
-                        if on {
-                            pen.line(bx + p(3.0), by + p(7.0), bx + p(6.0), by + p(10.0), "bg");
-                            pen.line(bx + p(6.0), by + p(10.0), bx + p(11.0), by + p(4.0), "bg");
+                    // (a check box alone: in the middle; one with text, or a radio button, before the text)
+                    let b = p(14.0);
+                    let mark = cell.check.map(|on| (on, false)).or(cell.radio.map(|on| (on, true)));
+                    let alone = cell.text.is_empty() && cell.radio.is_none();
+                    let bx = if alone { cx + ((cw - b) / 2.0).floor() } else { cx + p(6.0) + cell.indent };
+                    if let Some((on, round)) = mark {
+                        let by = ry + ((row_h - b) / 2.0).floor();
+                        let ink = if !cell.enabled { "neutral_700" } else if on { "accent" } else { "neutral_500" };
+                        if round {
+                            pen.rrect(bx, by, b, b, b / 2.0, ink, false);
+                            if on { let d = p(4.0); pen.rrect(bx + d, by + d, b - 2.0 * d, b - 2.0 * d, (b - 2.0 * d) / 2.0, ink, true) }
+                        } else {
+                            pen.rrect(bx, by, b, b, p(3.0), ink, on);
+                            if on {
+                                pen.line(bx + p(3.0), by + p(7.0), bx + p(6.0), by + p(10.0), "bg");
+                                pen.line(bx + p(6.0), by + p(10.0), bx + p(11.0), by + p(4.0), "bg");
+                            }
                         }
-                    } else {
-                        let ink = match cell.ink.as_str() { "name" => "text", "warn" => "yellow", _ if hover => "accent_200", _ => "neutral_300" };
-                        let t = pen.fit(&cell.text, cw - p(12.0) - cell.indent, size14, false);
-                        pen.text(cx + p(6.0) + cell.indent, ry + ((row_h - th) / 2.0).floor(), &t, size14, ink, false);
+                    }
+                    if !alone {
+                        let ink = match cell.ink.as_str() { "name" => "text", "warn" => "yellow", "off" => "neutral_600", _ if hover => "accent_200", _ => "neutral_300" };
+                        let tx = if mark.is_some() { bx + b + p(6.0) } else { cx + p(6.0) + cell.indent };
+                        let t = pen.fit(&cell.text, cx + cw - p(6.0) - tx, size14, false);
+                        pen.text(tx, ry + ((row_h - th) / 2.0).floor(), &t, size14, ink, false);
                     }
                     if cell.enabled { cells.push(json!({ "x": cx, "y": ry, "w": cw, "h": row_h, "row": i + 1, "col": c.0 })) }
                     cx += cw;
@@ -169,14 +181,25 @@ pub fn dialog(v: &Value, fonts: &dyn Fonts) -> Value {
         hint = range.replace("{a}", &(first + 1).to_string()).replace("{b}", &(first + visible).to_string())
                     .replace("{n}", &rows.len().to_string()).replace("{hint}", &hint);
     }
+    let done = v.get("done").and_then(Value::as_str).unwrap_or("Done");
+    let (bw, bh) = (pen.measure(done, size14, false).0 + p(28.0), p(26.0));
+    let (bx, by) = (x + w - pad - bw, fy + ((foot_h - bh) / 2.0).floor());
+    let mut left = bx;
+    let cancel = match v.get("cancel").and_then(Value::as_str) {
+        Some(label) => {
+            let cw = pen.measure(label, size14, false).0 + p(28.0);
+            left = bx - p(8.0) - cw;
+            pen.button(label, left, by, cw, bh, p(4.0), size14, inside(left, by, cw, bh), false);
+            boxed(left, by, cw, bh)
+        }
+        None => Value::Null,
+    };
     let size12 = p(12.0);
     let hh = pen.measure(&hint, size12, false).1;
-    let t = pen.fit(&hint, w - 2.0 * pad - p(90.0), size12, false);
+    let t = pen.fit(&hint, (left - x - pad - p(12.0)).min(w - 2.0 * pad - p(90.0)), size12, false);
     pen.text(x + pad, fy + ((foot_h - hh) / 2.0).floor(), &t, size12, if warn { "yellow" } else { "neutral_500" }, false);
-    let (bw, bh) = (pen.measure("Done", size14, false).0 + p(28.0), p(26.0));
-    let (bx, by) = (x + w - pad - bw, fy + ((foot_h - bh) / 2.0).floor());
-    pen.button("Done", bx, by, bw, bh, p(4.0), size14, inside(bx, by, bw, bh), true);
-    json!({ "draw": pen.out, "cells": cells, "button": button, "done": boxed(bx, by, bw, bh), "first": first, "visible": visible })
+    pen.button(done, bx, by, bw, bh, p(4.0), size14, inside(bx, by, bw, bh), true);
+    json!({ "draw": pen.out, "cells": cells, "button": button, "done": boxed(bx, by, bw, bh), "cancel": cancel, "first": first, "visible": visible })
 }
 
 #[cfg(test)]

@@ -14,7 +14,9 @@ use crate::layout::Layout;
 use crate::model::Measure;
 use crate::pages::{Pages, Paper};
 use crate::{musicxml, parts, project, unmeasured};
+use crate::project::Writes;
 use crate::render::{self, Fonts};
+use score_host::Host;
 
 const PT_MM: f64 = 72.0 / 25.4;
 
@@ -193,7 +195,7 @@ pub fn name_for(title: Option<&str>, project: &str) -> String {
     let of_project = file.rsplit_once('.').filter(|(n, e)| !n.is_empty() && ["rpp", "mid", "midi"].iter().any(|x| e.eq_ignore_ascii_case(x))).map(|x| x.0);
     in_a_file(title.or(of_project).unwrap_or("Score"))
 }
-fn in_a_file(name: &str) -> String { name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect() }
+pub(crate) fn in_a_file(name: &str) -> String { name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect() }
 
 /// what was typed ("file|format"): the file without its extension, the format (None: neither is one)
 fn asked(typed: &str, pdf: bool) -> Option<(&str, String)> {
@@ -221,11 +223,80 @@ fn told(n: usize, path: &str, fmt: &str) -> String {
 /// where a format's pages are written first: its own file, or the drawing list
 fn first_file(path: &str, fmt: &str) -> String { if fmt == "svg" { format!("{path}.svg") } else if fmt == "musicxml" { path.into() } else { format!("{path}.scorelist.txt") } }
 
-/// every part written (each one's name, its first file or why not), as the notice says it
-fn told_parts(list: &[(String, Result<String, String>)]) -> String {
-    let done: Vec<&String> = list.iter().filter_map(|e| e.1.as_ref().ok()).collect();
-    let mut out = match done[..] { [] => String::new(), [one] => format!("Exported: {one}"), [first, ..] => format!("Exported: {} parts: {first} ...", done.len()) };
-    let failed: Vec<&str> = list.iter().filter(|e| e.1.is_err()).map(|e| e.0.as_str()).collect();
+/// What an export writes: the view shown (the score, or the part shown: Export...), the full score whatever is
+/// shown, every instrument's part (Export every part...), the parts chosen (their names, as parts::all gives
+/// them), or the full score and every part
+#[derive(Clone, Debug, PartialEq)]
+pub enum Subset { Shown, Score, Parts, Chosen(Vec<String>), All }
+
+impl Subset {
+    /// an act's: its "subset" ("shown", "score", "parts", "chosen" with "only", the parts' names, or "all"), else
+    /// "parts": true (every part), else the view shown
+    pub fn of(op: &Value) -> Subset {
+        match text(op, "subset") {
+            Some("score") => Subset::Score,
+            Some("parts") => Subset::Parts,
+            Some("chosen") => Subset::Chosen(op.get("only").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(String::from).collect()),
+            Some("all") => Subset::All,
+            Some(_) => Subset::Shown,
+            None if op.get("parts").is_some_and(|v| v == true) => Subset::Parts,
+            None => Subset::Shown,
+        }
+    }
+    /// ...as an act's facts say it
+    pub fn facts(&self) -> Value {
+        match self {
+            Subset::Shown => json!({ "subset": "shown" }),
+            Subset::Score => json!({ "subset": "score" }),
+            Subset::Parts => json!({ "subset": "parts" }),
+            Subset::Chosen(names) => json!({ "subset": "chosen", "only": names }),
+            Subset::All => json!({ "subset": "all" }),
+        }
+    }
+    /// whether each part's files have its name added to the file's, and what was written is told part by part
+    pub fn per_part(&self) -> bool { matches!(self, Subset::Parts | Subset::Chosen(_) | Subset::All) }
+    /// the dialog's title
+    fn title(&self) -> &'static str {
+        match self {
+            Subset::Shown => "Export the score",
+            Subset::Score => "Export the full score",
+            Subset::Parts => "Export every part",
+            Subset::Chosen(_) => "Export the parts chosen",
+            Subset::All => "Export the score and every part",
+        }
+    }
+}
+
+/// One set of files an export writes: whose (a part's name; none: the score, or the view shown), the project's
+/// settings that show it (none: as it's shown now), its files' path without their extension
+#[derive(Clone, Debug, PartialEq)]
+pub struct Job { pub name: Option<String>, pub view: Option<Writes>, pub path: String }
+
+/// what a subset writes from `path` (without its extension): the score's files there, each part's at "path - Flute"
+pub fn jobs(h: &dyn Host, subset: &Subset, path: &str) -> Result<Vec<Job>, String> {
+    // (the full score: as it's shown, unless a part is)
+    let score = || Job { name: None, view: (!parts::shown(h).is_empty()).then(|| parts::show(h, "")), path: path.to_string() };
+    let parts = |only: Option<&[String]>| -> Result<Vec<Job>, String> {
+        Ok(parts::all(h, &in_a_file)?.into_iter().filter(|(name, _)| only.is_none_or(|o| o.contains(name)))
+            .map(|(name, view)| Job { path: format!("{path} - {name}"), name: Some(name), view: Some(view) }).collect())
+    };
+    Ok(match subset {
+        Subset::Shown => vec![Job { name: None, view: None, path: path.to_string() }],
+        Subset::Score => vec![score()],
+        Subset::Parts => parts(None)?,
+        Subset::Chosen(only) => Some(parts(Some(only))?).filter(|l| !l.is_empty()).ok_or("None of the parts chosen is in the score.")?,
+        Subset::All => std::iter::once(score()).chain(parts(None)?).collect(),
+    })
+}
+
+/// every part written (each one's name, none for the score; its first file or why not), as the notice says it
+fn told_parts(list: &[(Option<String>, Result<String, String>)]) -> String {
+    let done: Vec<(&Option<String>, &String)> = list.iter().filter_map(|e| Some((&e.0, e.1.as_ref().ok()?))).collect();
+    let n = done.iter().filter(|d| d.0.is_some()).count();
+    let parts = format!("{n} part{}", if n == 1 { "" } else { "s" });
+    let what = if done.iter().any(|d| d.0.is_none()) { format!("the score and {parts}") } else { parts };
+    let mut out = match done[..] { [] => String::new(), [(_, one)] => format!("Exported: {one}"), [(_, first), ..] => format!("Exported: {what}: {first} ...") };
+    let failed: Vec<&str> = list.iter().filter(|e| e.1.is_err()).map(|e| e.0.as_deref().unwrap_or("the score")).collect();
     if let Some(Err(why)) = list.iter().map(|e| &e.1).find(|r| r.is_err()) {
         if !out.is_empty() { out += "\n" }
         out += &format!("Not exported: {} ({why})", failed.join(", "));
@@ -233,63 +304,64 @@ fn told_parts(list: &[(String, Result<String, String>)]) -> String {
     out
 }
 
+/// b's keys put into a (both objects)
+fn merge(a: &mut Value, b: Value) {
+    if let (Some(a), Value::Object(b)) = (a.as_object_mut(), b) { a.extend(b) }
+}
+
 impl Edits<'_> {
-    /// these acts by their names (None: another's). export (dir: where the project's files are, project: its
-    /// file, pdf: the macOS extension can write PDF and PNG): the answer's run is export_ask, on what
-    /// REAPER's dialog asks ({ title, captions, defaults, pdf }). export_to (typed: what it answered, pdf; sure: over
-    /// files there, else asked first): SVG
-    /// written; a PDF or PNG pages, their drawing list, and the answer's run is export_pages, on what the
-    /// extension makes them of ({ list, out, fmt, path }). exported (n: the pages it wrote, and those): the list let go.
-    /// parts (true): every instrument's part, a file each ("file - Flute"), whatever is shown; export_pages and
-    /// exported have them all: files ({ name, list, out, n }), those that failed already with why
+    /// these acts by their names (None: another's). The subset each is for: Subset::of its facts (the view shown
+    /// unless they say otherwise; "parts": true, every part).
+    /// - export (dir: where the project's files are, project: its file, pdf: the macOS extension can write PDF and
+    ///   PNG; held: the press on its item): the Export panel opened (export_panel.rs, its acts there), for the
+    ///   subset if they say one. Its Export... asks for the file (export_ask).
+    /// - export_to (typed: what it answered, "file|format", pdf; sure: over files there, else asked first): the subset's jobs
+    ///   written. SVG and MusicXML here; for PDF or PNG pages their drawing lists, and the answer's run is
+    ///   export_pages, on what the extension makes them of: { list, out, fmt, path } for one file set, { parts,
+    ///   files: [{ name, list, out, fmt }, those that failed already with why] } for one a part.
+    /// - exported (as export_pages had it, each with n: the pages written): the lists let go, the user told.
     pub(crate) fn export_act(&mut self, act: &str, op: &Value) -> Option<Result<bool, String>> {
         let pdf = op.get("pdf").is_some_and(|v| v == true);
         let word = |k: &str| text(op, k).unwrap_or("");
-        let every = op.get("parts").is_some_and(|v| v == true);
+        let subset = Subset::of(op);
         match act {
             "export" => {
                 let a = self.desk.act();
                 if !a.shown || a.pages.is_none() { self.tell("There is no score to export."); return Some(Ok(false)) }
-                let title = project::credits(a.h).into_iter().find(|c| c.0 == "title").and_then(|c| c.1).map(|t| String::from_utf8_lossy(&t).into_owned());
-                let name = name_for(title.as_deref(), word("project"));
-                let name = match parts::name(a.h).filter(|_| !every) { Some(p) => format!("{name} - {}", name_for(Some(&p), "")), None => name };
-                // (separator=|: a folder's name may have a comma)
-                self.script("export_ask", json!({ "title": if every { "Export every part" } else { "Export the score" }, "pdf": pdf, "parts": every,
-                    "captions": format!("File ({}),Format: {},separator=|,extrawidth=320", if every { "each part's name is added" } else { "without its extension" }, formats(pdf)),
-                    "defaults": format!("{}/{name}|{}", word("dir"), if pdf { "pdf" } else { "svg" }) }));
+                // (the panel: export_panel.rs. For a subset if the item says, else as it was last)
+                let what = (op.get("subset").is_some() || op.get("parts").is_some_and(|v| v == true)).then(|| subset.facts()["subset"].as_str().unwrap_or("").to_string());
+                a.ed.open_export(op.get("held").is_some_and(|v| v == true), what.as_deref(), word("dir"), word("project"), pdf);
+                a.ed.begin_press(None);                      // (the toolbar press that opened it is over)
             }
             "export_to" => {
                 let Some((path, fmt)) = asked(word("typed"), pdf) else {
-                    self.desk.act().ed.say(&format!("Give a file and one of the formats ({}).", formats(pdf)));
+                    // (the format chosen in the Export panel: only the file can be missing)
+                    let what = if op.get("fmt").is_some() { "Give a file to export to.".to_string() } else { format!("Give a file and one of the formats ({}).", formats(pdf)) };
+                    self.desk.act().ed.say(&what);
                     return Some(Ok(false))
                 };
+                let a = self.desk.act();
+                if subset.per_part() && (!a.shown || a.pages.is_none()) { self.tell("There is no score to export."); return Some(Ok(false)) }
+                let jobs = match jobs(a.h, &subset, path) { Ok(j) => j, Err(e) => { a.ed.say(&format!("Export failed: {e}")); return Some(Ok(false)) } };
                 if op.get("sure").is_none_or(|v| v != true) {
-                    let paths = if every {
-                        match parts::all(self.desk.act().h, &in_a_file) { Ok(all) => all.iter().map(|(name, _)| format!("{path} - {name}")).collect(), Err(e) => return Some(Err(e)) }
-                    } else { vec![path.to_string()] };
-                    if let Some(file) = there(paths.into_iter(), &fmt) {
-                        self.answer.insert("confirm".into(), json!({ "act": "export_to", "facts": { "typed": word("typed"), "pdf": pdf, "parts": every, "sure": true },
-                                                                     "yes": "Replace", "text": format!("{file} is there already. Replace it?") }));
+                    if let Some(file) = there(jobs.iter().map(|j| j.path.clone()), &fmt) {
+                        let mut facts = json!({ "typed": word("typed"), "pdf": pdf, "parts": subset.per_part(), "sure": true });
+                        merge(&mut facts, subset.facts());
+                        self.answer.insert("confirm".into(), json!({ "act": "export_to", "facts": facts, "yes": "Replace", "text": format!("{file} is there already. Replace it?") }));
                         return Some(Ok(false))
                     }
                 }
-                if every { return Some(self.export_parts(path, &fmt).map(|_| false)) }
-                let list = first_file(path, &fmt);
-                let done = if fmt == "musicxml" { write_musicxml(&self.desk.act(), path) } else { self.desk.export(&list, if fmt == "svg" { "svg" } else { "list" }) };
-                match done {
-                    Err(e) => self.desk.act().ed.say(&format!("Export failed: {e}")),
-                    Ok(files) if fmt == "svg" || fmt == "musicxml" => self.tell(&told(files.len(), path, &fmt)),
-                    Ok(_) => self.script("export_pages", json!({ "list": list, "out": format!("{path}.{fmt}"), "fmt": fmt, "path": path })),
-                }
+                self.export_jobs(&subset, &jobs, path, &fmt);
             }
-            "exported" if every => {
-                let list: Vec<(String, Result<String, String>)> = op.get("files").and_then(Value::as_array).into_iter().flatten().map(|f| {
+            "exported" if op.get("files").is_some_and(Value::is_array) => {
+                let list: Vec<(Option<String>, Result<String, String>)> = op.get("files").and_then(Value::as_array).into_iter().flatten().map(|f| {
                     let word = |k: &str| text(f, k).unwrap_or("").to_string();
-                    if let Some(why) = text(f, "why") { return (word("name"), Err(why.into())) }
+                    let name = text(f, "name").map(String::from);
+                    if let Some(why) = text(f, "why") { return (name, Err(why.into())) }
                     let _ = std::fs::remove_file(word("list"));
                     let n = f.get("n").and_then(Value::as_u64).unwrap_or(0);
                     let out = word("out");
-                    (word("name"), match n {
+                    (name, match n {
                         0 => Err("could the file be written?".into()),
                         n if n > 1 && word("fmt") == "png" => Ok(format!("{}-1.png", out.strip_suffix(".png").unwrap_or(&out))),
                         _ => Ok(out),
@@ -304,36 +376,68 @@ impl Edits<'_> {
                     n => self.tell(&told(n as usize, word("path"), word("fmt"))),
                 }
             }
-            _ => return None,
+            _ => return self.panel_act(act, op),
         }
         Some(Ok(false))
     }
-    /// every part laid out and written, "path - Flute" each
-    fn export_parts(&mut self, path: &str, fmt: &str) -> Result<(), String> {
+    /// REAPER's dialog asks for the file to write a subset to, in a format (the answer's run: export_ask, on { title,
+    /// captions, defaults, fields: 1, fmt, pdf, parts, subset, only }; its answer is export_to's, the format after
+    /// the file); the file offered: in the project's folder (dir), named for the title or the project's file, and
+    /// for a part shown alone, the part
+    pub(crate) fn export_ask(&mut self, subset: &Subset, fmt: &str, pdf: bool, dir: &str, project: &str) {
         let a = self.desk.act();
-        if !a.shown || a.pages.is_none() { self.tell("There is no score to export."); return Ok(()) }
-        let all = parts::all(a.h, &in_a_file)?;
-        let of = |name: &str| format!("{path} - {name}");
+        let title = project::credits(a.h).into_iter().find(|c| c.0 == "title").and_then(|c| c.1).map(|t| String::from_utf8_lossy(&t).into_owned());
+        let name = name_for(title.as_deref(), project);
+        let name = match parts::name(a.h).filter(|_| *subset == Subset::Shown) { Some(p) => format!("{name} - {}", name_for(Some(&p), "")), None => name };
+        let each = subset.per_part();
+        let shown = if fmt == "musicxml" { "MusicXML".to_string() } else { fmt.to_uppercase() };
+        // (separator=|: a folder's name may have a comma)
+        let mut on = json!({ "title": format!("{} as {shown}", subset.title()), "pdf": pdf, "parts": each, "fmt": fmt, "fields": 1,
+            "captions": format!("File ({}),separator=|,extrawidth=320", if each { "each part's name is added" } else { "without its extension" }),
+            "defaults": format!("{dir}/{name}") });
+        merge(&mut on, subset.facts());
+        self.script("export_ask", on);
+    }
+    /// each job's files written (fmt: write's, or "musicxml"), or why not: the view shown as it is, the others each
+    /// laid out for itself, in turn (the score shown after as before)
+    fn write_jobs(&mut self, jobs: &[Job], fmt: &str) -> Vec<Result<Vec<String>, String>> {
+        let how = if matches!(fmt, "svg" | "musicxml") { fmt } else { "list" };
+        let views: Vec<(Writes, String)> = jobs.iter().filter_map(|j| Some((j.view.clone()?, first_file(&j.path, fmt)))).collect();
+        let mut laid = if views.is_empty() { Vec::new() } else { self.desk.export_views(&views, how) }.into_iter();
+        jobs.iter().map(|j| match j.view {
+            Some(_) => laid.next().unwrap_or_else(|| Err("not laid out".into())),
+            None if fmt == "musicxml" => write_musicxml(&self.desk.act(), &j.path),
+            None => self.desk.export(&first_file(&j.path, fmt), how),
+        }).collect()
+    }
+    /// the jobs written, and the user told; or for PDF or PNG pages, their drawing lists given to the extension
+    fn export_jobs(&mut self, subset: &Subset, jobs: &[Job], path: &str, fmt: &str) {
+        let done = self.write_jobs(jobs, fmt);
         let own = matches!(fmt, "svg" | "musicxml");
-        let views: Vec<_> = all.iter().map(|(name, set)| (set.clone(), first_file(&of(name), fmt))).collect();
-        let done = self.desk.export_views(&views, if own { fmt } else { "list" });
-        if own {
-            let list: Vec<_> = all.into_iter().zip(done).map(|((name, _), r)| (name, r.map(|f| f.into_iter().next().unwrap_or_default()))).collect();
-            self.tell(&told_parts(&list));
-            return Ok(())
+        if !subset.per_part() {
+            match done.into_iter().next().unwrap_or_else(|| Err("nothing to export".into())) {
+                Err(e) => self.desk.act().ed.say(&format!("Export failed: {e}")),
+                Ok(files) if own => self.tell(&told(files.len(), path, fmt)),
+                Ok(_) => self.script("export_pages", json!({ "list": first_file(path, fmt), "out": format!("{path}.{fmt}"), "fmt": fmt, "path": path })),
+            }
+            return
         }
-        let files: Vec<Value> = all.iter().zip(&views).zip(done).map(|(((name, _), (_, list)), r)| match r {
-            Ok(_) => json!({ "name": name, "list": list, "out": format!("{}.{fmt}", of(name)), "fmt": fmt }),
-            Err(why) => json!({ "name": name, "why": why }),
+        if own {
+            let list: Vec<_> = jobs.iter().zip(done).map(|(j, r)| (j.name.clone(), r.map(|f| f.into_iter().next().unwrap_or_default()))).collect();
+            self.tell(&told_parts(&list));
+            return
+        }
+        let files: Vec<Value> = jobs.iter().zip(done).map(|(j, r)| match r {
+            Ok(_) => json!({ "name": j.name, "list": first_file(&j.path, fmt), "out": format!("{}.{fmt}", j.path), "fmt": fmt }),
+            Err(why) => json!({ "name": j.name, "why": why }),
         }).collect();
         self.script("export_pages", json!({ "parts": true, "files": files }));
-        Ok(())
     }
     pub(crate) fn script(&mut self, run: &str, on: Value) {
         self.answer.insert("run".into(), json!(run));
         self.answer.insert("on".into(), on);
     }
-    fn tell(&mut self, what: &str) { let a = self.desk.act(); a.ed.notice(what, 6.0, a.h.now()) }
+    pub(crate) fn tell(&mut self, what: &str) { let a = self.desk.act(); a.ed.notice(what, 6.0, a.h.now()) }
 }
 
 #[cfg(test)]
@@ -350,12 +454,27 @@ mod tests {
 
     #[test]
     fn the_parts_written_as_said() {
-        let ok = |n: &str| (n.to_string(), Ok(format!("/x/S - {n}.pdf")));
-        let no = |n: &str| (n.to_string(), Err("no room".to_string()));
+        let ok = |n: &str| (Some(n.to_string()), Ok(format!("/x/S - {n}.pdf")));
+        let no = |n: &str| (Some(n.to_string()), Err("no room".to_string()));
+        let score = |r: Result<String, String>| (None, r);
         assert_eq!(told_parts(&[ok("Flute"), ok("Oboe")]), "Exported: 2 parts: /x/S - Flute.pdf ...");
         assert_eq!(told_parts(&[ok("Flute")]), "Exported: /x/S - Flute.pdf");
         assert_eq!(told_parts(&[no("Flute"), ok("Oboe"), no("Horn")]), "Exported: /x/S - Oboe.pdf\nNot exported: Flute, Horn (no room)");
         assert_eq!(told_parts(&[no("Flute")]), "Not exported: Flute (no room)");
+        assert_eq!(told_parts(&[score(Ok("/x/S.pdf".into())), ok("Flute"), ok("Oboe")]), "Exported: the score and 2 parts: /x/S.pdf ...");
+        assert_eq!(told_parts(&[score(Ok("/x/S.pdf".into())), ok("Flute")]), "Exported: the score and 1 part: /x/S.pdf ...");
+        assert_eq!(told_parts(&[score(Err("no room".into())), ok("Flute"), no("Oboe")]), "Exported: /x/S - Flute.pdf\nNot exported: the score, Oboe (no room)");
+    }
+
+    #[test]
+    fn a_subset_from_its_facts() {
+        for s in [Subset::Shown, Subset::Score, Subset::Parts, Subset::Chosen(vec!["Flute".into(), "Oboe 2".into()]), Subset::All] {
+            assert_eq!(Subset::of(&s.facts()), s, "as said, and back");
+        }
+        assert_eq!(Subset::of(&json!({ "parts": true })), Subset::Parts, "Export every part...'s");
+        assert_eq!(Subset::of(&json!({ "subset": "score", "parts": true })), Subset::Score, "the subset first");
+        assert_eq!([Subset::of(&json!({})), Subset::of(&json!({ "subset": "what" }))], [Subset::Shown, Subset::Shown]);
+        assert_eq!([Subset::Shown, Subset::Score, Subset::Parts, Subset::Chosen(vec![]), Subset::All].map(|s| s.per_part()), [false, false, true, true, true]);
     }
 
     #[test]

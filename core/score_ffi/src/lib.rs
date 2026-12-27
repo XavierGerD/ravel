@@ -1642,8 +1642,11 @@ fn say(s: &mut State, op: &serde_json::Value) -> Result<serde_json::Value, Strin
 fn overlays(s: &mut State, op: &serde_json::Value) -> Result<serde_json::Value, String> {
     let h = host().ok_or("overlays: no host")?;
     let given = if op["how"] == "lines" { Default::default() } else {
+        let shown = op["view"]["layout"] == true;
         let tables = if s.editor().setup.is_some() {
-            score_core::setup_acts::tables(&mut StateDesk { s: &mut *s, h, shown: op["view"]["layout"] == true }, op)?
+            score_core::setup_acts::tables(&mut StateDesk { s: &mut *s, h, shown }, op)?
+        } else if s.editor().export.is_some() {
+            score_core::export_panel::tables(&mut StateDesk { s: &mut *s, h, shown }, op)?
         } else { vec![] };
         score_core::above::Given { tables, ribbon: ribbon_state(s, op, false) }
     };

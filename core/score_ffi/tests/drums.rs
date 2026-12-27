@@ -47,7 +47,13 @@ fn menu(s: &Session, at: P, pick: Option<(&str, &str)>) -> String {
     s.idle(2);
     text
 }
-fn export(s: &Session, to: &Path, fmt: &str) { s.type_in(&format!("{}|{fmt}", to.to_str().unwrap())); s.tab_menu("score", "Export"); s.win(|w| w.input = None) }
+/// exported: the Export panel opened, Export... in this format, the file typed
+fn export(s: &Session, to: &Path, fmt: &str) {
+    s.type_in(to.to_str().unwrap());
+    s.tab_menu("score", "Export");
+    s.act("export_go", json!({ "fmt": fmt }));
+    s.win(|w| w.input = None)
+}
 /// a project with nothing in it, a file imported
 fn imported(file: &Path) -> Session {
     let s = session(project(vec![]));

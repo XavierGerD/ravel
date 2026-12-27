@@ -436,8 +436,9 @@ fn opened() {
     s.tab_menu("score", 0);
     assert!(s.win(|w| w.last_menu.contains("|Export")), "the export not greyed out: {}", s.win(|w| w.last_menu.clone()));
     let to = folder("opened").join("score");
-    s.type_in(&format!("{}|svg", to.to_str().unwrap()));
+    s.type_in(to.to_str().unwrap());
     s.tab_menu("score", "Export");
+    s.act("export_go", json!({ "fmt": "svg" }));
     s.win(|w| w.input = None);
     let svg = std::fs::read_to_string(to.with_extension("svg")).unwrap_or_default();
     assert!(s.notice().unwrap_or_default().starts_with("Exported: ") && svg.matches('\u{e0a4}').count() >= 10, "the core's pages written as SVG: {:?} {}", s.notice(), svg.len());
@@ -471,14 +472,16 @@ fn exported_as_the_view_has_it() {
     s.idle(2);
     let (lay, pages) = (s.layout(), s.pages());
     let to = folder("exported").join("score");
-    s.type_in(&format!("{}|svg", to.to_str().unwrap()));
+    s.type_in(to.to_str().unwrap());
     s.tab_menu("score", "Export");
+    s.act("export_go", json!({ "fmt": "svg" }));
     s.win(|w| w.input = None);
     let svg = std::fs::read_to_string(to.with_extension("svg")).unwrap_or_default();
     assert!(svg.matches("<rect").count() > 10 && svg.contains('\u{e0a4}'), "its staves and noteheads: {}", svg.len());
     assert!(s.layout() == lay && s.pages() == pages, "the score shown as it was");
     std::fs::remove_file(to.with_extension("svg")).unwrap();
     s.tab_menu("score", "Export");
+    s.act("export_go", json!({ "fmt": "svg" }));
     assert!(!to.with_extension("svg").exists() && s.layout() == lay, "cancelled: nothing written");
 }
 

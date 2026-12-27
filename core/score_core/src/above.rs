@@ -81,7 +81,7 @@ fn shapes(op: &Value, ed: &mut Editor, lay: &Layout, win: Option<&Window>, over:
         "gutter": shown, "zoom": ed.sp / ui, "right": right, "bottom": bottom,
     })), fonts));
     if ed.radial.is_some() { take(json!({ "draw": ed.draw_radial(fonts) })) }
-    for (which, t) in &tables { take(ed.draw_setup(which, t, fonts)?) }
+    for (which, t) in &tables { take(if *which == "export" { ed.draw_export(t, fonts)? } else { ed.draw_setup(which, t, fonts)? }) }
     // (over them: a message can be said while one is open)
     if let Some(s) = ed.said.as_ref().filter(|_| ed.recording.is_none() && ed.rubato_result.is_none()) {
         match &s.title {

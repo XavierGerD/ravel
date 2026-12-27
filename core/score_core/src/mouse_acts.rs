@@ -26,6 +26,7 @@ use crate::radial_view;
 use crate::scrollbars;
 use crate::select_acts;
 use crate::setup_view;
+use crate::export_panel;
 
 /// whether an act's answer has something for the window's side to do: the score read again or laid out,
 /// a tick shown, a command run, a menu to pick from
@@ -82,7 +83,12 @@ impl Mouse<'_> {
             if !left { self.ed().change("dialog_held", Field::Bool(false))? }   // (the press that closed it, let go)
             return Ok(())
         }
-        if ed.setup.is_some() { return self.setup() }
+        if ed.setup.is_some() || ed.export.is_some() {
+            // (the right button let go meanwhile, as the score would have it: the right press that opened one isn't
+            // still down when it closes)
+            if !right && ed.right_down { self.ed().change("right_down", Field::Bool(false))? }
+            return if self.ed().setup.is_some() { self.setup() } else { self.export_panel() }
+        }
         if ed.radial.is_some() { return self.radial() }
         if self.num("wheel") != 0.0 || self.num("hwheel") != 0.0 { self.decide("wheel")?; }
         match (held, self.ed().press.is_some()) {
@@ -136,6 +142,16 @@ impl Mouse<'_> {
         match self.ed().setup_mouse(x, y, left, wheel) {
             setup_view::Act::Banner(id) => self.banner(&id),
             setup_view::Act::Cell(which, row, col) => self.act("setup_cell", json!({ "which": which, "row": row, "col": col })),
+            _ => Ok(()),
+        }
+    }
+    /// the Export panel: a cell, Export..., a button of the banner over it
+    fn export_panel(&mut self) -> Result<(), String> {
+        let (x, y, left, wheel) = (self.x, self.y, self.left(), self.num("wheel"));
+        match self.ed().export_mouse(x, y, left, wheel) {
+            export_panel::Act::Banner(id) => self.banner(&id),
+            export_panel::Act::Cell(row, col) => self.act("export_cell", json!({ "row": row, "col": col })),
+            export_panel::Act::Go => self.act("export_go", json!({})),
             _ => Ok(()),
         }
     }

@@ -41,6 +41,9 @@ macro_rules! editor {
             pub message: Option<String>,
             /// Instrument Setup's and MIDI Setup's view (setup_view.rs), the script's PV.setup's
             pub setup: Option<crate::setup_view::Setup>,
+            /// the Export panel while it's open (export_panel.rs), and what it said last (opened with next)
+            pub export: Option<crate::export_panel::Panel>,
+            pub export_choice: crate::export_panel::Choice,
             /// the banner's buttons where they were last drawn (above.rs), each with its id
             pub banner: Vec<(String, crate::setup_view::Cell)>,
             /// recorded rubato as shown (rubato_view.rs): the recording going on, as last answered
@@ -92,7 +95,7 @@ macro_rules! editor {
             pub frame: crate::frame::Frame,
         }
         impl Default for Editor {
-            fn default() -> Self { Editor { $( $name: $default, )* version: 0, passage: None, mark: None, dialog: None, last_dialog: None, said: None, notice: None, message: None, setup: None, banner: vec![], recording: None, rubato_result: None, others: Default::default(), radial: None, menu: vec![],
+            fn default() -> Self { Editor { $( $name: $default, )* version: 0, passage: None, mark: None, dialog: None, last_dialog: None, said: None, notice: None, message: None, setup: None, export: None, export_choice: Default::default(), banner: vec![], recording: None, rubato_result: None, others: Default::default(), radial: None, menu: vec![],
                                  ribbon_tab: "layout".into(), ribbon: Default::default(), palette_drawn: None, lyric: None, press: None, hand: None, held: None, lift: None, room: None, clip: None, score_key: None, drag: None, staff_extents: Default::default(), focus: None, playing: Default::default(), frame: Default::default() } }
         }
         impl Editor {
@@ -330,6 +333,9 @@ impl Editor {
         }
         if let Some(v) = self.setup_value() {
             let _ = write!(o, "setup={},", crate::wire::lua(&v).trim_start_matches("return "));
+        }
+        if let Some(p) = &self.export {
+            let _ = write!(o, "export={},", crate::wire::lua(&p.value()).trim_start_matches("return "));
         }
         let _ = write!(o, "ribbon_tab={},", crate::wire::lua(&serde_json::json!(self.ribbon_tab)).trim_start_matches("return "));
         if self.focus.is_some() { o.push_str("focus=true,") }
