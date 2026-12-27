@@ -851,7 +851,7 @@ fn open(cmd: c_int, section: c_int) -> R<()> {
 /// a frame of it; once its window is closed, or it went wrong (said to the user, and in the log), it's closed
 extern "C" fn frame() {
     let id = RUNNING.get();
-    if id == 0 { return }
+    if id == 0 || modal() { return }
     // (its action, for when an error of its own loses the rest)
     let action = APPS.with(|a| a.borrow().get(&id).map(|a| (a.cmd, a.section)));
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_app(id, App::frame)));
@@ -896,6 +896,10 @@ pub extern "C" fn ScoreCore_Run(cmd: c_int, section: c_int) -> bool {
 pub extern "C" fn ScoreCore_Startup(cmd: c_int) {
     if super::action::command() == 0 { started(cmd) }
 }
+/// a dialog of REAPER's is up (macOS's extension says: ScoreEditor_Modal), its timer still running under it: as a project
+/// loads, its warning about plug-ins it hasn't comes before the project is all there, and a score read then is laid out
+/// wrong (its staves' room kept with the project too). The editor waits: it isn't opened, nor a frame run, till it's closed
+pub(crate) fn modal() -> bool { shell!(c"ScoreEditor_Modal", fn() -> bool,) == Some(true) }
 /// whether the editor is open
 pub fn running() -> bool { RUNNING.get() != 0 }
 /// the editor closed, if it's open (in the middle of something: once that's done)
