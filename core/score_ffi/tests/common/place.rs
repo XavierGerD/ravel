@@ -141,6 +141,51 @@ impl Placed {
         let up = match m["staff"].as_u64() { Some(i) if m["kind"] != "tempo" => self.staff_dy(&sy, i as usize).unwrap_or(0.0), _ => 0.0 };
         (r.4 + x * self.sp, r.5 + (y - up) * self.sp)
     }
+    /// where a line draws what's across its staves (a beam): staff i's dy from its top to its foot, in between from
+    /// one shown staff's to the next's (render.rs's Fold)
+    pub fn across(&self, sy: &Value, y: f64) -> f64 {
+        let staves = list(&self.lay["staves"]);
+        let (mut ax, mut ad) = (vec![num(&staves[0]["top"]) - 0.25], vec![0.0]);
+        for (i, st) in staves.iter().enumerate() {
+            let Some(d) = self.staff_dy(sy, i + 1) else { continue };
+            let top = num(&st["top"]);
+            ax.extend([top - 0.25, top + 4.25]);
+            ad.extend([d, d]);
+        }
+        if y <= ax[0] { return ad[0] }
+        (1..ax.len()).find(|&k| y < ax[k]).map_or(*ad.last().unwrap(), |k| ad[k - 1] + (ad[k] - ad[k - 1]) * (y - ax[k - 1]) / (ax[k] - ax[k - 1]))
+    }
+    /// a point of a beam's or a flag's as it's drawn, with this staff (from 1; its notes all crossed: the other one),
+    /// at t of the way along a beam across the staves (its bm)
+    pub fn beam_screen(&self, m: &Value, staff: usize, x: f64, y: f64, t: f64) -> P {
+        let sy = self.system_of(x);
+        let r = self.system_rect(&sy);
+        let up = if m["bm"].is_null() { self.staff_dy(&sy, staff).unwrap_or(0.0) } else {
+            let (a, b) = (self.across(&sy, num(&m["bm"][0])), self.across(&sy, num(&m["bm"][1])));
+            a + (b - a) * t
+        };
+        (r.4 + x * self.sp, r.5 + (y - up) * self.sp)
+    }
+}
+impl Session {
+    /// the staff a beam or flag is drawn with (from 1): those whose notes all cross, the other one
+    pub fn drawn_staff(&self, m: &Value) -> usize {
+        let staff = num(&m["staff"]) as usize;
+        if !m["bm"].is_null() { return staff }
+        let first = self.find(json!({ "staff": staff, "tick": m["tick"] })).into_iter().next();
+        (staff as i64 + first.map_or(0, |h| h["ev"]["cross"].as_i64().unwrap_or(0))) as usize
+    }
+    /// a beam's or flag's end (from 1) in the window, as it's drawn
+    pub fn anchor_screen(&self, m: &Value, k: usize) -> P {
+        let a: Vec<f64> = list(&m["anchors"]).iter().map(num).collect();
+        self.placed().beam_screen(m, self.drawn_staff(m), a[2 * k - 2], a[2 * k - 1], (k - 1) as f64 / ((a.len() / 2).max(2) - 1) as f64)
+    }
+    /// its middle, where it's hit, as it's drawn
+    pub fn beam_middle(&self, m: &Value) -> P {
+        let h: Vec<f64> = list(&m["hit"]).iter().map(num).collect();
+        let (x, y) = if h.len() == 4 { ((h[0] + h[2]) / 2.0, (h[1] + h[3]) / 2.0) } else { ((num(&m["x1"]) + num(&m["x2"])) / 2.0, (num(&m["y1"]) + num(&m["y2"])) / 2.0) };
+        self.placed().beam_screen(m, self.drawn_staff(m), x, y, 0.5)
+    }
 }
 /// the staves a line hides (from 1)
 pub fn hidden(sy: &Value) -> Vec<usize> {

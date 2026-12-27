@@ -1,0 +1,86 @@
+//! Notes put in by note input, without the window's mouse (core/score_core/src/input_acts.rs): a typed note over what
+//! was there, one of voice 2 added, a grace note, a rest, a note far from any item. And lengths and ties across items
+//! (value_acts.rs): a tie into the next item, a value running into it.
+mod common;
+use common::*;
+
+/// a track's items and their notes ("pos+len[ unlooped] start-end:pitch[v2][*]"), the undo steps since, its grace notes
+fn done(s: &Session, steps: usize) -> String {
+    let mut o: Vec<String> = s.h.items(s.track(0)).unwrap().iter().map(|it| {
+        let (clip, _) = it.take.unwrap();
+        let mut l: Vec<String> = notes_of(s.h, clip).iter().map(|x| format!("{}-{}:{}{}{}", x.s, x.e, x.p, if x.chan == 1 { "v2" } else { "" }, if x.sel { "*" } else { "" })).collect();
+        l.sort();
+        format!("{}+{}{} {}", it.pos, it.len, if it.loop_src == 0.0 { " unlooped" } else { "" }, l.join(" "))
+    }).collect();
+    o.extend(s.undo()[steps..].iter().map(|n| format!("Score Editor: {n}")));
+    let grace = s.clip_data(0, 0, "grace");
+    o.join("; ") + &if grace.is_empty() { String::new() } else { format!("; grace {grace}") }
+}
+/// note input on the staff from a tick, a value, a voice, a grace note next: then a letter's act, or a rest's
+fn enter(s: &Session, tick: i64, ticks: i64, voice: Option<i64>, grace: bool, act: &str, facts: Value) {
+    for (k, v) in [("input", json!(true)), ("caret", json!(tick)), ("caret_staff", json!(1)), ("dur", json!(ticks)), ("dots", json!(0)), ("last_pitch", facts.get("pitch").cloned().unwrap_or(json!(72))),
+                   ("tuplet", Value::Null), ("voice", voice.map_or(Value::Null, |v| json!(v))), ("grace_next", json!(grace))] { s.set(k, v) }
+    s.act(act, facts);
+    assert_eq!(s.message(), None);
+}
+
+#[test]
+fn notes_put_in() {
+    let _one = alone();
+    let letter = |l: &str, p: i32| json!({ "letter": l, "pitch": p });
+    let cases: [(&str, &dyn Fn(&Session), &str); 5] = [
+        ("a letter's note over what was there", &|s| enter(s, 480, 960, None, false, "letter", letter("e", 64)), "0+2 0-480:60 480-1440:64*; Score Editor: insert note"),
+        ("one of voice 2 added to what's there", &|s| enter(s, 480, 960, Some(2), false, "letter", letter("e", 64)), "0+2 0-960:60 480-1440:64v2* 960-1920:62; Score Editor: insert note"),
+        ("a grace note before the caret", &|s| enter(s, 960, 960, None, true, "letter", letter("e", 64)), "0+2 0-960:60 840-960:64* 960-1920:62; Score Editor: grace note; grace 840:a"),
+        ("a rest", &|s| enter(s, 480, 480, None, false, "rest", json!({})), "0+2 0-480:60 960-1920:62; Score Editor: rest"),
+        ("a note far from any item: a new item over its bar (QN 40 to 44), unlooped", &|s| enter(s, 41 * Q, 480, None, false, "letter", letter("g", 67)),
+         "0+2 0-960:60 960-1920:62; 20+2 unlooped 960-1440:67*; Score Editor: insert note"),
+    ];
+    for (what, f, want) in cases {
+        let s = Session::new(project(vec![track("Violin", vec![item(0.0, 2.0, &[n(0, Q, 60).vel(90), n(Q, 2 * Q, 62).vel(90)])])]));
+        s.idle(2);
+        let looped = s.h.items(s.track(0)).unwrap()[0].id;
+        s.h.item_set(looped, "B_LOOPSRC", 1.0);
+        let steps = s.undo().len();
+        f(&s);
+        assert_eq!(done(&s, steps), want, "{what}");
+    }
+}
+
+/// a piano's two items of two seconds one after the other (QN 0 to 4, 4 to 8)
+fn two_items(first: &[N], second: &[N]) -> Session {
+    let s = Session::new(project(vec![track("Piano", vec![item(0.0, 2.0, first), item(2.0, 2.0, second)])]));
+    s.idle(3);
+    s
+}
+/// each item's notes and length, and the last undo step
+fn items(s: &Session) -> String {
+    let mut o: Vec<String> = s.h.items(s.track(0)).unwrap().iter().map(|it| {
+        let l: Vec<String> = notes_of(s.h, it.take.unwrap().0).iter().map(|x| format!("{}-{}:{}", x.s, x.e, x.p)).collect();
+        format!("{} len {}", l.join(" "), it.len)
+    }).collect();
+    o.push(s.undo().last().map_or(String::new(), |n| format!("Score Editor: {n}")));
+    o.join(" | ")
+}
+fn act(s: &Session, name: &str, facts: Value) { s.act(name, facts); s.idle(2) }
+
+#[test]
+fn lengths_and_ties_across_items() {
+    let _one = alone();
+    let s = two_items(&[n(3 * Q, 4 * Q, 60).vel(90).sel()], &[n(0, Q, 60).vel(90), n(Q, 2 * Q, 62).vel(90)]);
+    act(&s, "tie", json!({}));
+    assert_eq!(items(&s), "2880-4800:60 len 2.5 | 960-1920:62 len 2 | Score Editor: tie", "a tie into the next item: it made longer, the tied note in it");
+    let s = two_items(&[n(3 * Q, 4 * Q, 60).vel(90).sel()], &[]);
+    act(&s, "value", json!({ "dur": 1920 }));
+    let said = s.notice().unwrap_or_default();
+    assert!(items(&s).starts_with("2880-4800:60 len 2 |") && said.starts_with("The new value runs into the next item"), "a value running into the next item: as long as it was, said: {} {said}", items(&s));
+    // (an 8th tied to a half over beat 3: that one selected on its own, made a whole)
+    let s = two_items(&[n(1440, 4 * Q, 60).vel(90).sel()], &[]);
+    let ticks: Vec<i64> = s.find(json!({})).iter().map(|h| h["ev"]["tick"].as_i64().unwrap()).collect();
+    assert_eq!(ticks, [1440, 1920]);
+    s.set("piece_tick", json!(1920));
+    s.idle(2);
+    act(&s, "value", json!({ "dur": 3840 }));
+    let said = s.notice().unwrap_or_default();
+    assert!(items(&s).starts_with("1440-5760:60 len 2 |") && said.starts_with("The new value runs into the next item"), "a tied note's last piece's: the same: {} {said}", items(&s));
+}
