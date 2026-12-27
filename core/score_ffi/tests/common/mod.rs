@@ -286,6 +286,11 @@ pub struct Window {
     /// REAPER's resource folder; a trackpad's pinch since the last frame (none: no extension for it) and how often it was
     /// read; its toolbar's button put in or taken out (the same); the pages handed over to export (the same)
     pub resources: String, pub pinch: Option<f64>, pub pinches: usize, pub toolbar: Option<String>, pub exports: Option<Vec<Export>>,
+    /// the videos started (the extension's encoder: none, unless this is set), and what its progress says next, in
+    /// turn (none left: done, the file written; Cancel: cancelled)
+    pub videos: Option<Vec<Video>>, pub video_steps: std::collections::VecDeque<f64>, pub video_cancelled: bool,
+    /// the native view locked or not, as last told (none: never)
+    pub locked: Option<bool>,
     pub shortcut_for: Option<i32>,
     /// what the frames read, when it's counted (`count_reads`)
     pub reads: Option<Vec<String>>,
@@ -293,6 +298,9 @@ pub struct Window {
 /// pages handed over for a PDF or PNG: the drawing list, where to, its format
 #[derive(Clone, Debug)]
 pub struct Export { pub list: String, pub out: String, pub fmt: String }
+/// a video started: its drawing list's text and its film's, its sound's file, where it goes
+#[derive(Clone, Debug, PartialEq)]
+pub struct Video { pub list: String, pub film: String, pub wav: String, pub out: String }
 /// a dialog as it was asked
 #[derive(Clone, Debug, Default)]
 pub struct Asked { pub title: String, pub captions: Vec<String>, pub defaults: Vec<String> }
@@ -303,7 +311,7 @@ impl Window {
                  clipboard: String::new(), commands: vec![], console: String::new(), boxes: vec![], attached: false, can_attach: true, can_open: true, rect: [0; 4],
                  view: [0.0, 0.0, 8.0], moved: false, panning: false, pan: None, scene: String::new(), overlay: String::new(), lines: HashMap::new(), sent: vec![],
                  calls: HashMap::new(), host: None,
-                 now: 0.0, still: false, draws: 0, opened: Value::Null, resources: String::new(), pinch: None, pinches: 0, toolbar: None, exports: None, shortcut_for: None, reads: None }
+                 now: 0.0, still: false, draws: 0, opened: Value::Null, resources: String::new(), pinch: None, pinches: 0, toolbar: None, exports: None, videos: None, video_steps: Default::default(), video_cancelled: false, locked: None, shortcut_for: None, reads: None }
     }
     fn count(&mut self, what: &'static str) { *self.calls.entry(what).or_default() += 1 }
     pub fn called(&self, what: &str) -> usize { self.calls.get(what).copied().unwrap_or(0) }
@@ -377,6 +385,7 @@ unsafe extern "C" fn get_view(x: *mut f64, y: *mut f64, sp: *mut f64, moved: *mu
     })
 }
 extern "C" fn panning() -> bool { window(|w| w.panning) }
+extern "C" fn set_locked(on: bool) { window(|w| w.locked = Some(on)) }
 unsafe extern "C" fn set_scene(t: *const c_char) { let t = text(t); window(|w| { w.count("SetScene"); w.scene = t }) }
 unsafe extern "C" fn set_overlay(t: *const c_char) { let t = text(t); window(|w| { w.count("SetOverlay"); w.overlay = t }) }
 unsafe extern "C" fn set_line(id: c_int, t: *const c_char) { let t = text(t); window(|w| { w.count("SetLine"); w.lines.insert(id, t); w.sent.push(id) }) }
@@ -412,6 +421,22 @@ unsafe extern "C" fn export(list: *const c_char, out: *const c_char, fmt: *const
     window(|w| if let Some(l) = &mut w.exports { l.push(e) });
     1
 }
+unsafe extern "C" fn video_start(list: *const c_char, film: *const c_char, wav: *const c_char, out: *const c_char) -> c_int {
+    let read = |p| std::fs::read_to_string(text(p)).unwrap_or_default();
+    let v = Video { list: read(list), film: read(film), wav: text(wav), out: text(out) };
+    window(|w| { w.video_cancelled = false; w.videos.as_mut().unwrap().push(v) });
+    1
+}
+extern "C" fn video_progress() -> f64 {
+    window(|w| {
+        if w.video_cancelled { return -2.0 }
+        let p = w.video_steps.pop_front().unwrap_or(2.0);
+        if p == 2.0 { std::fs::write(&w.videos.as_ref().unwrap().last().unwrap().out, b"mp4").unwrap() }
+        p
+    })
+}
+extern "C" fn video_cancel() { window(|w| w.video_cancelled = true) }
+extern "C" fn video_error() -> *const c_char { give("the disk is full".into()) }
 /// REAPER's own dialog (export's): the next one's fields typed, as the editor's dialogs have them; nothing typed: cancelled
 unsafe extern "C" fn user_inputs(title: *const c_char, _: c_int, captions: *const c_char, out: *mut c_char, n: c_int) -> bool {
     let asked = Asked { title: text(title), captions: text(captions).split(',').map(String::from).collect(), defaults: vec![text(out)] };
@@ -435,6 +460,7 @@ unsafe extern "C" fn get(name: *const c_char) -> *mut c_void {
         b"ScoreView_SetView" => set_view as *mut c_void,
         b"ScoreView_GetView" => get_view as *mut c_void,
         b"ScoreView_Panning" => panning as *mut c_void,
+        b"ScoreView_SetLocked" => set_locked as *mut c_void,
         b"ScoreView_SetScene" => set_scene as *mut c_void,
         b"ScoreView_SetOverlay" => set_overlay as *mut c_void,
         b"ScoreView_SetLine" => set_line as *mut c_void,
@@ -449,6 +475,10 @@ unsafe extern "C" fn get(name: *const c_char) -> *mut c_void {
         b"ScoreEditor_Pinch" if window(|w| w.pinch.is_some()) => pinch as *mut c_void,
         b"ScoreEditor_ToolbarButton" if window(|w| w.toolbar.is_some()) => toolbar_button as *mut c_void,
         b"ScoreEditor_Export" if window(|w| w.exports.is_some()) => export as *mut c_void,
+        b"ScoreEditor_VideoStart" if window(|w| w.videos.is_some()) => video_start as *mut c_void,
+        b"ScoreEditor_VideoProgress" if window(|w| w.videos.is_some()) => video_progress as *mut c_void,
+        b"ScoreEditor_VideoCancel" if window(|w| w.videos.is_some()) => video_cancel as *mut c_void,
+        b"ScoreEditor_VideoError" if window(|w| w.videos.is_some()) => video_error as *mut c_void,
         b"GetUserInputs" => user_inputs as *mut c_void,
         b"GetMainHwnd" => main_window as *mut c_void,
         b"SectionFromUniqueID" => section_of as *mut c_void,

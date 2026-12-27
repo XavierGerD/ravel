@@ -56,6 +56,7 @@ pub mod scroll;
 pub mod scrollbars;
 pub mod sel_mark;
 pub mod view_dialog;
+pub mod video;
 pub mod messages;
 pub mod moved_bars;
 pub mod moved_marks;

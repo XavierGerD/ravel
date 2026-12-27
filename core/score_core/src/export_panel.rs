@@ -18,15 +18,32 @@ use crate::setup_view::{Cell, Table};
 /// the columns: what a row is for, then its choices
 const COLS: [(&str, i64); 6] = [("label", 96), ("a", 150), ("b", 150), ("c", 150), ("d", 150), ("e", 150)];
 /// the formats, as the dialog's answer names them, and as the panel does
-const FORMATS: [(&str, &str); 4] = [("svg", "SVG"), ("pdf", "PDF"), ("png", "PNG"), ("musicxml", "MusicXML")];
+const FORMATS: [(&str, &str); 5] = [("svg", "SVG"), ("pdf", "PDF"), ("png", "PNG"), ("musicxml", "MusicXML"), ("video", "Video")];
 
 /// what the panel says: the format, what's written (Subset::of's word: shown, score, parts, chosen, all), the
-/// parts chosen (by name, as parts::all gives them; kept when another subset is picked)
+/// parts chosen (by name, as parts::all gives them; kept when another subset is picked); for a video, what it
+/// follows (video.rs's Follow: "page" or "system") and whether the cursor shows
 #[derive(Clone, Debug, PartialEq)]
-pub struct Choice { pub fmt: String, pub what: String, pub chosen: Vec<String> }
+pub struct Choice { pub fmt: String, pub what: String, pub chosen: Vec<String>, pub follow: String, pub cursor: bool }
 
 impl Default for Choice {
-    fn default() -> Self { Choice { fmt: "pdf".into(), what: "shown".into(), chosen: vec![] } }
+    fn default() -> Self { Choice { fmt: "pdf".into(), what: "shown".into(), chosen: vec![], follow: "page".into(), cursor: true } }
+}
+
+/// a video being exported, as its modal shows it: its title, what it's doing, how far the video it's on is (0 to 1;
+/// none: not begun), the left button as last seen (a press on Cancel: when it goes down)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Progress { pub title: String, pub text: String, pub done: Option<f64>, pub left: bool }
+
+/// what can be written besides SVG and MusicXML: PDF and PNG (the macOS extension), a video (the extension in
+/// REAPER, whose render gives its sound)
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Can { pub pdf: bool, pub video: bool }
+
+impl Can {
+    fn fmt(&self, id: &str) -> bool {
+        match id { "pdf" | "png" => self.pdf, "video" => self.video, _ => true }
+    }
 }
 
 impl Choice {
@@ -41,22 +58,25 @@ impl Choice {
             _ => Subset::Score,
         }
     }
-    /// its format, one that can be written (pdf: the macOS extension can write PDF and PNG)
-    fn fmt_for(&self, pdf: bool) -> &str { if !pdf && matches!(self.fmt.as_str(), "pdf" | "png") { "svg" } else { &self.fmt } }
+    /// its format, one that can be written (else SVG)
+    pub fn fmt_for(&self, can: Can) -> &str { if can.fmt(&self.fmt) { &self.fmt } else { "svg" } }
+    /// a video's: what it follows, and whether the cursor shows
+    pub fn follow(&self) -> crate::video::Follow { if self.follow == "system" { crate::video::Follow::System } else { crate::video::Follow::Page } }
 }
 
 /// the panel open: its table as drawn (and the left button as last seen), Cancel as drawn, what it says, what the
-/// menu item told (where the project's files are, its file, whether PDF and PNG can be written), a press on a
-/// banner's button over it (held: nothing under it sees it)
+/// menu item told (where the project's files are, its file, what can be written), a press on a banner's button
+/// over it (held: nothing under it sees it)
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Panel { pub table: Table, pub cancel: Option<Cell>, pub choice: Choice, pub dir: String, pub project: String, pub pdf: bool,
+pub struct Panel { pub table: Table, pub cancel: Option<Cell>, pub choice: Choice, pub dir: String, pub project: String, pub can: Can,
                    pub banner_left: bool, pub banner_held: bool }
 
 impl Panel {
-    /// as the script reads it: { fmt, what, chosen, cells, done, cancel }
+    /// as the script reads it: { fmt, what, chosen, follow, cursor, cells, done, cancel }
     pub fn value(&self) -> Value {
         let cell = |c: &Cell| json!({ "x": c.x, "y": c.y, "w": c.w, "h": c.h, "row": c.row, "col": c.col });
-        let mut v = json!({ "fmt": self.choice.fmt, "what": self.choice.what, "chosen": self.choice.chosen,
+        let mut v = json!({ "fmt": self.choice.fmt, "what": self.choice.what, "chosen": self.choice.chosen, "follow": self.choice.follow,
+                            "cursor": self.choice.cursor,
                             "cells": self.table.cells.iter().map(cell).collect::<Vec<_>>() });
         if let Some(d) = &self.table.done { v["done"] = cell(d) }
         if let Some(c) = &self.cancel { v["cancel"] = cell(c) }
@@ -81,14 +101,48 @@ impl Editor {
     }
     /// the panel opened (left: the button down as it opens, the press that opened it; what: the subset it's for,
     /// else as it was last), with what the menu item told
-    pub fn open_export(&mut self, left: bool, what: Option<&str>, dir: &str, project: &str, pdf: bool) {
+    pub fn open_export(&mut self, left: bool, what: Option<&str>, dir: &str, project: &str, can: Can) {
         let mut choice = self.export_choice.clone();
         if let Some(w) = what { choice.what = w.into() }
-        if !pdf && matches!(choice.fmt.as_str(), "pdf" | "png") { choice.fmt = "svg".into() }
+        choice.fmt = choice.fmt_for(can).into();
         let table = Table { down: left, ..Table::default() };
-        self.put_export(Some(Panel { table, choice, dir: dir.into(), project: project.into(), pdf, ..Panel::default() }));
+        self.put_export(Some(Panel { table, choice, dir: dir.into(), project: project.into(), can, ..Panel::default() }));
     }
     pub fn close_export(&mut self) { self.put_export(None) }
+    /// a video being exported: how far it is, as its modal shows it (none: it's done)
+    pub fn video_progress(&mut self, p: Option<Progress>) {
+        let left = self.video.as_ref().is_some_and(|v| v.left);
+        let p = p.map(|p| Progress { left, ..p });
+        if self.video != p { self.video = p; self.version += 1 }
+    }
+    /// ...its modal (at: above.rs's place: the window's scale, its size and the mouse), over everything: the window
+    /// dimmed, in its middle what's being exported, how far, Cancel
+    pub fn video_modal(&self, at: &Value, fonts: &dyn Fonts) -> Option<Value> {
+        let p = self.video.as_ref()?;
+        let n = |k: &str| at.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        let mut box_at = at.clone();
+        box_at["x"] = json!(0);
+        box_at["y"] = json!(0);
+        box_at["title"] = json!(p.title);
+        box_at["text"] = json!(p.text);
+        box_at["progress"] = json!(p.done.unwrap_or(0.0));
+        box_at["buttons"] = json!([["video_cancel", "Cancel"]]);
+        let mut r = crate::dialogs::popup(&box_at, fonts);
+        let mut draw = vec![json!(["rect", 0, 0, n("w"), n("h"), "black", 0.45])];
+        draw.extend(r["draw"].as_array().cloned().unwrap_or_default());
+        r["draw"] = json!(draw);
+        Some(r)
+    }
+    /// ...the mouse while it shows (nothing under it sees it): a press on Cancel cancels it (the act video_cancel)
+    pub fn video_mouse(&mut self, x: f64, y: f64, left: bool) -> Act {
+        let Some(p) = self.video.as_mut() else { return Act::None };
+        let pressed = left && !p.left;
+        p.left = left;
+        match self.banner.iter().find(|(id, b)| id == "video_cancel" && b.inside(x, y)) {
+            Some(_) if pressed => Act::Banner("video_cancel".into()),
+            _ => Act::None,
+        }
+    }
     /// what it says, changed so (nothing, when it isn't open)
     pub fn export_choose(&mut self, f: impl FnOnce(&mut Choice)) {
         let Some(mut p) = self.export.clone() else { return };
@@ -160,9 +214,10 @@ impl Editor {
     }
 }
 
-/// what a cell picks: a format, a subset (Subset::of's word), a part chosen or not
+/// what a cell picks: a format, a subset (Subset::of's word), a part chosen or not, what a video follows, its
+/// cursor shown or not
 #[derive(Clone, Debug, PartialEq)]
-enum Pick { Fmt(&'static str), What(&'static str), Part(String) }
+enum Pick { Fmt(&'static str), What(&'static str), Part(String), Follow(&'static str), Cursor }
 
 /// one row: its cells (setup.rs's), and what a press on each picks
 type Row = (Value, Vec<Option<Pick>>);
@@ -170,17 +225,24 @@ type Row = (Value, Vec<Option<Pick>>);
 fn label(t: &str) -> Value { json!({ "text": t, "ink": "name" }) }
 
 /// the panel's rows (part: the name of the part shown; parts: every part's name)
-fn rows(c: &Choice, pdf: bool, part: Option<&str>, parts: &[String]) -> Vec<Row> {
+fn rows(c: &Choice, can: Can, part: Option<&str>, parts: &[String]) -> Vec<Row> {
     let mut out = Vec::new();
-    let fmt = c.fmt_for(pdf);
+    let fmt = c.fmt_for(can);
     let mut cells = vec![label("Format")];
     let mut picks = vec![None];
     for (id, name) in FORMATS {
-        let can = pdf || !matches!(id, "pdf" | "png");
-        cells.push(json!({ "text": name, "radio": fmt == id, "enabled": can, "ink": if can { "" } else { "off" } }));
-        picks.push(can.then_some(Pick::Fmt(id)));
+        let on = can.fmt(id);
+        cells.push(json!({ "text": name, "radio": fmt == id, "enabled": on, "ink": if on { "" } else { "off" } }));
+        picks.push(on.then_some(Pick::Fmt(id)));
     }
     out.push((json!({ "cells": cells }), picks));
+    // (a video's: the page or the line it's on, filling the picture; the cursor over it)
+    if fmt == "video" {
+        let page = c.follow != "system";
+        out.push((json!({ "cells": [label("Follow"), { "text": "Page", "radio": page, "enabled": true }, { "text": "System", "radio": !page, "enabled": true }] }),
+                  vec![None, Some(Pick::Follow("page")), Some(Pick::Follow("system"))]));
+        out.push((json!({ "cells": [label("Cursor"), { "text": "Show the cursor", "check": c.cursor, "enabled": true }] }), vec![None, Some(Pick::Cursor)]));
+    }
 
     let what = match c.subset(part.is_some()) { Subset::Shown => "shown", Subset::Score => "score", Subset::Parts => "parts", Subset::Chosen(_) => "chosen", Subset::All => "all" };
     let mut choices: Vec<(&'static str, String)> = vec![];
@@ -212,11 +274,17 @@ fn rows(c: &Choice, pdf: bool, part: Option<&str>, parts: &[String]) -> Vec<Row>
 }
 
 /// what the panel says under its rows
-fn hint(c: &Choice, pdf: bool, part: bool, name: &str) -> String {
+fn hint(c: &Choice, can: Can, part: bool, name: &str) -> String {
     let s = c.subset(part);
+    let fmt = c.fmt_for(can);
     if matches!(s, Subset::Chosen(ref l) if l.is_empty()) { return "Check the parts to export.".into() }
-    if s.per_part() { return format!("Each part's name is added to the file's: {name} - Flute.{}", c.fmt_for(pdf)) }
-    if !pdf { return "PDF and PNG need the macOS extension.".into() }
+    if s.per_part() {
+        let each = format!("Each part's name is added to the file's: {name} - Flute.{}", crate::export::ext(fmt));
+        return if fmt == "video" { format!("{each}. Each part's video has its sound alone.") } else { each }
+    }
+    if fmt == "video" { return "A 4K video of the pages as the music plays, its sound rendered by REAPER.".into() }
+    if !can.pdf { return "PDF and PNG need the macOS extension.".into() }
+    if !can.video { return "Video needs REAPER and the macOS extension.".into() }
     "Export... asks where the file goes.".into()
 }
 
@@ -232,11 +300,11 @@ impl Edits<'_> {
     fn panel_table(&mut self) -> Result<Value, String> {
         let p = self.desk.act().ed.export.clone().ok_or("export: the panel isn't open")?;
         let (all, part) = self.panel_parts();
-        let rows: Vec<Value> = rows(&p.choice, p.pdf, part.as_deref(), &all).into_iter().map(|r| r.0).collect();
+        let rows: Vec<Value> = rows(&p.choice, p.can, part.as_deref(), &all).into_iter().map(|r| r.0).collect();
         let name = crate::export::name_for(None, &p.project);
         let cols: Vec<Value> = COLS.iter().map(|&(id, w)| json!([id, "", w])).collect();
         Ok(json!({ "title": "Export", "cols": cols, "rows": rows, "dim": 0.45, "margin": 12, "row_h": 28, "head_h": 52, "foot_h": 52,
-                   "hint": hint(&p.choice, p.pdf, part.is_some(), &name), "done": "Export...", "cancel": "Cancel" }))
+                   "hint": hint(&p.choice, p.can, part.is_some(), &name), "done": "Export...", "cancel": "Cancel" }))
     }
 
     /// these acts by their names (None: another's):
@@ -250,11 +318,13 @@ impl Edits<'_> {
                 let (all, part) = self.panel_parts();
                 let (row, col) = (int(op, "row").and_then(|r| usize::try_from(r - 1).ok()), text(op, "col").unwrap_or(""));
                 let k = COLS.iter().position(|c| c.0 == col);
-                let list = rows(&p.choice, p.pdf, part.as_deref(), &all);
+                let list = rows(&p.choice, p.can, part.as_deref(), &all);
                 let Some(pick) = row.and_then(|r| list.into_iter().nth(r)).and_then(|r| r.1.into_iter().nth(k?).flatten()) else { return Some(Ok(false)) };
                 self.desk.act().ed.export_choose(|c| match pick {
                     Pick::Fmt(f) => c.fmt = f.into(),
                     Pick::What(w) => c.what = w.into(),
+                    Pick::Follow(f) => c.follow = f.into(),
+                    Pick::Cursor => c.cursor = !c.cursor,
                     Pick::Part(name) => match c.chosen.iter().position(|n| *n == name) {
                         Some(i) => { c.chosen.remove(i); }
                         None => {
@@ -268,6 +338,8 @@ impl Edits<'_> {
                 if self.desk.act().ed.export.is_none() { return Some(Err("export: the panel isn't open".into())) }
                 self.desk.act().ed.export_choose(|c| {
                     if let Some(f) = text(op, "fmt") { c.fmt = f.into() }
+                    if let Some(f) = text(op, "follow") { c.follow = f.into() }
+                    if let Some(b) = op.get("cursor").and_then(Value::as_bool) { c.cursor = b }
                     if op.get("subset").is_some() {
                         let s = Subset::of(op);
                         c.what = s.facts()["subset"].as_str().unwrap_or("shown").into();
@@ -282,7 +354,7 @@ impl Edits<'_> {
                     return Some(Ok(false))
                 }
                 self.desk.act().ed.close_export();
-                self.export_ask(&subset, p.choice.fmt_for(p.pdf), p.pdf, &p.dir, &p.project);
+                self.export_ask(&subset, p.choice.fmt_for(p.can), p.can, &p.dir, &p.project);
             }
             _ => return None,
         }
@@ -316,8 +388,11 @@ mod tests {
     use crate::render::MockFonts;
 
     fn texts(r: &Value) -> Vec<String> { r["draw"].as_array().unwrap().iter().filter(|o| o[0] == "text").filter_map(|o| o[3].as_str().map(String::from)).collect() }
-    fn picks(c: &Choice, pdf: bool, part: Option<&str>, parts: &[&str]) -> Vec<Vec<Option<Pick>>> {
-        rows(c, pdf, part, &parts.iter().map(|s| s.to_string()).collect::<Vec<_>>()).into_iter().map(|r| r.1).collect()
+    const SVG: Can = Can { pdf: false, video: false };
+    const PDF: Can = Can { pdf: true, video: false };
+    const ALL: Can = Can { pdf: true, video: true };
+    fn picks(c: &Choice, can: Can, part: Option<&str>, parts: &[&str]) -> Vec<Vec<Option<Pick>>> {
+        rows(c, can, part, &parts.iter().map(|s| s.to_string()).collect::<Vec<_>>()).into_iter().map(|r| r.1).collect()
     }
 
     #[test]
@@ -325,36 +400,47 @@ mod tests {
         let c = |what: &str| Choice { what: what.into(), chosen: vec!["Oboe".into()], ..Choice::default() };
         assert_eq!([c("shown").subset(true), c("shown").subset(false)], [Subset::Shown, Subset::Score], "no part shown: the full score");
         assert_eq!([c("parts").subset(false), c("chosen").subset(false), c("all").subset(true)], [Subset::Parts, Subset::Chosen(vec!["Oboe".into()]), Subset::All]);
-        assert_eq!((c("score").fmt_for(false), c("score").fmt_for(true)), ("svg", "pdf"), "PDF only with the extension");
+        assert_eq!((c("score").fmt_for(SVG), c("score").fmt_for(PDF)), ("svg", "pdf"), "PDF only with the extension");
+        let video = Choice { fmt: "video".into(), ..Choice::default() };
+        assert_eq!((video.fmt_for(PDF), video.fmt_for(ALL)), ("svg", "video"), "a video only in REAPER, with the extension");
     }
 
     #[test]
     fn its_rows() {
         let c = Choice::default();
-        let p = picks(&c, false, None, &["Flute", "Oboe"]);
+        let p = picks(&c, SVG, None, &["Flute", "Oboe"]);
         assert_eq!(p.len(), 2, "no parts listed unless they're to be chosen");
-        assert_eq!(p[0], vec![None, Some(Pick::Fmt("svg")), None, None, Some(Pick::Fmt("musicxml"))], "PDF and PNG greyed");
+        assert_eq!(p[0], vec![None, Some(Pick::Fmt("svg")), None, None, Some(Pick::Fmt("musicxml")), None], "PDF, PNG and Video greyed");
         assert_eq!(p[1][1], Some(Pick::What("score")), "no part shown: no choice of it");
-        let p = picks(&c, true, Some("Oboe"), &[]);
+        let p = picks(&c, PDF, Some("Oboe"), &[]);
         assert_eq!((p[0][2].clone(), p[1][1].clone(), p[1].len()), (Some(Pick::Fmt("pdf")), Some(Pick::What("shown")), 6));
         let names: Vec<String> = (1..=7).map(|k| format!("P{k}")).collect();
         let chosen = Choice { what: "chosen".into(), chosen: vec!["P2".into()], ..c };
-        let r = rows(&chosen, true, None, &names);
+        let r = rows(&chosen, PDF, None, &names);
         assert_eq!(r.len(), 2 + 1 + 2, "a title, then five parts a row");
         assert_eq!((r[3].0["cells"][2]["check"].clone(), r[3].0["cells"][1]["check"].clone()), (json!(true), json!(false)));
         assert_eq!(r[4].1[2], Some(Pick::Part("P7".into())));
-        assert_eq!(hint(&chosen, true, false, "Trio"), "Each part's name is added to the file's: Trio - Flute.pdf");
-        assert_eq!(hint(&Choice { chosen: vec![], ..chosen }, true, false, "Trio"), "Check the parts to export.");
+        assert_eq!(hint(&chosen, PDF, false, "Trio"), "Each part's name is added to the file's: Trio - Flute.pdf");
+        assert_eq!(hint(&Choice { chosen: vec![], ..chosen.clone() }, PDF, false, "Trio"), "Check the parts to export.");
+        // (a video: what it follows, its cursor)
+        let video = Choice { fmt: "video".into(), what: "score".into(), follow: "system".into(), ..Choice::default() };
+        let r = rows(&video, ALL, None, &names);
+        assert_eq!(r.len(), 4, "Format, Follow, Cursor, Export");
+        assert_eq!((r[1].1[2].clone(), r[1].0["cells"][2]["radio"].clone()), (Some(Pick::Follow("system")), json!(true)));
+        assert_eq!((r[2].1[1].clone(), r[2].0["cells"][1]["check"].clone()), (Some(Pick::Cursor), json!(true)));
+        assert_eq!(rows(&video, PDF, None, &names).len(), 2, "no video here: no rows of its own");
+        assert_eq!(hint(&Choice { what: "parts".into(), ..video }, ALL, false, "Trio"),
+                   "Each part's name is added to the file's: Trio - Flute.mp4. Each part's video has its sound alone.");
     }
 
     #[test]
     fn opened_pressed_and_closed() {
         let mut e = Editor::default();
-        e.open_export(true, Some("parts"), "/x", "/x/Trio.rpp", false);
+        e.open_export(true, Some("parts"), "/x", "/x/Trio.rpp", SVG);
         assert_eq!((e.export.as_ref().unwrap().choice.what.as_str(), e.export.as_ref().unwrap().choice.fmt.as_str()), ("parts", "svg"));
         let spec = |c: &Choice| {
             let cols: Vec<Value> = COLS.iter().map(|&(id, w)| json!([id, "", w])).collect();
-            let rows: Vec<Value> = rows(c, false, None, &["Flute".into()]).into_iter().map(|r| r.0).collect();
+            let rows: Vec<Value> = rows(c, SVG, None, &["Flute".into()]).into_iter().map(|r| r.0).collect();
             json!({ "scale": 1, "area": { "x": 0, "y": 30, "w": 1000, "h": 500 }, "title": "Export", "cols": cols, "rows": rows,
                     "done": "Export...", "cancel": "Cancel", "hint": "h" })
         };
@@ -373,8 +459,8 @@ mod tests {
         e.export_choose(|c| c.fmt = "musicxml".into());
         assert_eq!(e.export_mouse(cancel.x + 1.0, cancel.y + 1.0, true, 0.0), Act::Closed);
         assert!(e.export.is_none());
-        e.open_export(false, None, "/x", "", true);
-        assert_eq!(e.export.as_ref().unwrap().choice, Choice { fmt: "musicxml".into(), what: "parts".into(), chosen: vec![] }, "as it was last");
+        e.open_export(false, None, "/x", "", PDF);
+        assert_eq!(e.export.as_ref().unwrap().choice, Choice { fmt: "musicxml".into(), what: "parts".into(), ..Choice::default() }, "as it was last");
         assert_eq!((e.export_key(13), e.export_key(27)), (Act::Go, Act::Closed));
         assert!(e.export.is_none() && e.draw_export(&json!({}), &MockFonts).is_err());
     }

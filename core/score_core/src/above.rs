@@ -48,6 +48,14 @@ pub fn run(op: &Value, ed: &mut Editor, h: &dyn Host, lay: &Layout, staves: &[St
     paint(&mut rec, &shapes)?;
     text.push_str(&rec.out);
     text.push_str(ed.draw_ribbon(&given.ribbon, fonts)?);
+    // (a video being exported: over everything, the ribbon too; nothing under it can be pressed)
+    let at = json!({ "scale": v["ui"], "w": v["w"], "h": v["h"], "mouse": { "x": op["mx"], "y": op["my"] } });
+    if let Some(r) = ed.video_modal(&at, fonts) {
+        let mut rec = Rec::pixels();
+        paint(&mut rec, r["draw"].as_array().map_or(&[][..], |a| a))?;
+        text.push_str(&rec.out);
+        ed.banner = r["buttons"].as_array().into_iter().flatten().filter_map(|b| Some((b["id"].as_str()?.to_string(), Cell::of(b)?))).collect();
+    }
     Ok(json!({ "text": text, "toolbar": ed.ribbon.h }))
 }
 

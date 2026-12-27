@@ -126,8 +126,11 @@ pub fn popup(v: &Value, fonts: &dyn Fonts) -> Value {
     let (lines, widest) = pen.wrap(text(v, "text"), most, size);
     let lh = pen.measure("Ag", size).1;
     let bh = pen.p(26.0);
-    let inner = widest.max(tw).max(bw).max(pen.p(240.0));
-    let (w, h) = (inner + 2.0 * pad, pad + th + pen.p(10.0) + lines.len() as f64 * lh + pen.p(18.0) + bh + pad);
+    // (a progress bar under the text: how far, 0 to 1)
+    let progress = v.get("progress").and_then(Value::as_f64).map(|f| f.clamp(0.0, 1.0));
+    let bar = if progress.is_some() { pen.p(8.0) + pen.p(14.0) } else { 0.0 };
+    let inner = widest.max(tw).max(bw).max(pen.p(if progress.is_some() { 360.0 } else { 240.0 }));
+    let (w, h) = (inner + 2.0 * pad, pad + th + pen.p(10.0) + lines.len() as f64 * lh + bar + pen.p(18.0) + bh + pad);
     let x = (x0 + (x1 - x0 - w) / 2.0).max(x0).floor();
     let y = (y0 + (y1 - y0 - h) / 2.0).max(y0 + pen.p(8.0)).floor();
     let r = pen.p(8.0);
@@ -136,6 +139,11 @@ pub fn popup(v: &Value, fonts: &dyn Fonts) -> Value {
     pen.out.push(json!(["text", x + pad, y + pad, title, tsize, "text", "Arial", b'b']));
     for (i, line) in lines.iter().enumerate() {
         pen.text(x + pad, y + pad + th + pen.p(10.0) + i as f64 * lh, line, size, fg);
+    }
+    if let Some(f) = progress {
+        let (by, bh) = (y + pad + th + pen.p(10.0) + lines.len() as f64 * lh + pen.p(14.0), pen.p(8.0));
+        pen.rrect(x + pad, by, inner, bh, bh / 2.0, "accent_700", true);
+        if f > 0.0 { pen.rrect(x + pad, by, (inner * f).max(bh), bh, bh / 2.0, "accent_300", true) }
     }
     let (mut bx, by) = (x + w - pad - bw, y + h - pad - bh);
     let mut hits = Vec::new();
@@ -326,6 +334,15 @@ mod tests {
         let r = popup(&spec(400.0), &MockFonts);
         let b = &r["draw"][0];
         assert!(b[1].as_f64().unwrap() >= 80.0 && b[1].as_f64().unwrap() + b[3].as_f64().unwrap() <= 400.0 + 1.0, "{b}");
+        // with a progress bar: its track, and as much of it filled, between the text and the buttons
+        let mut with = spec(900.0);
+        with["progress"] = json!(0.25);
+        let r = popup(&with, &MockFonts);
+        let bars: Vec<&Value> = r["draw"].as_array().unwrap().iter().filter(|o| o[0] == "rrect" && o[7] == true).skip(1).take(2).collect();
+        let n = |o: &Value, i: usize| o[i].as_f64().unwrap();
+        assert_eq!((bars[0][6].clone(), bars[1][6].clone()), (json!("accent_700"), json!("accent_300")));
+        assert!((n(bars[1], 3) - n(bars[0], 3) / 4.0).abs() < 0.5 && n(bars[0], 2) + n(bars[0], 4) < r["buttons"][0]["y"].as_f64().unwrap(), "{bars:?}");
+        assert!(n(&r["draw"][0], 4) > n(&popup(&spec(900.0), &MockFonts)["draw"][0], 4), "the box taller for it");
     }
 
     #[test]

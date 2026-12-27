@@ -73,7 +73,7 @@ impl Editor {
         if self.message != m { self.message = m; self.changed() }
     }
 
-    /// as the script reads them: said = { text, yes, buttons }, notice = { text }, message
+    /// as the script reads them: said = { text, yes, buttons }, notice = { text }, message, video = { title, text, done } (its modal's)
     pub fn messages_value(&self) -> Value {
         let mut v = json!({});
         if let Some(s) = &self.said {
@@ -83,6 +83,7 @@ impl Editor {
         }
         if let Some(n) = &self.notice { v["notice"] = json!({ "text": n.text }) }
         if let Some(m) = &self.message { v["message"] = json!(m) }
+        if let Some(p) = &self.video { v["video"] = json!({ "title": p.title, "text": p.text, "done": p.done }) }
         v
     }
 

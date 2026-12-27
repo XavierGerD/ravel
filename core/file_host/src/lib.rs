@@ -76,7 +76,12 @@ struct Inner {
     inputs: i64,
 }
 
-pub struct FileHost { s: RefCell<Inner>, began: Instant, clock: std::cell::Cell<Option<f64>> }
+pub struct FileHost { s: RefCell<Inner>, began: Instant, clock: std::cell::Cell<Option<f64>>, renders: RefCell<Option<Vec<Render>>> }
+
+/// a render asked for (render_audio's, when they're kept: keep_renders): its file, from and to (seconds), the
+/// tracks heard alone (by place; none: the mix)
+#[derive(Clone, Debug, PartialEq)]
+pub struct Render { pub path: String, pub start: f64, pub end: f64, pub solo: Option<Vec<usize>> }
 
 fn no_nul(v: &[u8]) -> &[u8] { &v[..v.iter().position(|&b| b == 0).unwrap_or(v.len())] }
 fn text(v: Vec<u8>) -> String { String::from_utf8_lossy(&v).into_owned() }
@@ -108,7 +113,7 @@ impl FileHost {
             settings_file: None, rev: 1, at: 0, changed: false, saved: 1, path: None, extra: Vec::new(), unread: false, cursor: 0.0,
             player: play::Player::default(), input: Default::default(), inputs: 0,
         };
-        FileHost { s: RefCell::new(inner), began: Instant::now(), clock: Default::default() }
+        FileHost { s: RefCell::new(inner), began: Instant::now(), clock: Default::default(), renders: Default::default() }
     }
 
     /// a new project: an instrument for each name, with `bars` empty bars of 4/4 at 120
@@ -295,6 +300,10 @@ impl FileHost {
     fn time(&self) -> f64 { self.clock.get().unwrap_or_else(|| self.began.elapsed().as_secs_f64()) }
     /// the clock set by hand (a test's; None: the real one)
     pub fn set_clock(&self, t: Option<f64>) { self.clock.set(t) }
+    /// renders asked for kept (and each one's file written, empty) instead of refused: there's no mixer here
+    pub fn keep_renders(&self) { self.renders.borrow_mut().get_or_insert_with(Vec::new); }
+    /// ...those kept so far
+    pub fn renders(&self) -> Vec<Render> { self.renders.borrow().clone().unwrap_or_default() }
 
     // ---- what the host's functions share ----
 
@@ -422,6 +431,12 @@ impl Host for FileHost {
                                                                 take: Some((Clip(ptr(i.clip)), true)) }).collect())
     }
     fn track_count(&self) -> Option<i32> { Some(self.s.borrow().song.tracks.len() as i32) }
+    fn render_audio(&self, path: &str, start: f64, end: f64, solo: Option<&[HostTrack]>) -> bool {
+        if self.renders.borrow().is_none() || std::fs::write(path, b"").is_err() { return false }
+        let place = |t: &HostTrack| self.s.borrow().song.tracks.iter().position(|x| HostTrack(ptr(x.id)) == *t);
+        let solo = solo.map(|l| l.iter().filter_map(place).collect());
+        self.renders.borrow_mut().as_mut().is_some_and(|r| { r.push(Render { path: path.into(), start, end, solo }); true })
+    }
     fn track_at(&self, i: i32) -> Option<HostTrack> { self.s.borrow().song.tracks.get(usize::try_from(i).ok()?).map(|t| HostTrack(ptr(t.id))) }
     fn track_valid(&self, track: HostTrack) -> bool { self.track(track, |_| ()).is_some() }
     fn track_parent(&self, track: HostTrack) -> Option<HostTrack> {

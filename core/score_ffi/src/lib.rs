@@ -283,6 +283,16 @@ fn rebuild(s: &mut State, h: &dyn Host) -> Result<score_core::core::Rebuilt, Str
 pub extern "C" fn ScoreCore_Pages() -> *const c_char {
     with(std::ptr::null(), |s| { let t = wire::lua(&wire::pages(&s.core)); give(s, t) })
 }
+/// the video's timeline for the score on its pages, by the project's tempo (score_core/src/video.rs's value):
+/// "return { start, end, paper, segments = ... }", or "return nil" (no pages, no bars)
+#[no_mangle]
+pub extern "C" fn ScoreCore_VideoTimeline() -> *const c_char {
+    with(std::ptr::null(), |s| {
+        let v = host().zip(s.core.pages.as_ref()).and_then(|(h, pg)| score_core::video::of_host(h, &s.core.layout, pg)).map(|t| t.value());
+        let t = wire::lua(&v.unwrap_or(serde_json::Value::Null));
+        give(s, t)
+    })
+}
 /// page line k's drawing (1-based), as the view takes it ("": no such line)
 #[no_mangle]
 pub extern "C" fn ScoreCore_Line(k: c_int, diff: c_int) -> *const c_char {
@@ -1363,6 +1373,12 @@ impl score_core::desk::Desk for StateDesk<'_> {
         if !lanes.is_empty() { self.s.core.rebuild(None); }
         let fonts: &dyn render::Fonts = if self.s.mock { &MockFonts } else { &self.s.fonts };
         let out = match self.s.core.pages.as_ref() {
+            // (a video: its pages' drawing list, and beside it its timeline, by the project's tempo)
+            Some(pages) if fmt == "video" => score_core::export::write(&self.s.core.layout, pages, fonts, path, "list").and_then(|files| {
+                let tl = score_core::video::of_host(self.h, &self.s.core.layout, pages).ok_or("no bars to play")?;
+                std::fs::write(score_core::export::timeline_file(path), tl.value().to_string()).map_err(|e| format!("{path}: {e}"))?;
+                Ok(files)
+            }),
             Some(pages) => score_core::export::write(&self.s.core.layout, pages, fonts, path, fmt),
             None => Err("no pages".into()),
         };

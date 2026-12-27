@@ -198,21 +198,23 @@ pub fn name_for(title: Option<&str>, project: &str) -> String {
 pub(crate) fn in_a_file(name: &str) -> String { name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect() }
 
 /// what was typed ("file|format"): the file without its extension, the format (None: neither is one)
-fn asked(typed: &str, pdf: bool) -> Option<(&str, String)> {
+fn asked(typed: &str, pdf: bool, video: bool) -> Option<(&str, String)> {
     let (path, fmt) = typed.rsplit_once('|')?;
     let fmt = fmt.trim_matches(|c| matches!(c, ' ' | '\t'..='\r')).to_ascii_lowercase();
     let fmt = if fmt == "xml" { "musicxml".into() } else { fmt };
-    if path.is_empty() || !(fmt == "svg" || fmt == "musicxml" || pdf && (fmt == "pdf" || fmt == "png")) { return None }
-    let bare = path.rsplit_once('.').filter(|(n, e)| !n.is_empty() && ["pdf", "png", "svg", "musicxml", "xml"].iter().any(|x| e.eq_ignore_ascii_case(x))).map_or(path, |p| p.0);
+    if path.is_empty() || !(fmt == "svg" || fmt == "musicxml" || pdf && (fmt == "pdf" || fmt == "png") || video && fmt == "video") { return None }
+    let bare = path.rsplit_once('.').filter(|(n, e)| !n.is_empty() && ["pdf", "png", "svg", "musicxml", "xml", "mp4"].iter().any(|x| e.eq_ignore_ascii_case(x))).map_or(path, |p| p.0);
     Some((bare, fmt))
 }
 
 /// the file an export would write over: one of these (each without its extension), or the first page of
 /// several
 fn there(paths: impl Iterator<Item = String>, fmt: &str) -> Option<String> {
-    let pages = matches!(fmt, "svg" | "png");
-    paths.flat_map(|p| [Some(format!("{p}.{fmt}")), pages.then(|| format!("{p}-1.{fmt}"))]).flatten().find(|f| std::path::Path::new(f).exists())
+    let (pages, ext) = (matches!(fmt, "svg" | "png"), ext(fmt));
+    paths.flat_map(|p| [Some(format!("{p}.{ext}")), pages.then(|| format!("{p}-1.{ext}"))]).flatten().find(|f| std::path::Path::new(f).exists())
 }
+/// a format's files' extension (a video's: .mp4)
+pub fn ext(fmt: &str) -> &str { if fmt == "video" { "mp4" } else { fmt } }
 
 /// the files written, as the notice names them
 fn told(n: usize, path: &str, fmt: &str) -> String {
@@ -221,6 +223,8 @@ fn told(n: usize, path: &str, fmt: &str) -> String {
 }
 
 /// where a format's pages are written first: its own file, or the drawing list
+/// a video's timeline, beside its drawing list (video.rs's Timeline as JSON)
+pub fn timeline_file(list: &str) -> String { format!("{list}.timeline.json") }
 fn first_file(path: &str, fmt: &str) -> String { if fmt == "svg" { format!("{path}.svg") } else if fmt == "musicxml" { path.into() } else { format!("{path}.scorelist.txt") } }
 
 /// What an export writes: the view shown (the score, or the part shown: Export...), the full score whatever is
@@ -270,18 +274,24 @@ impl Subset {
 /// One set of files an export writes: whose (a part's name; none: the score, or the view shown), the project's
 /// settings that show it (none: as it's shown now), its files' path without their extension
 #[derive(Clone, Debug, PartialEq)]
-pub struct Job { pub name: Option<String>, pub view: Option<Writes>, pub path: String }
+/// what a job writes: whose files (none: the score), the settings that show them (none: as shown), their path; for a
+/// video, the tracks (by place) whose sound it has alone (none: the whole mix)
+pub struct Job { pub name: Option<String>, pub view: Option<Writes>, pub path: String, pub solo: Option<Vec<i64>> }
 
 /// what a subset writes from `path` (without its extension): the score's files there, each part's at "path - Flute"
 pub fn jobs(h: &dyn Host, subset: &Subset, path: &str) -> Result<Vec<Job>, String> {
     // (the full score: as it's shown, unless a part is)
-    let score = || Job { name: None, view: (!parts::shown(h).is_empty()).then(|| parts::show(h, "")), path: path.to_string() };
+    let score = || Job { name: None, view: (!parts::shown(h).is_empty()).then(|| parts::show(h, "")), path: path.to_string(), solo: None };
+    // (each part's tracks: parts::all's, in the same order)
     let parts = |only: Option<&[String]>| -> Result<Vec<Job>, String> {
-        Ok(parts::all(h, &in_a_file)?.into_iter().filter(|(name, _)| only.is_none_or(|o| o.contains(name)))
-            .map(|(name, view)| Job { path: format!("{path} - {name}"), name: Some(name), view: Some(view) }).collect())
+        let places = parts::instruments(h)?.into_iter().map(|e| e.1);
+        Ok(parts::all(h, &in_a_file)?.into_iter().zip(places).filter(|((name, _), _)| only.is_none_or(|o| o.contains(name)))
+            .map(|((name, view), places)| Job { path: format!("{path} - {name}"), name: Some(name), view: Some(view), solo: Some(places) }).collect())
     };
+    // (the view shown: a part's, that part's sound)
+    let shown = || parts::name(h).and_then(|_| parts::instruments(h).ok()?.into_iter().find(|(_, l)| parts::is(h, l))).map(|e| e.1);
     Ok(match subset {
-        Subset::Shown => vec![Job { name: None, view: None, path: path.to_string() }],
+        Subset::Shown => vec![Job { name: None, view: None, path: path.to_string(), solo: shown() }],
         Subset::Score => vec![score()],
         Subset::Parts => parts(None)?,
         Subset::Chosen(only) => Some(parts(Some(only))?).filter(|l| !l.is_empty()).ok_or("None of the parts chosen is in the score.")?,
@@ -330,11 +340,13 @@ impl Edits<'_> {
                 if !a.shown || a.pages.is_none() { self.tell("There is no score to export."); return Some(Ok(false)) }
                 // (the panel: export_panel.rs. For a subset if the item says, else as it was last)
                 let what = (op.get("subset").is_some() || op.get("parts").is_some_and(|v| v == true)).then(|| subset.facts()["subset"].as_str().unwrap_or("").to_string());
-                a.ed.open_export(op.get("held").is_some_and(|v| v == true), what.as_deref(), word("dir"), word("project"), pdf);
+                let can = crate::export_panel::Can { pdf, video: op.get("video").is_some_and(|v| v == true) };
+                a.ed.open_export(op.get("held").is_some_and(|v| v == true), what.as_deref(), word("dir"), word("project"), can);
                 a.ed.begin_press(None);                      // (the toolbar press that opened it is over)
             }
             "export_to" => {
-                let Some((path, fmt)) = asked(word("typed"), pdf) else {
+                let video = op.get("video").is_some_and(|v| v == true);
+                let Some((path, fmt)) = asked(word("typed"), pdf, video) else {
                     // (the format chosen in the Export panel: only the file can be missing)
                     let what = if op.get("fmt").is_some() { "Give a file to export to.".to_string() } else { format!("Give a file and one of the formats ({}).", formats(pdf)) };
                     self.desk.act().ed.say(&what);
@@ -345,11 +357,24 @@ impl Edits<'_> {
                 let jobs = match jobs(a.h, &subset, path) { Ok(j) => j, Err(e) => { a.ed.say(&format!("Export failed: {e}")); return Some(Ok(false)) } };
                 if op.get("sure").is_none_or(|v| v != true) {
                     if let Some(file) = there(jobs.iter().map(|j| j.path.clone()), &fmt) {
-                        let mut facts = json!({ "typed": word("typed"), "pdf": pdf, "parts": subset.per_part(), "sure": true });
+                        let mut facts = json!({ "typed": word("typed"), "pdf": pdf, "video": video, "parts": subset.per_part(), "sure": true });
                         merge(&mut facts, subset.facts());
                         self.answer.insert("confirm".into(), json!({ "act": "export_to", "facts": facts, "yes": "Replace", "text": format!("{file} is there already. Replace it?") }));
                         return Some(Ok(false))
                     }
+                }
+                // (a video: the banner shown first, then its pages laid out, a few frames later: laying out every part
+                // takes a while, and nothing would show meanwhile)
+                if fmt == "video" && op.get("now").is_none_or(|v| v != true) {
+                    let ed = &mut self.desk.act().ed;
+                    if ed.video.is_some() { ed.say("A video is being exported: wait for it, or cancel it."); return Some(Ok(false)) }
+                    let title = if jobs.len() == 1 { "Exporting the video".to_string() } else { format!("Exporting {} videos", jobs.len()) };
+                    ed.video_progress(Some(crate::export_panel::Progress { title, text: "Getting the pages ready...".into(), ..Default::default() }));
+                    let mut facts = op.clone();
+                    facts["now"] = json!(true);
+                    facts["sure"] = json!(true);
+                    self.script("export_video_soon", json!({ "facts": facts }));
+                    return Some(Ok(false))
                 }
                 self.export_jobs(&subset, &jobs, path, &fmt);
             }
@@ -357,8 +382,8 @@ impl Edits<'_> {
                 let list: Vec<(Option<String>, Result<String, String>)> = op.get("files").and_then(Value::as_array).into_iter().flatten().map(|f| {
                     let word = |k: &str| text(f, k).unwrap_or("").to_string();
                     let name = text(f, "name").map(String::from);
+                    for k in ["list", "film"] { if let Some(file) = text(f, k) { let _ = std::fs::remove_file(file); } }
                     if let Some(why) = text(f, "why") { return (name, Err(why.into())) }
-                    let _ = std::fs::remove_file(word("list"));
                     let n = f.get("n").and_then(Value::as_u64).unwrap_or(0);
                     let out = word("out");
                     (name, match n {
@@ -367,8 +392,16 @@ impl Edits<'_> {
                         _ => Ok(out),
                     })
                 }).collect();
-                self.tell(&told_parts(&list));
+                let told = told_parts(&list);
+                // (a video stopped: what was written before)
+                let told = if op.get("cancelled").is_some_and(|v| v == true) {
+                    let done = list.iter().filter(|e| e.1.is_ok()).cloned().collect::<Vec<_>>();
+                    if done.is_empty() { "Video export cancelled.".into() } else { format!("Video export cancelled.\n{}", told_parts(&done)) }
+                } else { told };
+                self.tell(&told);
             }
+            // (a video's export stopped by its banner's Cancel: the app's to do, export_video's)
+            "video_cancel" => self.script("video_cancel", json!({})),
             "exported" => {
                 let _ = std::fs::remove_file(word("list"));
                 match op.get("n").and_then(Value::as_u64).unwrap_or(0) {
@@ -384,15 +417,15 @@ impl Edits<'_> {
     /// captions, defaults, fields: 1, fmt, pdf, parts, subset, only }; its answer is export_to's, the format after
     /// the file); the file offered: in the project's folder (dir), named for the title or the project's file, and
     /// for a part shown alone, the part
-    pub(crate) fn export_ask(&mut self, subset: &Subset, fmt: &str, pdf: bool, dir: &str, project: &str) {
+    pub(crate) fn export_ask(&mut self, subset: &Subset, fmt: &str, can: crate::export_panel::Can, dir: &str, project: &str) {
         let a = self.desk.act();
         let title = project::credits(a.h).into_iter().find(|c| c.0 == "title").and_then(|c| c.1).map(|t| String::from_utf8_lossy(&t).into_owned());
         let name = name_for(title.as_deref(), project);
         let name = match parts::name(a.h).filter(|_| *subset == Subset::Shown) { Some(p) => format!("{name} - {}", name_for(Some(&p), "")), None => name };
         let each = subset.per_part();
-        let shown = if fmt == "musicxml" { "MusicXML".to_string() } else { fmt.to_uppercase() };
+        let shown = match fmt { "musicxml" => "MusicXML".to_string(), "video" => "a video".into(), _ => fmt.to_uppercase() };
         // (separator=|: a folder's name may have a comma)
-        let mut on = json!({ "title": format!("{} as {shown}", subset.title()), "pdf": pdf, "parts": each, "fmt": fmt, "fields": 1,
+        let mut on = json!({ "title": format!("{} as {shown}", subset.title()), "pdf": can.pdf, "video": can.video, "parts": each, "fmt": fmt, "fields": 1,
             "captions": format!("File ({}),separator=|,extrawidth=320", if each { "each part's name is added" } else { "without its extension" }),
             "defaults": format!("{dir}/{name}") });
         merge(&mut on, subset.facts());
@@ -401,7 +434,7 @@ impl Edits<'_> {
     /// each job's files written (fmt: write's, or "musicxml"), or why not: the view shown as it is, the others each
     /// laid out for itself, in turn (the score shown after as before)
     fn write_jobs(&mut self, jobs: &[Job], fmt: &str) -> Vec<Result<Vec<String>, String>> {
-        let how = if matches!(fmt, "svg" | "musicxml") { fmt } else { "list" };
+        let how = match fmt { "svg" | "musicxml" | "video" => fmt, _ => "list" };
         let views: Vec<(Writes, String)> = jobs.iter().filter_map(|j| Some((j.view.clone()?, first_file(&j.path, fmt)))).collect();
         let mut laid = if views.is_empty() { Vec::new() } else { self.desk.export_views(&views, how) }.into_iter();
         jobs.iter().map(|j| match j.view {
@@ -413,6 +446,7 @@ impl Edits<'_> {
     /// the jobs written, and the user told; or for PDF or PNG pages, their drawing lists given to the extension
     fn export_jobs(&mut self, subset: &Subset, jobs: &[Job], path: &str, fmt: &str) {
         let done = self.write_jobs(jobs, fmt);
+        if fmt == "video" { return self.video_jobs(jobs, done) }
         let own = matches!(fmt, "svg" | "musicxml");
         if !subset.per_part() {
             match done.into_iter().next().unwrap_or_else(|| Err("nothing to export".into())) {
@@ -432,6 +466,27 @@ impl Edits<'_> {
             Err(why) => json!({ "name": j.name, "why": why }),
         }).collect();
         self.script("export_pages", json!({ "parts": true, "files": files }));
+    }
+    /// each video's film made from its timeline (desk's "video" export: its pages' drawing list, its timeline beside
+    /// it), as the Export panel said; the videos given to the app to make one after another (export_video: each one's
+    /// name, list, film, out, start, end and solo, or why not), each its sound rendered then its frames encoded
+    fn video_jobs(&mut self, jobs: &[Job], done: Vec<Result<Vec<String>, String>>) {
+        let c = self.desk.act().ed.export_choice.clone();
+        let files: Vec<Value> = jobs.iter().zip(done).enumerate().map(|(k, (j, r))| {
+            let list = first_file(&j.path, "video");
+            let film = || -> Result<Value, String> {
+                r?;
+                let tl = std::fs::read_to_string(timeline_file(&list)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+                let _ = std::fs::remove_file(timeline_file(&list));
+                let tl = tl.as_ref().and_then(crate::video::Timeline::of_value).ok_or("no bars to play")?;
+                let film = std::env::temp_dir().join(format!("ravel-video-{}-{k}.film", std::process::id()));
+                std::fs::write(&film, tl.film(c.follow(), c.cursor, crate::video::SIZE, crate::video::FPS).text()).map_err(|e| e.to_string())?;
+                Ok(json!({ "name": j.name, "list": list, "film": film.to_string_lossy(), "out": format!("{}.mp4", j.path),
+                           "start": tl.start, "end": tl.end, "solo": j.solo }))
+            };
+            film().unwrap_or_else(|why| json!({ "name": j.name, "list": list, "why": why }))
+        }).collect();
+        self.script("export_video", json!({ "files": files }));
     }
     pub(crate) fn script(&mut self, run: &str, on: Value) {
         self.answer.insert("run".into(), json!(run));
@@ -479,12 +534,14 @@ mod tests {
 
     #[test]
     fn what_was_typed() {
-        let at = |t, pdf| asked(t, pdf).map(|(p, f)| (p.to_string(), f));
+        let at = |t, pdf| asked(t, pdf, false).map(|(p, f)| (p.to_string(), f));
         let is = |p: &str, f: &str| Some((p.to_string(), f.to_string()));
         assert_eq!(at("C:/x/Score| SVG ", false), is("C:/x/Score", "svg"));
         assert_eq!(at("C:/x|y/Score.svg|png", true), is("C:/x|y/Score", "png"), "a file with a |, its extension let go");
         assert_eq!([at("C:/a.b/Score 1.2|svg", false), at("C:/a.b/Score|pdf", true)], [is("C:/a.b/Score 1.2", "svg"), is("C:/a.b/Score", "pdf")]);
         assert_eq!([at("C:/x/Score|pdf", false), at("C:/x/Score|doc", true), at("|svg", true), at("C:/x/Score|", true), at("Score", true)], [None, None, None, None, None]);
+        assert_eq!((asked("C:/x/Score.mp4|video", true, true), asked("C:/x/Score|video", true, false)), (Some(("C:/x/Score", "video".into())), None),
+                   "a video only where one can be made");
     }
 
     #[test]

@@ -22,7 +22,7 @@ native = ["/usr/bin/arch", "-" + arch]
 subprocess.run(native + ["/bin/sh", str(app / "build_mac.sh"), "--fast"], check=True, capture_output=True)
 subprocess.run(native + ["/usr/bin/clang", "-arch", arch, "-mmacosx-version-min=10.13", "-O1", "-Wall", "-Wextra", "-Werror", "-fobjc-arc",
                 "-framework", "Cocoa", "-framework", "CoreText", "-framework", "ImageIO",
-                "-framework", "AVFoundation", "-framework", "AudioToolbox", "-framework", "CoreMIDI", "-o", str(out / "app_window"),
+                "-framework", "AVFoundation", "-framework", "CoreMedia", "-framework", "CoreVideo", "-framework", "AudioToolbox", "-framework", "CoreMIDI", "-o", str(out / "app_window"),
                 str(ROOT / "tests" / "app_window.m"), str(app / "appkit" / "ravel_app.m"), str(app / "appkit" / "ravel_sound.m"),
                 *[str(mac / f) for f in ("score_mac.m", "score_window.m", "score_export.m")], str(ROOT / "target" / "libravel_app.a")], check=True)
 
