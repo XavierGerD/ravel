@@ -311,6 +311,12 @@ pub trait Host {
     /// a count that moves whenever the project changes (REAPER: GetProjectStateChangeCount); None
     /// where the host keeps none (what's kept of its data is then read again every time)
     fn change_count(&self) -> Option<i64> { None }
+    /// the project's sound from `start` to `end` (seconds) written to `path` (a .wav: 16-bit, stereo, 48 kHz) as
+    /// the master mix plays it; `solo`: only those tracks heard (each soloed in place, every other track's solo
+    /// cleared for the render). The host's render settings and every solo are put back as they were, and the
+    /// project isn't changed. Whether the file was written (false: this host renders no sound, as the app's)
+    /// (REAPER: its render, action 42230)
+    fn render_audio(&self, _path: &str, _start: f64, _end: f64, _solo: Option<&[Track]>) -> bool { false }
 }
 
 /// a track's item (`Host::items`)
@@ -417,6 +423,7 @@ impl Host for Staged<'_> {
     fn clip_muted(&self, clip: Clip) -> bool { self.host.clip_muted(clip) }
     fn track_items(&self, track: Track) -> Vec<(i32, Clip)> { self.host.track_items(track) }
     fn change_count(&self) -> Option<i64> { self.host.change_count() }
+    fn render_audio(&self, path: &str, start: f64, end: f64, solo: Option<&[Track]>) -> bool { self.host.render_audio(path, start, end, solo) }
     fn measure(&self, i: i32) -> Option<(f64, f64, i32, i32)> { self.host.measure(i) }
     fn qn_measure(&self, q: f64) -> Option<(i32, f64, f64)> { self.host.qn_measure(q) }
     fn tempo_markers(&self) -> Option<Vec<(f64, bool)>> { self.host.tempo_markers() }

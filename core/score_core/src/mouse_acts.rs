@@ -75,6 +75,12 @@ impl Mouse<'_> {
 
     fn frame(&mut self) -> Result<(), String> {
         let (left, held, right) = (self.left(), self.cap & (1 | 64) != 0, self.cap & 2 == 2);
+        // (a video being exported: its modal's, nothing under it)
+        if self.ed().video.is_some() {
+            let (x, y) = (self.num("mx"), self.num("my"));
+            if let export_panel::Act::Banner(id) = self.ed().video_mouse(x, y, left) { return self.banner(&id) }
+            return Ok(())
+        }
         let ed = self.ed();
         if ed.dialog.is_some() || ed.dialog_held {
             // (a press that opened it is let go first, as it would be)
@@ -312,6 +318,7 @@ impl Mouse<'_> {
             "rb_closer" | "rb_smoother" => self.act("rubato_smooth", json!({ "by": if id == "rb_closer" { -1 } else { 1 } })),
             "rb_timing" => self.act("rubato_timing", json!({})),
             "rb_keep" => { self.ed().keep_rubato(); Ok(()) }
+            "video_cancel" => self.act("video_cancel", json!({})),
             "said_ok" | "said_yes" | "said_no" => {
                 let held = self.left();
                 let r = asks::said(self.desk, id != "said_no", held)?;

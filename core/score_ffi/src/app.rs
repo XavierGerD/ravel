@@ -195,8 +195,23 @@ struct App {
     slow: Slow,
     /// what an act left that isn't done here (the tests')
     left: Vec<Value>,
+    /// videos being made (export_video), one after another; the native view locked meanwhile
+    video: Option<Videos>,
+    locked: bool,
 }
 type R<T> = Result<T, String>;
+
+/// videos being made, one after another (export.rs's export_video: each one's name, list, film, out, start, end and
+/// solo, or why not): the one at, how far it is, whether the banner's Cancel was pressed, frames to wait before the
+/// next step (the banner painted before what holds everything up), the export asked for whose pages are to be laid
+/// out first (export_to's facts: export_video_soon)
+struct Videos { files: Vec<Value>, at: usize, step: Step, cancel: bool, wait: u32, pending: Option<Value> }
+/// frames the banner gets to be painted in before what holds everything up
+const PAINT: u32 = 3;
+#[derive(Clone, Copy, PartialEq)]
+enum Step { Next, Sound, Frames }
+/// the sound a video is made with, while it is
+fn video_wav() -> String { std::env::temp_dir().join(format!("ravel-video-{}.wav", std::process::id())).to_string_lossy().into_owned() }
 
 impl App {
     /// the core's state, with this editor the one asked about
@@ -218,7 +233,7 @@ impl App {
         });
         if id <= 0 { return Err("the editor's state wasn't made".into()) }
         let mut app = App { id, cmd, section, ui: 1.0, toolbar: TOOLBAR, gutter: 0.0, win: Win { scale: 1.0, ..Win::default() }, view: View::default(),
-                            slow: Slow { on: h.setting_get("ScoreEditor", "perf_log").as_deref() == Some("1"), ..Slow::default() }, left: vec![] };
+                            slow: Slow { on: h.setting_get("ScoreEditor", "perf_log").as_deref() == Some("1"), ..Slow::default() }, left: vec![], video: None, locked: false };
         app.palette(app.core(|s| Ok(s.editor().palette))?);
         app.tick("open", json!({}))?;
         // (whether a newer Ravel is out: asked once a run, unless the user's setting says not to)
@@ -232,6 +247,9 @@ impl App {
     }
     /// its window closed, what it holds of REAPER given back
     fn close(&mut self) {
+        // (a video being made: stopped, its file let go)
+        if self.video.take().is_some_and(|v| v.step == Step::Frames) { shell!(c"ScoreEditor_VideoCancel", fn() -> (),); }
+        if self.locked { shell!(c"ScoreView_SetLocked", fn(bool) -> (), false); }
         let place = self.place();
         if let Err(e) = self.tick("close", json!({ "window": place })) { note(&format!("closing: {e}")) }   // (a track armed to hear a note put back)
         shell!(c"ScoreView_Detach", fn() -> (),);
@@ -356,7 +374,10 @@ impl App {
             "export" | "export_parts" => {
                 let dir = filled(4096, "", |b, n| { shell!(c"GetProjectPath", fn(*mut c_char, c_int) -> (), b, n); });
                 let project = filled(4096, "", |b, n| { shell!(c"EnumProjects", fn(c_int, *mut c_char, c_int) -> *mut c_void, -1, b, n); });
-                self.act("export", json!({ "pdf": find(c"ScoreEditor_Export").is_some(), "dir": dir, "project": project, "parts": name == "export_parts" }))?;
+                // (a video: the extension's encoder, and REAPER's render for its sound)
+                let video = find(c"ScoreEditor_VideoStart").is_some() && !own_app();
+                self.act("export", json!({ "pdf": find(c"ScoreEditor_Export").is_some(), "video": video, "dir": dir, "project": project,
+                                           "parts": name == "export_parts" }))?;
             }
             // (a MusicXML file chosen: from the project's folder)
             "import" => {
@@ -389,7 +410,7 @@ impl App {
                 let typed = match with["fmt"].as_str() { Some(f) => format!("{typed}|{f}"), None => typed };
                 if ok {
                     // (what it's for, as the core said: export.rs's Subset)
-                    let mut facts = json!({ "typed": typed, "pdf": with["pdf"], "parts": with["parts"] });
+                    let mut facts = json!({ "typed": typed, "pdf": with["pdf"], "video": with["video"], "parts": with["parts"] });
                     for k in ["subset", "only", "fmt"] { if !with[k].is_null() { facts[k] = with[k].clone() } }
                     self.act("export_to", facts)?;
                 }
@@ -405,6 +426,19 @@ impl App {
                 match facts["files"].as_array_mut() { Some(files) => files.iter_mut().filter(|f| f["list"].is_string()).for_each(made), None => made(&mut facts) }
                 self.act("exported", facts)?;
             }
+            // (videos: made one after another, a frame at a time: video_step)
+            "export_video_soon" => if self.video.is_none() {
+                self.video = Some(Videos { files: vec![], at: 0, step: Step::Next, cancel: false, wait: PAINT, pending: Some(with["facts"].clone()) })
+            },
+            "export_video" => {
+                let files = with["files"].as_array().cloned().unwrap_or_default();
+                if self.video.is_some() { self.core(|s| { s.editor().say("A video is being exported: wait for it, or cancel it."); Ok(()) })? }
+                else if !files.is_empty() { self.video = Some(Videos { files, at: 0, step: Step::Next, cancel: false, wait: 0, pending: None }) }
+            }
+            "video_cancel" => if let Some(v) = &mut self.video {
+                v.cancel = true;
+                if v.step == Step::Frames { shell!(c"ScoreEditor_VideoCancel", fn() -> (),); }
+            },
             "zoom_in" | "zoom_out" => self.scroll("zoom", json!({ "dir": if name == "zoom_in" { 1 } else { -1 } }))?,
             "dock" => self.window(json!({ "op": "dock" })),
             "open_releases" => update::open_releases(),
@@ -439,10 +473,12 @@ impl App {
     /// the key typed (the window's code for it, as gfx.getchar gave them): to the dialog, the radial menu,
     /// Instrument Setup or the Export panel while one is open, else the score's
     fn key(&mut self, key: i64) -> R<()> {
-        let (dialog, radial, setup, export, said) = self.core(|s| {
+        let (dialog, radial, setup, export, said, video) = self.core(|s| {
             let e = s.editor();
-            Ok((e.dialog.is_some(), e.radial.is_some(), e.setup.is_some(), e.export.is_some(), e.said.is_some()))
+            Ok((e.dialog.is_some(), e.radial.is_some(), e.setup.is_some(), e.export.is_some(), e.said.is_some(), e.video.is_some()))
         })?;
+        // (a video being exported: its modal's, which takes no keys)
+        if video { return Ok(()) }
         // (Ctrl or Alt with a digit comes as the digit: not theirs)
         if (dialog || radial || setup || export) && (48..=57).contains(&key) && self.win.cap & (4 | 16) != 0 { return Ok(()) }
         if dialog { return self.dialog_key(key) }
@@ -619,6 +655,10 @@ impl App {
         let t = Instant::now();
         self.attach()?;
         self.slow.took("frame: the native view's scroll and zoom", t);
+        self.video_step()?;
+        // (a video being exported: the score neither scrolled nor zoomed under its modal)
+        let lock = self.video.is_some();
+        if lock != self.locked { shell!(c"ScoreView_SetLocked", fn(bool) -> (), lock); self.locked = lock }
         Ok(true)
     }
     /// ...the key typed, the mouse
@@ -655,7 +695,7 @@ impl App {
     fn newer(&mut self) -> R<()> {
         self.core(|s| {
             let e = s.editor();
-            if e.said.is_some() || e.dialog.is_some() { return Ok(()) }
+            if e.said.is_some() || e.dialog.is_some() || e.video.is_some() { return Ok(()) }
             if let Some((latest, running)) = update::take() {
                 let asked = asks::Asked { act: "own".into(), facts: json!({ "run": "open_releases" }) };
                 e.ask_popup("Update available", &update::text(&latest, running), "Download", Some(asked));
@@ -664,6 +704,83 @@ impl App {
         })
     }
     /// a frame whole (false: its window is closed)
+    /// the videos being made taken on: the next one's banner shown (its sound rendered at the next frame: REAPER's
+    /// render holds everything till it's done), its sound rendered and its frames started, how far they are shown;
+    /// once all are done, the user told
+    fn video_step(&mut self) -> R<()> {
+        let Some(mut v) = self.video.take() else { return Ok(()) };
+        // (cancelled before its pages were laid out: nothing done)
+        if v.pending.is_some() && v.cancel {
+            self.core(|s| { s.editor().video_progress(None); Ok(()) })?;
+            self.act("exported", json!({ "files": [], "cancelled": true }))?;
+            return Ok(())
+        }
+        if v.wait > 0 { v.wait -= 1; self.video = Some(v); return Ok(()) }
+        // (the pages laid out, each video's film made: export_video's, the videos then made)
+        if let Some(facts) = v.pending.take() {
+            self.act("export_to", facts)?;
+            if self.video.is_none() { self.core(|s| { s.editor().video_progress(None); Ok(()) })? }
+            return Ok(())
+        }
+        let n = v.files.len();
+        let mut banner = None;
+        while v.at < n {
+            let f = v.files[v.at].clone();
+            let done = |v: &mut Videos, why: Option<String>| {
+                match why { Some(w) => v.files[v.at]["why"] = json!(w), None => v.files[v.at]["n"] = json!(1) }
+                v.at += 1;
+                v.step = Step::Next;
+            };
+            if f["why"].is_string() { v.at += 1; continue }
+            if v.cancel && v.step != Step::Frames { done(&mut v, Some("cancelled".into())); continue }
+            let name = f["name"].as_str().map_or("the score".to_string(), String::from);
+            let title = if n > 1 { format!("Exporting videos ({} of {n})", v.at + 1) } else { "Exporting the video".into() };
+            let shown = |text: String, done: Option<f64>| Some(export_panel::Progress { title: title.clone(), text, done, left: false });
+            let word = |k: &str| c(f[k].as_str().unwrap_or(""));
+            match v.step {
+                Step::Next => {
+                    banner = shown(format!("Rendering the sound of {name}..."), None);
+                    v.step = Step::Sound;
+                    v.wait = PAINT;
+                    break
+                }
+                Step::Sound => {
+                    let wav = video_wav();
+                    let (start, end) = (f["start"].as_f64().unwrap_or(0.0), f["end"].as_f64().unwrap_or(0.0));
+                    let rendered = host().is_some_and(|h| {
+                        let solo: Option<Vec<score_host::Track>> = f["solo"].as_array().map(|l| l.iter().filter_map(|i| h.track_at(i.as_i64()? as i32)).collect());
+                        h.render_audio(&wav, start, end, solo.as_deref())
+                    });
+                    if !rendered { done(&mut v, Some("its sound couldn't be rendered".into())); continue }
+                    let (list, film, out, wav) = (word("list"), word("film"), word("out"), c(&wav));
+                    if shell!(c"ScoreEditor_VideoStart", fn(Str, Str, Str, Str) -> c_int, list.as_ptr(), film.as_ptr(), wav.as_ptr(), out.as_ptr()) != Some(1) {
+                        let _ = std::fs::remove_file(video_wav());
+                        done(&mut v, Some("its frames couldn't be started".into()));
+                        continue
+                    }
+                    v.step = Step::Frames;
+                    banner = shown(format!("Drawing the frames of {name}: 0%"), Some(0.0));
+                    break
+                }
+                Step::Frames => {
+                    let p = shell!(c"ScoreEditor_VideoProgress", fn() -> f64,).unwrap_or(-1.0);
+                    if (0.0..=1.0).contains(&p) { banner = shown(format!("Drawing the frames of {name}: {:.0}%", (p * 100.0).floor()), Some(p)); break }
+                    let _ = std::fs::remove_file(video_wav());
+                    let why = shell!(c"ScoreEditor_VideoError", fn() -> Str,).map(|p| unsafe { string(p) }).filter(|w| !w.is_empty());
+                    done(&mut v, match p { 2.0 => None, -2.0 => Some("cancelled".into()), _ => Some(why.unwrap_or_else(|| "the video couldn't be written".into())) });
+                }
+            }
+        }
+        if v.at < n {
+            if let Some(p) = banner { self.core(|s| { s.editor().video_progress(Some(p)); Ok(()) })? }
+            self.video = Some(v);
+            return Ok(())
+        }
+        self.core(|s| { s.editor().video_progress(None); Ok(()) })?;
+        self.act("exported", json!({ "files": v.files, "cancelled": v.cancel }))?;
+        Ok(())
+    }
+
     fn frame(&mut self) -> R<bool> {
         if !self.begin()? { return Ok(false) }
         self.newer()?;

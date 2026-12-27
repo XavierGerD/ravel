@@ -41,7 +41,7 @@ for a in $archs; do
 done
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 lipo -create $libs -output "$root/target/libravel_app.a"
-clang $flags -mmacosx-version-min=10.13 -O2 -Wall -Wextra -fobjc-arc -Wl,-S -framework Cocoa -framework CoreText -framework ImageIO \
+clang $flags -mmacosx-version-min=10.13 -O2 -Wall -Wextra -fobjc-arc -Wl,-S -framework Cocoa -framework CoreText -framework ImageIO -framework CoreMedia -framework CoreVideo \
     -framework AVFoundation -framework AudioToolbox -framework CoreMIDI \
     -o "$app/Contents/MacOS/Ravel" "$here/appkit/main.m" "$here/appkit/ravel_app.m" "$here/appkit/ravel_sound.m" "$mac/score_mac.m" "$mac/score_window.m" "$mac/score_export.m" \
     "$root/target/libravel_app.a"

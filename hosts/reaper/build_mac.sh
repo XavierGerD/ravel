@@ -41,7 +41,7 @@ mkdir -p "$(dirname "$out")"
 lipo -create $libs -output "$root/target/libreaper_mac_universal.a"
 clang -arch arm64 -arch x86_64 -mmacosx-version-min=10.13 -O2 -Wall -Wextra -fobjc-arc \
     -I "$mac" -dynamiclib -Wl,-S -install_name @rpath/reaper_ScoreEditor.dylib \
-    -fvisibility=hidden -framework Cocoa -framework CoreText -framework ImageIO \
+    -fvisibility=hidden -framework Cocoa -framework CoreText -framework ImageIO -framework AVFoundation -framework CoreMedia -framework CoreVideo \
     -o "$out" "$here/extension/reaper_ScoreEditor.m" "$mac/score_mac.m" "$mac/score_window.m" "$mac/score_export.m" \
     "$root/target/libreaper_mac_universal.a"
 codesign --force --sign - "$out"

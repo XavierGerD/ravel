@@ -26,6 +26,13 @@
  *     format "pdf": one file of all the pages; "png": a file a page at dpi (out_path itself for
  *     one page, else out-1.png, out-2.png...)
  *
+ * Video (the Export panel's): its frames encoded with its sound, rendered by REAPER, one video at a time on threads
+ * of score_export.m's own; for the editor alone (GetFunc), not ReaScript:
+ *
+ *   ScoreEditor_VideoStart(list_path, frames_path, wav_path, out_path) -> 1: started
+ *   ScoreEditor_VideoProgress() -> 0..1 as it goes; 2 done, -1 failed, -2 cancelled
+ *   ScoreEditor_VideoCancel(), ScoreEditor_VideoError() -> why it failed
+ *
  * Build: hosts/reaper/build_mac.sh -> hosts/reaper/dist/UserPlugins/reaper_ScoreEditor.dylib
  */
 #import <Cocoa/Cocoa.h>
@@ -182,6 +189,10 @@ __attribute__((visibility("default"))) int ReaperPluginEntry(void *instance, rea
                   "Draws a drawing list written by the Score Editor as a PDF (format \"pdf\") or PNG pages "
                   "(\"png\", at dpi). Returns the number of pages written.");
     rec->Register("APIvararg_ScoreEditor_Export", (void *)ScoreEditor_Export_vararg);
+    rec->Register("API_ScoreEditor_VideoStart", (void *)score_mac_video_start);
+    rec->Register("API_ScoreEditor_VideoProgress", (void *)score_mac_video_progress);
+    rec->Register("API_ScoreEditor_VideoCancel", (void *)score_mac_video_cancel);
+    rec->Register("API_ScoreEditor_VideoError", (void *)score_mac_video_error);
 
     if (rec->GetFunc) reaper_mac_set_host(rec->GetFunc);   /* (before the core's API is registered) */
     score_window_register(rec->Register, rec->GetFunc, swell_func, rec->hwnd_main);

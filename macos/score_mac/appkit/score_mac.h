@@ -73,3 +73,12 @@ BOOL score_mac_event(NSEvent *event);
 void score_mac_render(ScoreMacState *s, CGContextRef context);
 /* The exported pages drawn (score_export.m): how many were written. */
 int score_mac_export(const char *list_path, const char *out_path, const char *format, double dpi);
+/* A video's encoding (score_export.m), one at a time, on threads of its own: the pages' drawing list (as for
+   score_mac_export), the frames (core/score_core/src/video.rs's Film text), the sound (a WAV; NULL or "": none)
+   and the .mp4 to write. Started: 1 (0: one is running, or what it's given can't be read). Its progress: 0 to 1
+   while it runs, 2 once written, -1 failed, -2 cancelled (the file then deleted), -3 none started. */
+int score_mac_video_start(const char *list_path, const char *frames_path, const char *wav_path, const char *out_path);
+double score_mac_video_progress(void);
+void score_mac_video_cancel(void);
+/* why the last one failed ("": it didn't) */
+const char *score_mac_video_error(void);

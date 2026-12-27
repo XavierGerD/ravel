@@ -78,6 +78,7 @@ type CreateSend = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
 type SetSendValue = unsafe extern "C" fn(*mut c_void, c_int, c_int, *const c_char, f64) -> bool;
 type AdjustWindows = unsafe extern "C" fn(bool);
 type TimePrecise = unsafe extern "C" fn() -> f64;
+type ProjectInfo = unsafe extern "C" fn(*mut c_void, *const c_char, f64, bool) -> f64;
 type PlayState = unsafe extern "C" fn() -> c_int;
 type OnStop = unsafe extern "C" fn();
 type StuffMidi = unsafe extern "C" fn(c_int, c_int, c_int, c_int);
@@ -187,6 +188,8 @@ pub struct ReaperHost {
     undo_end: Option<UndoEnd>,
     undo_point: Option<UndoPoint>,
     change_count: Option<ChangeCount>,
+    project_info: Option<ProjectInfo>,
+    project_string: Option<GetSetTakeString>,
 }
 // (REAPER's functions are plain C functions, called on its main thread only)
 unsafe impl Send for ReaperHost {}
@@ -194,6 +197,9 @@ unsafe impl Sync for ReaperHost {}
 
 /// REAPER's smooth seek as the user has it (on, bars), while it's ours (play_on_from)
 static SEEK_KEPT: std::sync::Mutex<Option<(i32, i32)>> = std::sync::Mutex::new(None);
+
+/// a render's format, as REAPER keeps it (RENDER_FORMAT): a WAV file, 16-bit
+const WAV16: &str = "ZXZhdxAAAQ==";
 
 /// a stored value's first read: as long as most (REAPER makes the buffer longer when it isn't)
 const FIRST_BUFFER: usize = 4096;
@@ -301,6 +307,8 @@ impl ReaperHost {
             undo_end: find(get, "Undo_EndBlock2"),
             undo_point: find(get, "Undo_OnStateChangeEx"),
             change_count: find(get, "GetProjectStateChangeCount"),
+            project_info: find(get, "GetSetProjectInfo"),
+            project_string: find(get, "GetSetProjectInfo_String"),
         }
     }
 }
@@ -938,6 +946,52 @@ impl Host for ReaperHost {
         Some((seq as i64, buf[..n].to_vec(), ts as i64))
     }
 
+    fn render_audio(&self, path: &str, start: f64, end: f64, solo: Option<&[Track]>) -> bool {
+        let (Some(num), Some(text), Some(cmd)) = (self.project_info, self.project_string, self.main_command) else { return false };
+        // (the settings read whole, or none changed: one read short would be put back empty)
+        if self.realloc_register.is_none() || self.realloc_clear.is_none() { return false }
+        let file = std::path::Path::new(path);
+        let (Some(dir), Some(stem)) = (file.parent().and_then(|d| d.to_str()), file.file_stem().and_then(|s| s.to_str())) else { return false };
+        if !file.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")) || end.partial_cmp(&start) != Some(std::cmp::Ordering::Greater) { return false }
+        // (REAPER asks before writing over a file)
+        let _ = std::fs::remove_file(file);
+        let proj = std::ptr::null_mut();
+        // what the render is: the master mix of the range given, nothing added to the project, no normalizing or
+        // fades, no second format
+        let nums: [(&std::ffi::CStr, f64); 9] = [(c"RENDER_SETTINGS", 0.0), (c"RENDER_BOUNDSFLAG", 0.0), (c"RENDER_STARTPOS", start),
+            (c"RENDER_ENDPOS", end), (c"RENDER_SRATE", 48000.0), (c"RENDER_CHANNELS", 2.0), (c"RENDER_TAILFLAG", 0.0),
+            (c"RENDER_ADDTOPROJ", 0.0), (c"RENDER_NORMALIZE", 0.0)];
+        let texts: [(&str, &str); 4] = [("RENDER_FILE", dir), ("RENDER_PATTERN", stem), ("RENDER_FORMAT", WAV16), ("RENDER_FORMAT2", "")];
+        let nums_were: Vec<f64> = nums.iter().map(|(k, _)| unsafe { num(proj, k.as_ptr(), 0.0, false) }).collect();
+        let texts_were: Vec<Vec<u8>> = texts.iter().map(|(k, _)| self.get_bytes(text, proj, k).unwrap_or_default()).collect();
+        // every track's solo, and the part's alone
+        let solos_were: Vec<(Track, f64)> = match solo {
+            Some(_) => (0..self.track_count().unwrap_or(0)).filter_map(|i| self.track_at(i)).map(|t| (t, self.track_value(t, "I_SOLO").unwrap_or(0.0))).collect(),
+            None => vec![],
+        };
+        let hold = |by: c_int| if let Some(f) = self.hold_refresh { unsafe { f(by) } };
+        hold(1);
+        if let Some(only) = solo {
+            for (t, was) in &solos_were { if *was != 0.0 { self.track_value_set(*t, "I_SOLO", 0.0); } }
+            for t in only { self.track_value_set(*t, "I_SOLO", 2.0); }
+        }
+        unsafe {
+            for (k, v) in &nums { num(proj, k.as_ptr(), *v, true); }
+            for (k, v) in &texts { Self::set_string(text, proj, k, v); }
+        }
+        hold(-1);
+        // (File: Render project, using the most recent render settings, auto-close render dialog: it returns once written)
+        unsafe { cmd(42230, 0) };
+        hold(1);
+        unsafe {
+            for ((k, _), v) in nums.iter().zip(&nums_were) { num(proj, k.as_ptr(), *v, true); }
+            for ((k, _), v) in texts.iter().zip(&texts_were) { Self::set_bytes(text, proj, k, v); }
+        }
+        for (t, was) in &solos_were { self.track_value_set(*t, "I_SOLO", *was); }
+        hold(-1);
+        file.is_file()
+    }
+
     fn sample_rate(&self) -> Option<f64> {
         let f = self.device_info?;
         let mut buf = [0u8; 64];
@@ -1125,6 +1179,7 @@ mod tests {
         assert!(!h.item_extents(item, 0.0, 4.0) && !h.clip_value_set(clip, "D_STARTOFFS", 0.0) && !h.insert_time(1.0, 2.0));
         assert!(!h.track_value_set(track, "I_FOLDERDEPTH", 1.0) && !h.track_name_set(track, b"R.H.") && !h.midi_send(track, track));
         h.update_tracks();
+        assert!(!h.render_audio("/tmp/x.wav", 0.0, 1.0, None));
     }
 
     // the tempo map's functions: what each is given, and its answers
@@ -1228,6 +1283,95 @@ mod tests {
             b"SetEditCurPos" => set_cursor as *mut c_void,
             _ => std::ptr::null_mut(),
         }
+    }
+
+    // a render: REAPER's settings and solos as the fake keeps them, and what the render sees of them
+    thread_local! {
+        static RENDER: RefCell<(std::collections::BTreeMap<String, f64>, std::collections::BTreeMap<String, String>, [f64; 3])> =
+            RefCell::new(Default::default());
+    }
+    unsafe extern "C" fn project_info(_: *mut c_void, k: *const c_char, v: f64, set: bool) -> f64 {
+        let k = std::ffi::CStr::from_ptr(k).to_str().unwrap().to_string();
+        RENDER.with(|r| { let m = &mut r.borrow_mut().0; if set { m.insert(k, v); v } else { *m.get(&k).unwrap_or(&0.0) } })
+    }
+    unsafe extern "C" fn project_string(_: *mut c_void, k: *const c_char, v: *mut c_char, set: bool) -> bool {
+        let k = std::ffi::CStr::from_ptr(k).to_str().unwrap().to_string();
+        RENDER.with(|r| {
+            let m = &mut r.borrow_mut().1;
+            if set { m.insert(k, std::ffi::CStr::from_ptr(v).to_str().unwrap().into()); } else {
+                let b = m.get(&k).cloned().unwrap_or_default();
+                std::ptr::copy_nonoverlapping(b.as_ptr(), v as *mut u8, b.len());
+                *v.add(b.len()) = 0;
+            }
+        });
+        true
+    }
+    unsafe extern "C" fn reg_own(_: *mut *mut c_char, _: *mut c_int) -> c_int { 0 }
+    unsafe extern "C" fn clear_own(_: c_int) {}
+    unsafe extern "C" fn count_three(_: *mut c_void) -> c_int { 3 }
+    unsafe extern "C" fn solo_of(tr: *mut c_void, key: *const c_char) -> f64 {
+        assert_eq!(std::ffi::CStr::from_ptr(key).to_bytes(), b"I_SOLO");
+        RENDER.with(|r| r.borrow().2[tr as usize - 0x100])
+    }
+    unsafe extern "C" fn solo_set(tr: *mut c_void, key: *const c_char, v: f64) -> bool {
+        assert_eq!(std::ffi::CStr::from_ptr(key).to_bytes(), b"I_SOLO");
+        RENDER.with(|r| r.borrow_mut().2[tr as usize - 0x100] = v);
+        true
+    }
+    unsafe extern "C" fn render_command(cmd: c_int, _: c_int) {
+        assert_eq!(cmd, 42230);
+        RENDER.with(|r| {
+            let r = r.borrow();
+            let file = std::path::Path::new(&r.1["RENDER_FILE"]).join(format!("{}.wav", r.1["RENDER_PATTERN"]));
+            call(format!("render {} {}..{} {} {} solos {:?} {:?} {:?}", r.1["RENDER_FORMAT"], r.0["RENDER_STARTPOS"], r.0["RENDER_ENDPOS"],
+                         r.0["RENDER_SRATE"], r.0["RENDER_NORMALIZE"], r.2, r.1.get("RENDER_FORMAT2"), file.file_name().unwrap()));
+            std::fs::write(file, b"RIFF").unwrap();
+        })
+    }
+    unsafe extern "C" fn render_funcs(name: *const c_char) -> *mut c_void {
+        match std::ffi::CStr::from_ptr(name).to_bytes() {
+            b"GetSetProjectInfo" => project_info as *mut c_void,
+            b"GetSetProjectInfo_String" => project_string as *mut c_void,
+            b"realloc_cmd_register_buf" => reg_own as *mut c_void,
+            b"realloc_cmd_clear" => clear_own as *mut c_void,
+            b"Main_OnCommand" => render_command as *mut c_void,
+            b"CountTracks" => count_three as *mut c_void,
+            b"GetTrack" => get_track as *mut c_void,
+            b"GetMediaTrackInfo_Value" => solo_of as *mut c_void,
+            b"SetMediaTrackInfo_Value" => solo_set as *mut c_void,
+            _ => std::ptr::null_mut(),
+        }
+    }
+
+    #[test]
+    fn a_render_and_everything_put_back() {
+        let h = unsafe { ReaperHost::new(render_funcs) };
+        let dir = std::env::temp_dir().join(format!("reaper_host_render_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("Flute.wav");
+        // (the user's: an MP3 render of the whole project, normalized, a second format; the first track soloed)
+        let users = |r: &mut (std::collections::BTreeMap<String, f64>, std::collections::BTreeMap<String, String>, [f64; 3])| {
+            r.0 = [("RENDER_BOUNDSFLAG", 1.0), ("RENDER_SRATE", 44100.0), ("RENDER_NORMALIZE", 513.0), ("RENDER_STARTPOS", 0.0)]
+                .into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+            r.1 = [("RENDER_FILE", "/mixes"), ("RENDER_PATTERN", "$project"), ("RENDER_FORMAT", "bDNwbQ=="), ("RENDER_FORMAT2", "Z2dvdg==")]
+                .into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            r.2 = [1.0, 0.0, 0.0];
+        };
+        RENDER.with(|r| users(&mut r.borrow_mut()));
+        let kept = RENDER.with(|r| r.borrow().clone());
+        CALLS.with(|c| c.borrow_mut().clear());
+        assert!(h.render_audio(wav.to_str().unwrap(), 2.0, 34.0, Some(&[Track(0x102 as *mut c_void)])), "written");
+        assert!(h.render_audio(wav.to_str().unwrap(), 0.0, 4.0, None), "written over, the whole mix");
+        assert_eq!(CALLS.with(|c| c.borrow().clone()),
+                   ["render ZXZhdxAAAQ== 2..34 48000 0 solos [0.0, 0.0, 2.0] Some(\"\") \"Flute.wav\"",
+                    "render ZXZhdxAAAQ== 0..4 48000 0 solos [1.0, 0.0, 0.0] Some(\"\") \"Flute.wav\""],
+                   "the part's track alone, soloed in place; the user's solo cleared, then left as it is");
+        let now = RENDER.with(|r| r.borrow().clone());
+        assert_eq!((now.1, now.2), (kept.1, kept.2), "the user's render settings and solos, as they were");
+        assert!(kept.0.iter().all(|(k, v)| now.0[k] == *v), "{:?}", now.0);
+        assert!(!h.render_audio(dir.join("Flute.mp3").to_str().unwrap(), 0.0, 4.0, None) && !h.render_audio(wav.to_str().unwrap(), 4.0, 4.0, None),
+                "a WAV, of some length");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

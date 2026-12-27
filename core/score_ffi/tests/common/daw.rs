@@ -98,6 +98,7 @@ impl Host for Daw {
     fn master_track(&self) -> Option<HostTrack> { self.file.master_track() }
     fn track_count(&self) -> Option<i32> { self.file.track_count() }
     fn track_at(&self, i: i32) -> Option<HostTrack> { self.file.track_at(i) }
+    fn render_audio(&self, path: &str, start: f64, end: f64, solo: Option<&[HostTrack]>) -> bool { self.file.render_audio(path, start, end, solo) }
     fn track_valid(&self, track: HostTrack) -> bool { self.file.track_valid(track) }
     fn track_parent(&self, track: HostTrack) -> Option<HostTrack> { self.file.track_parent(track) }
     fn track_name(&self, track: HostTrack) -> Option<String> { self.file.track_name(track) }

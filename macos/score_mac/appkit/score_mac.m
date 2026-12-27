@@ -229,8 +229,22 @@ static bool sv_is_panning(void)
     return sv_panning;
 }
 
+/* Locked (a modal over the score: a video being exported): its scrolling, zooming and panning ignored, not passed on */
+static BOOL sv_locked;
+static void sv_set_locked(bool on) { sv_locked = on; if (on) sv_panning = NO; }
+static BOOL sv_navigation(NSEvent *e)
+{
+    switch (e.type) {
+    case NSEventTypeMagnify: case NSEventTypeScrollWheel: return YES;
+    case NSEventTypeOtherMouseDown: case NSEventTypeOtherMouseDragged: case NSEventTypeOtherMouseUp: return e.buttonNumber == 2;
+    case NSEventTypeLeftMouseDown: case NSEventTypeLeftMouseDragged: return (e.modifierFlags & NSEventModifierFlagOption) != 0;
+    default: return NO;
+    }
+}
+
 static BOOL sv_navigate_event(NSEvent *e, NSPoint p)
 {
+    if (sv_locked) return sv_navigation(e);
     BOOL ctrl = (e.modifierFlags & NSEventModifierFlagControl) != 0;
     BOOL shift = (e.modifierFlags & NSEventModifierFlagShift) != 0;
     if (e.type == NSEventTypeMagnify) {
@@ -287,6 +301,7 @@ static void *sv_overlay_v(void **a,int n) { if(n>=1)sv_overlay(a[0]);return NULL
 static void *sv_set_v(void **a,int n) { if(n>=3)sv_set_view(sv_double(a[0]),sv_double(a[1]),sv_double(a[2]));return NULL; }
 static void *sv_get_v(void **a,int n) { if(n>=4)sv_get_view(a[0],a[1],a[2],a[3]);return NULL; }
 static void *sv_panning_v(void **a,int n) { (void)a;(void)n;return (void *)(intptr_t)sv_is_panning(); }
+static void *sv_locked_v(void **a,int n) { if(n>=1)sv_set_locked((bool)(intptr_t)a[0]);return NULL; }
 
 void score_mac_register(int (*reg)(const char *,void *))
 {
@@ -301,6 +316,7 @@ void score_mac_register(int (*reg)(const char *,void *))
     API("ScoreView_SetView",sv_set_view,sv_set_v,"void\0double,double,double\0scroll_x,scroll_y,sp\0Set native scroll and zoom.\0");
     API("ScoreView_GetView",sv_get_view,sv_get_v,"void\0double*,double*,double*,int*\0scroll_xOut,scroll_yOut,spOut,changedOut\0Read native scroll and zoom.\0");
     API("ScoreView_Panning",sv_is_panning,sv_panning_v,"bool\0\0\0Whether native navigation is being dragged.\0");
+    API("ScoreView_SetLocked",sv_set_locked,sv_locked_v,"void\0bool\0on\0Locked: the page view's scrolling, zooming and panning ignored.\0");
 #undef API
     /* the core, its lines sent to this view (score_view's DLL does the same on Windows) */
     const ScoreMacCoreHooks hooks = { score_mac_measure, sv_ready, sv_has_line, sv_core_line, score_window_hooks() };

@@ -44,6 +44,8 @@ macro_rules! editor {
             /// the Export panel while it's open (export_panel.rs), and what it said last (opened with next)
             pub export: Option<crate::export_panel::Panel>,
             pub export_choice: crate::export_panel::Choice,
+            /// a video being exported (export.rs's export_video, the app's): its modal, over everything
+            pub video: Option<crate::export_panel::Progress>,
             /// the banner's buttons where they were last drawn (above.rs), each with its id
             pub banner: Vec<(String, crate::setup_view::Cell)>,
             /// recorded rubato as shown (rubato_view.rs): the recording going on, as last answered
@@ -95,7 +97,7 @@ macro_rules! editor {
             pub frame: crate::frame::Frame,
         }
         impl Default for Editor {
-            fn default() -> Self { Editor { $( $name: $default, )* version: 0, passage: None, mark: None, dialog: None, last_dialog: None, said: None, notice: None, message: None, setup: None, export: None, export_choice: Default::default(), banner: vec![], recording: None, rubato_result: None, others: Default::default(), radial: None, menu: vec![],
+            fn default() -> Self { Editor { $( $name: $default, )* version: 0, passage: None, mark: None, dialog: None, last_dialog: None, said: None, notice: None, message: None, setup: None, export: None, export_choice: Default::default(), video: None, banner: vec![], recording: None, rubato_result: None, others: Default::default(), radial: None, menu: vec![],
                                  ribbon_tab: "layout".into(), ribbon: Default::default(), palette_drawn: None, lyric: None, press: None, hand: None, held: None, lift: None, room: None, clip: None, score_key: None, drag: None, staff_extents: Default::default(), focus: None, playing: Default::default(), frame: Default::default() } }
         }
         impl Editor {
