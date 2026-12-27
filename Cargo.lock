@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "ravel_app"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "embed-resource",
@@ -1181,7 +1181,7 @@ dependencies = [
 
 [[package]]
 name = "reaper_linux"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "reaper_host",
  "score_core",
@@ -1193,7 +1193,7 @@ dependencies = [
 
 [[package]]
 name = "reaper_mac"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "reaper_host",
  "score_mac",
@@ -1201,7 +1201,7 @@ dependencies = [
 
 [[package]]
 name = "reaper_score_view"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "reaper_host",
  "score_win",
