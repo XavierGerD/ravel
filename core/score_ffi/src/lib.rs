@@ -1663,6 +1663,7 @@ fn overlays(s: &mut State, op: &serde_json::Value) -> Result<serde_json::Value, 
 /// message stands in the score's place
 fn ribbon_state(s: &mut State, op: &serde_json::Value, press: bool) -> serde_json::Value {
     let mut state = score_core::ribbon_view::frame(op, if s.mock { &MockFonts } else { &s.fonts });
+    if let Some(v) = update::running() { state["row"]["version"] = v.into() }
     let Some(h) = host() else { return state };
     let shown = op["view"]["layout"] == true;
     score_core::tab_menus::fill(&mut StateDesk { s: &mut *s, h, shown }, &mut state, &op["given"], press);
