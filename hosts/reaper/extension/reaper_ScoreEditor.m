@@ -33,6 +33,11 @@
  *   ScoreEditor_VideoProgress() -> 0..1 as it goes; 2 done, -1 failed, -2 cancelled
  *   ScoreEditor_VideoCancel(), ScoreEditor_VideoError() -> why it failed
  *
+ * A dialog of REAPER's up (as a project loads: its warning about plug-ins it hasn't, its media missing), for the editor
+ * alone: it neither opens nor runs a frame meanwhile, the project being only partly there:
+ *
+ *   ScoreEditor_Modal() -> true: a modal window is up
+ *
  * Build: hosts/reaper/build_mac.sh -> hosts/reaper/dist/UserPlugins/reaper_ScoreEditor.dylib
  */
 #import <Cocoa/Cocoa.h>
@@ -144,6 +149,9 @@ static void *ScoreEditor_Export_vararg(void **arglist, int numparms)
                                                  (const char *)arglist[2], arglist[3] ? *(double *)arglist[3] : 300);
 }
 
+/* (REAPER's timers still run under its dialogs: SWELL's run them in the modal loop's mode too) */
+static bool ScoreEditor_Modal(void) { return NSApp.modalWindow != nil; }
+
 static void *swell_func(const char *name)
 {
     id del = [NSApp delegate];
@@ -193,6 +201,7 @@ __attribute__((visibility("default"))) int ReaperPluginEntry(void *instance, rea
     rec->Register("API_ScoreEditor_VideoProgress", (void *)score_mac_video_progress);
     rec->Register("API_ScoreEditor_VideoCancel", (void *)score_mac_video_cancel);
     rec->Register("API_ScoreEditor_VideoError", (void *)score_mac_video_error);
+    rec->Register("API_ScoreEditor_Modal", (void *)ScoreEditor_Modal);
 
     if (rec->GetFunc) reaper_mac_set_host(rec->GetFunc);   /* (before the core's API is registered) */
     score_window_register(rec->Register, rec->GetFunc, swell_func, rec->hwnd_main);

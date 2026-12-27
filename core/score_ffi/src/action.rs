@@ -31,8 +31,10 @@ extern "C" fn ran(cmd: c_int, _flag: c_int) -> bool {
 extern "C" fn state(cmd: c_int) -> c_int {
     if cmd == 0 || cmd != CMD.get() { -1 } else { app::running() as c_int }
 }
-/// the first tick of REAPER's timer: it's up, the toolbar's button and the editor can be asked for
+/// the first tick of REAPER's timer with no dialog of its up (app::modal: the project it opens may not be all there
+/// under one): it's up, the toolbar's button and the editor can be asked for
 extern "C" fn started() {
+    if app::modal() { return }
     if let Some(reg) = REG.get() { unsafe { reg(c"-timer".as_ptr(), started as extern "C" fn() as *mut c_void); } }
     app::started(CMD.get());
 }
