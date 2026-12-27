@@ -74,7 +74,9 @@ fn what_s_done_outside_the_core() {
     s.keys(&[ESC]);
     s.win(|w| w.last_input = None);
     menu(&s, "score", "Export...");
-    assert_eq!(s.win(|w| w.last_input.clone().map(|a| a.title)).as_deref(), Some("Export the score"));
+    assert!(!s.st()["export"].is_null() && s.win(|w| w.last_input.is_none()), "the Export panel, nothing asked yet");
+    s.keys(&[ENTER]);
+    assert_eq!(s.win(|w| w.last_input.clone().map(|a| a.title)).as_deref(), Some("Export the full score as SVG"), "its Export...: the file asked for");
 }
 
 /// a button of the ribbon pressed (cap: which), an item of its menu picked: the menu's text

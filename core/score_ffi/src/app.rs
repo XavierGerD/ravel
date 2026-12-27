@@ -17,7 +17,7 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use score_core::{asks, frame, key_acts, mouse_acts, scroll, setup_acts};
+use score_core::{asks, export_panel, frame, key_acts, mouse_acts, scroll, setup_acts};
 use serde_json::{json, Value};
 
 use super::{bytes, desk, host, new_editor, overlays, page_drawing, platform, say, send_lines, with, State};
@@ -381,10 +381,18 @@ impl App {
             "export_ask" => {
                 let text = |k: &str| c(with[k].as_str().unwrap_or(""));
                 let (title, captions, mut ok) = (text("title"), text("captions"), false);
+                // (the format chosen in the Export panel: the file alone asked for, the format put after it)
+                let fields = with["fields"].as_i64().unwrap_or(2) as c_int;
                 let typed = filled(8192, with["defaults"].as_str().unwrap_or(""), |b, n| {
-                    ok = shell!(c"GetUserInputs", fn(Str, c_int, Str, *mut c_char, c_int) -> bool, title.as_ptr(), 2, captions.as_ptr(), b, n) == Some(true);
+                    ok = shell!(c"GetUserInputs", fn(Str, c_int, Str, *mut c_char, c_int) -> bool, title.as_ptr(), fields, captions.as_ptr(), b, n) == Some(true);
                 });
-                if ok { self.act("export_to", json!({ "typed": typed, "pdf": with["pdf"], "parts": with["parts"] }))?; }
+                let typed = match with["fmt"].as_str() { Some(f) => format!("{typed}|{f}"), None => typed };
+                if ok {
+                    // (what it's for, as the core said: export.rs's Subset)
+                    let mut facts = json!({ "typed": typed, "pdf": with["pdf"], "parts": with["parts"] });
+                    for k in ["subset", "only", "fmt"] { if !with[k].is_null() { facts[k] = with[k].clone() } }
+                    self.act("export_to", facts)?;
+                }
             }
             "export_pages" => {
                 let made = |f: &mut Value| {
@@ -428,12 +436,15 @@ impl App {
 
     // ---- the keys and the mouse ----
 
-    /// the key typed (the window's code for it, as gfx.getchar gave them): to the dialog, the radial menu or
-    /// Instrument Setup while one is open, else the score's
+    /// the key typed (the window's code for it, as gfx.getchar gave them): to the dialog, the radial menu,
+    /// Instrument Setup or the Export panel while one is open, else the score's
     fn key(&mut self, key: i64) -> R<()> {
-        let (dialog, radial, setup, said) = self.core(|s| { let e = s.editor(); Ok((e.dialog.is_some(), e.radial.is_some(), e.setup.is_some(), e.said.is_some())) })?;
+        let (dialog, radial, setup, export, said) = self.core(|s| {
+            let e = s.editor();
+            Ok((e.dialog.is_some(), e.radial.is_some(), e.setup.is_some(), e.export.is_some(), e.said.is_some()))
+        })?;
         // (Ctrl or Alt with a digit comes as the digit: not theirs)
-        if (dialog || radial || setup) && (48..=57).contains(&key) && self.win.cap & (4 | 16) != 0 { return Ok(()) }
+        if (dialog || radial || setup || export) && (48..=57).contains(&key) && self.win.cap & (4 | 16) != 0 { return Ok(()) }
         if dialog { return self.dialog_key(key) }
         if radial {
             if key == 27 { self.core(|s| { s.editor().close_radial(); Ok(()) })? }
@@ -442,6 +453,13 @@ impl App {
         if setup {
             if said && (key == 13 || key == 27) { return self.answer(key == 13) }
             return self.core(|s| setup_acts::call(&mut desk(s)?, &json!({ "op": "key", "c": key })).map(|_| ()))
+        }
+        if export {
+            if said && (key == 13 || key == 27) { return self.answer(key == 13) }
+            let t = Instant::now();
+            let r = self.core(|s| export_panel::key(&mut desk(s)?, key))?;
+            if r.get("did").is_some() { self.acted(r, "export_go", t)?; }
+            return Ok(())
         }
         let t = Instant::now();
         let op = json!({ "c": key, "cap": self.win.cap, "mx": self.win.mx, "my": self.win.my, "view": self.seen()? });

@@ -23,6 +23,7 @@ pub mod drops;
 pub mod drums;
 pub mod editor;
 pub mod export;
+pub mod export_panel;
 pub mod import_acts;
 pub mod formatting;
 pub mod frame;

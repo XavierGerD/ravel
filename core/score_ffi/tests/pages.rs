@@ -275,8 +275,11 @@ fn exported() {
     let p = || orchestra().data("credit_title", "Symphony No. 1");
     let s = Session::new(p());
     s.idle(3);
-    s.type_in(&format!("{}|svg", to("score")));
+    s.type_in(&to("score"));
     s.tab_menu("score", "Export");
+    assert!(s.win(|w| w.last_input.is_none()), "the Export panel first");
+    s.act("export_go", json!({ "fmt": "svg" }));
+    assert_eq!(s.win(|w| w.last_input.clone()).unwrap().title, "Export the full score as SVG");
     let svg = std::fs::read_to_string(to("score.svg")).expect("the page's SVG");
     assert!(svg.contains("width=\"210.000mm\"") && svg.contains("Symphony No. 1"));
     assert!(svg.matches(glyph::BLACK).count() >= 10 && svg.matches("<rect").count() > 20, "its notes and staff lines");
@@ -284,14 +287,144 @@ fn exported() {
     // with macOS's extension: the page's drawing handed over
     let s = Session::with(p(), |w, _| w.exports = Some(vec![]));
     s.idle(3);
-    s.type_in(&format!("{}|pdf", to("score")));
+    s.type_in(&to("score"));
     s.tab_menu("score", "Export");
+    s.key(13);                                      // (Export..., PDF as it offers with the extension)
     let made = s.win(|w| w.exports.clone().unwrap());
     assert_eq!(made.len(), 1);
     assert_eq!((made[0].fmt.as_str(), made[0].out.clone()), ("pdf", to("score.pdf")));
     let l = &made[0].list;
     assert!(l.starts_with("P 595.276 841.890") && l.contains("\nR ") && (l.contains("\nE Leland ") || l.contains("\nT Leland ")) && l.contains("\nG "), "{}", &l[..80.min(l.len())]);
     assert!(!dir.join("score.scorelist.txt").exists(), "its list's file taken away after");
+}
+
+/// the other subsets (export.rs's Subset): the full score from a part shown, the parts chosen, the score and every
+/// part, as REAPER's dialog asks for them and as files
+#[test]
+fn exported_subsets() {
+    let _one = alone();
+    let dir = folder("export_subsets");
+    let to = |f: &str| dir.join(f).to_str().unwrap().to_string();
+    let read = |f: &str| std::fs::read_to_string(to(f)).unwrap_or_else(|_| panic!("no {f}"));
+    let files = |start: &str| {
+        let mut l: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|f| f.starts_with(start)).collect();
+        l.sort();
+        l
+    };
+    // (the panel opened for these facts, Export... in this format, the dialog answered with this file: its title and
+    // the file offered)
+    let export = |s: &Session, facts: Value, typed: &str| {
+        let (path, fmt) = typed.rsplit_once('|').unwrap();
+        s.type_in(path);
+        let mut open = facts.clone();
+        open["dir"] = json!(dir.to_str().unwrap());
+        s.act("export", open);
+        let mut go = facts;
+        go["fmt"] = json!(fmt);
+        s.act("export_go", go);
+        s.idle(2);
+        let asked = s.win(|w| w.last_input.clone()).unwrap();
+        (asked.title, asked.defaults[0].rsplit('/').next().unwrap_or("").to_string())
+    };
+    let s = Session::new(orchestra().data("credit_title", "Trio"));
+    s.idle(3);
+    export(&s, json!({}), &format!("{}|svg", to("score")));
+    s.act("show_part", json!({ "tracks": [2] }));
+    s.idle(3);
+    assert_eq!(s.pages()["credits"]["part"], "Violas");
+
+    assert_eq!(export(&s, json!({}), &format!("{}|svg", to("part"))), ("Export the score as SVG".into(), "Trio - Violas".into()), "the view shown: the part");
+    assert_eq!(export(&s, json!({ "subset": "score" }), &format!("{}|svg", to("full"))), ("Export the full score as SVG".into(), "Trio".into()));
+    assert!(read("full.svg") == read("score.svg") && read("part.svg") != read("score.svg"), "the full score from a part: as from the score");
+    assert_eq!(s.notice().as_deref(), Some(format!("Exported: {}", to("full.svg")).as_str()));
+
+    let chosen = json!({ "subset": "chosen", "only": ["Piano", "Violas"] });
+    assert_eq!(export(&s, chosen, &format!("{}|musicxml", to("some"))), ("Export the parts chosen as MusicXML".into(), "Trio".into()));
+    assert_eq!(files("some"), ["some - Piano.musicxml", "some - Violas.musicxml"]);
+    assert_eq!(s.notice().as_deref(), Some(format!("Exported: 2 parts: {} ...", to("some - Violas.musicxml")).as_str()), "in the score's order");
+    export(&s, json!({ "subset": "chosen", "only": ["Oboe"] }), &format!("{}|svg", to("none")));
+    assert!(files("none").is_empty(), "a part that isn't there: nothing");
+    assert_eq!(s.said().as_deref(), Some("Export failed: None of the parts chosen is in the score."));
+
+    assert_eq!(export(&s, json!({ "subset": "all" }), &format!("{}|svg", to("all"))).0, "Export the score and every part as SVG");
+    assert_eq!(files("all"), ["all - Cellos.svg", "all - Piano.svg", "all - Violas.svg", "all - Violins I.svg", "all.svg"]);
+    assert!(read("all.svg") == read("score.svg") && read("all - Violas.svg") == read("part.svg"), "each as it's exported alone");
+    assert_eq!(s.notice().as_deref(), Some(format!("Exported: the score and 4 parts: {} ...", to("all.svg")).as_str()));
+    assert_eq!(s.pages()["credits"]["part"], "Violas", "the part shown as before");
+
+    // (there already: asked first, the score's file named)
+    export(&s, json!({ "subset": "all" }), &format!("{}|svg", to("all")));
+    assert_eq!(s.said().as_deref(), Some(format!("{} is there already. Replace it?", to("all.svg")).as_str()));
+    std::fs::remove_file(to("all.svg")).unwrap();
+    s.say_yes(true);
+    s.idle(2);
+    assert_eq!(read("all.svg"), read("score.svg"), "replaced");
+    drop(s);
+
+    // with macOS's extension: each one's drawing list handed over
+    let s = Session::with(orchestra().data("credit_title", "Trio"), |w, _| w.exports = Some(vec![]));
+    s.idle(3);
+    export(&s, json!({ "subset": "all", "pdf": true }), &format!("{}|pdf", to("mac")));
+    let outs: Vec<String> = s.win(|w| w.exports.clone().unwrap()).into_iter().map(|e| e.out).collect();
+    assert_eq!(outs, ["mac.pdf", "mac - Violins I.pdf", "mac - Violas.pdf", "mac - Cellos.pdf", "mac - Piano.pdf"].map(to));
+    assert_eq!(s.notice().as_deref(), Some(format!("Exported: the score and 4 parts: {} ...", to("mac.pdf")).as_str()));
+    assert!(files("mac").is_empty(), "the lists let go");
+}
+
+/// the Export panel itself: drawn over the score, its choices clicked, Export... and Esc
+#[test]
+fn export_panel() {
+    let _one = alone();
+    let dir = folder("export_panel");
+    let to = |f: &str| dir.join(f).to_str().unwrap().to_string();
+    let s = Session::new(orchestra().data("credit_title", "Trio"));
+    s.idle(3);
+    let texts = |s: &Session| { s.idle(1); s.texts().into_iter().map(|o| o.s).collect::<Vec<_>>() };
+    let at = |c: &Value| (num(&c["x"]) + num(&c["w"]) / 2.0, num(&c["y"]) + num(&c["h"]) / 2.0);
+    // (the cell with this text, by the row and column it was drawn in)
+    let cell = |s: &Session, row: u64, col: &str| list(&s.st()["export"]["cells"]).into_iter().find(|c| c["row"] == row && c["col"] == col).unwrap_or_else(|| panic!("no cell {row} {col}"));
+
+    s.tab_menu("score", "Export");
+    s.idle(2);
+    let t = texts(&s);
+    for w in ["Export", "Format", "SVG", "PDF", "MusicXML", "Full score", "Every part", "Parts chosen", "Score and parts", "Cancel", "Export...", "PDF and PNG need the macOS extension."] {
+        assert!(t.iter().any(|x| x == w), "{w} drawn: {t:?}");
+    }
+    assert_eq!((s.st()["export"]["fmt"].as_str(), s.win(|w| w.last_input.is_none())), (Some("svg"), true), "no extension: SVG offered; nothing asked yet");
+    assert!(list(&s.st()["export"]["cells"]).iter().all(|c| !(c["row"] == 1 && c["col"] == "b")), "PDF can't be clicked");
+
+    s.click(at(&cell(&s, 1, "d")));                // MusicXML
+    s.click(at(&cell(&s, 2, "c")));                // Parts chosen
+    assert_eq!((s.st()["export"]["fmt"].as_str(), s.st()["export"]["what"].as_str()), (Some("musicxml"), Some("chosen")));
+    let t = texts(&s);
+    assert!(t.iter().any(|x| x == "Parts") && t.iter().any(|x| x == "Violas") && t.iter().any(|x| x == "Check the parts to export."), "{t:?}");
+    s.key(ENTER);
+    assert_eq!(s.said().as_deref(), Some("Check the parts to export first."));
+    assert!(!s.st()["export"].is_null() && s.win(|w| w.last_input.is_none()), "kept open, nothing asked");
+    s.say_yes(true);
+    s.idle(1);
+    s.click(at(&cell(&s, 4, "b")));                // (row 4: the parts, in the score's order; b: Violas, the second)
+    s.click(at(&cell(&s, 4, "a")));
+    assert_eq!(s.st()["export"]["chosen"], json!(["Violins I", "Violas"]));
+    s.click(at(&cell(&s, 4, "a")));
+    assert_eq!(s.st()["export"]["chosen"], json!(["Violas"]), "clicked again: not chosen");
+
+    s.type_in(&to("trio"));
+    s.click(at(&s.st()["export"]["done"]));
+    assert!(s.st()["export"].is_null(), "Export...: closed");
+    assert_eq!(s.win(|w| w.last_input.clone()).unwrap().title, "Export the parts chosen as MusicXML");
+    assert!(dir.join("trio - Violas.musicxml").exists() && !dir.join("trio - Violins I.musicxml").exists());
+
+    s.tab_menu("score", "Export");
+    s.idle(2);
+    assert_eq!((s.st()["export"]["fmt"].as_str(), s.st()["export"]["what"].as_str()), (Some("musicxml"), Some("chosen")), "as it was last");
+    s.key(ESC);
+    assert!(s.st()["export"].is_null(), "Esc: closed");
+    s.tab_menu("score", "Export every part");
+    s.idle(2);
+    assert_eq!(s.st()["export"]["what"].as_str(), Some("parts"));
+    s.click(at(&s.st()["export"]["cancel"]));
+    assert!(s.st()["export"].is_null() && dir.read_dir().unwrap().count() == 1, "Cancel: closed, nothing more written");
 }
 
 // ---- instruments: sections, folders, a piano ----

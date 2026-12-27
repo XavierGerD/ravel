@@ -202,13 +202,16 @@ fn midi_setup_s() {
 fn the_export_s() {
     let _one = alone();
     let s = session_with(two().setting("page", "1"));
-    s.type_in("C:/x/Score|doc");
+    // (the Export panel's Export..., the format as it offers: SVG)
+    s.type_in("");
     s.tab_menu("score", "Export...");
-    assert_eq!(said(&s).as_deref(), Some("Give a file and one of the formats (svg or musicxml)."));
+    s.keys(&[ENTER]);
+    assert_eq!(said(&s).as_deref(), Some("Give a file to export to."));
     s.keys(&[ENTER]);
     let gone = folder("banner-export").join("no such folder").join("Score");
-    s.type_in(&format!("{}|svg", gone.display()));
+    s.type_in(&gone.display().to_string());
     s.tab_menu("score", "Export...");
+    s.keys(&[ENTER]);
     let t = said(&s).unwrap_or_default();
     assert!(t.starts_with("Export failed: ") && t.contains("Score.svg"), "a file that can't be written: {t}");
 }
