@@ -422,3 +422,131 @@ fn selected_notes_are_coloured() {
     let light = colour("accent_200");
     assert!(!ops.iter().any(|o| (o.is(Kind::Rect) || o.is(Kind::Circle)) && !o.over && o.coloured(light)), "no box behind them");
 }
+
+#[test]
+fn opened() {
+    let _one = alone();
+    // (a long view saved before, page = 0: not taken, the pages laid out by the core, drawn by the view)
+    let s = Session::new(flute(12.0, &(1..=24).map(|i| n((i - 1) * Q, i * Q, 60 + ((i * 5) % 12) as i32)).collect::<Vec<_>>()).setting("page", "0"));
+    s.idle(3);
+    assert!(s.st()["page"] == true && !s.pages()["systems"].as_array().map_or(true, |l| l.is_empty()), "page mode");
+    assert!(s.win(|w| w.attached && w.overlay.lines().count() > 0), "drawn by the view");
+    s.tab_menu("view", 0);
+    assert!(!s.win(|w| w.last_menu.contains("Page mode")), "no long view's switch");
+    s.tab_menu("score", 0);
+    assert!(s.win(|w| w.last_menu.contains("|Export")), "the export not greyed out: {}", s.win(|w| w.last_menu.clone()));
+    let to = folder("opened").join("score");
+    s.type_in(&format!("{}|svg", to.to_str().unwrap()));
+    s.tab_menu("score", "Export");
+    s.win(|w| w.input = None);
+    let svg = std::fs::read_to_string(to.with_extension("svg")).unwrap_or_default();
+    assert!(s.notice().unwrap_or_default().starts_with("Exported: ") && svg.matches('\u{e0a4}').count() >= 10, "the core's pages written as SVG: {:?} {}", s.notice(), svg.len());
+}
+
+#[test]
+fn opened_where_the_view_can_t_be_put() {
+    let _one = alone();
+    let p = || flute(12.0, &(1..=24).map(|i| n((i - 1) * Q, i * Q, 60 + ((i * 5) % 12) as i32)).collect::<Vec<_>>());
+    let s = Session::with(p(), |w, _| w.can_attach = false);
+    // (laid out all the same, nothing sent to it; said in REAPER's console after a few seconds, once)
+    let seconds = |s: &Session, n: usize| for _ in 0..n { s.win(|w| w.now += 0.5); s.idle(1) };
+    seconds(&s, 4);
+    assert!(s.win(|w| !w.attached && w.overlay.is_empty() && w.console.is_empty()) && !s.layout()["staves"].as_array().map_or(true, |l| l.is_empty()));
+    seconds(&s, 16);
+    assert_eq!(s.win(|w| w.console.matches("can't be shown").count()), 1, "{}", s.win(|w| w.console.clone()));
+    drop(s);
+    // (put there a second later: the score and the toolbar drawn in it, nothing said)
+    let s = Session::with(p(), |w, _| w.can_attach = false);
+    seconds(&s, 2);
+    s.win(|w| w.can_attach = true);
+    seconds(&s, 4);
+    assert!(s.win(|w| w.attached && w.console.is_empty() && w.overlay.matches("\nT ").count() > 20), "{}", s.win(|w| w.console.clone()));
+}
+
+#[test]
+fn exported_as_the_view_has_it() {
+    let _one = alone();
+    // (the pages drawn and written by the core, the score the window shows left as it was; cancelled: nothing written)
+    let s = Session::new(flute(8.0, &(0..8).map(|i| n(i * 480, (i + 1) * 480, 72 + (i % 4) as i32)).collect::<Vec<_>>()).setting("page", "1"));
+    s.idle(2);
+    let (lay, pages) = (s.layout(), s.pages());
+    let to = folder("exported").join("score");
+    s.type_in(&format!("{}|svg", to.to_str().unwrap()));
+    s.tab_menu("score", "Export");
+    s.win(|w| w.input = None);
+    let svg = std::fs::read_to_string(to.with_extension("svg")).unwrap_or_default();
+    assert!(svg.matches("<rect").count() > 10 && svg.contains('\u{e0a4}'), "its staves and noteheads: {}", svg.len());
+    assert!(s.layout() == lay && s.pages() == pages, "the score shown as it was");
+    std::fs::remove_file(to.with_extension("svg")).unwrap();
+    s.tab_menu("score", "Export");
+    assert!(!to.with_extension("svg").exists() && s.layout() == lay, "cancelled: nothing written");
+}
+
+// ---- what's shown over the score (above.rs) ----
+
+fn say(s: &Session, op: Value) -> Value { let mut op = op; op["id"] = json!(s.id); call!(ScoreCore_EditorSay, op) }
+/// the texts (Arial) drawn in the overlay's part: W, the window's; P, a page's
+fn over_texts(s: &Session, part: &str) -> Vec<String> {
+    let (mut out, mut at) = (vec![], "P".to_string());
+    for line in overlay(s).lines() {
+        let w: Vec<&str> = line.split(' ').collect();
+        if w[0] == "P" || w[0] == "W" { at = w[0].into() } else if w[0] == "T" && w.get(1) == Some(&"Arial") && at == part { out.push(common::draw::unhex(w[w.len() - 1])) }
+    }
+    out
+}
+/// whether these texts are drawn, one over the other in this order
+fn in_order(texts: &[String], wanted: &[&str]) -> bool {
+    let at: Vec<Option<usize>> = wanted.iter().map(|w| texts.iter().position(|t| t.starts_with(w))).collect();
+    at.iter().all(Option::is_some) && at.windows(2).all(|p| p[0] < p[1])
+}
+fn banner_buttons(s: &Session) -> Vec<Value> { list(&say(s, json!({ "op": "buttons" }))["buttons"]) }
+
+#[test]
+fn over_the_score_one_over_another() {
+    let _one = alone();
+    let s = Session::new(common::edit::scale().setting("page", "1"));
+    s.idle(4);
+    let w = s.win(|w| w.w);
+    let raw = overlay(&s).rsplit("W\n").next().unwrap().to_string();
+    let last = &raw[raw.rfind("\nK ").unwrap()..];
+    let got = over_texts(&s, "W");
+    assert!(raw.starts_with("K 0.000 94.000 80.000 ") && last.starts_with(&format!("\nK 0.000 0.000 {:.3} 94.000\n", w)) && last.ends_with("U\n")
+            && ["Zoom out", "Score", "Layout"].iter().all(|t| got.iter().any(|g| g == t)), "the palette first, kept to its place, the toolbar last, kept to its own: {} {}", &raw[..80], &last[..60]);
+    say(&s, json!({ "op": "notice", "text": "Noticed.", "secs": 60 }));
+    s.idle(2);
+    let got = over_texts(&s, "W");
+    assert!(in_order(&got, &["Noticed.", "Zoom: "]) && banner_buttons(&s).is_empty(), "a notice, then the zoom box: {got:?}");
+    s.tab_menu("score", "Instrument setup");
+    s.idle(2);
+    s.win(|w| { w.input = Some("6".into()); w.by_hand = true });
+    s.act("page_setup", json!({}));
+    say(&s, json!({ "op": "say", "text": "Said." }));
+    s.idle(2);
+    let got = over_texts(&s, "W");
+    assert!(in_order(&got, &["Zoom: ", "Instrument Setup", "Said.", "Page setup", "Zoom out"]) && !got.iter().any(|t| t == "Noticed."),
+            "Instrument Setup over the notices, a message over it (the notice gone), the dialog over it: {got:?}");
+    let b = banner_buttons(&s);
+    assert_eq!(b.iter().map(|b| str_of(&b["id"])).collect::<Vec<_>>(), ["said_ok"], "the message's OK where it's drawn");
+    s.dialog(json!({ "op": "close" }));
+    s.win(|w| { w.input = None; w.by_hand = false });
+    s.click((num(&b[0]["x"]) + num(&b[0]["w"]) / 2.0, num(&b[0]["y"]) + num(&b[0]["h"]) / 2.0));
+    s.idle(2);
+    let got = over_texts(&s, "W");
+    assert!(banner_buttons(&s).is_empty() && !got.iter().any(|t| t == "Said.") && got.iter().any(|t| t == "Instrument Setup"), "clicked: the message gone, Instrument Setup still open: {got:?}");
+    s.keys(&[ESC]);
+    s.idle(4);
+    let n = s.win(|w| w.called("SetOverlay"));
+    s.idle(4);
+    assert_eq!(s.win(|w| w.called("SetOverlay")), n, "nothing new to draw: the overlay not sent again");
+}
+
+#[test]
+fn over_no_score() {
+    let _one = alone();
+    let s = Session::new(project(vec![]));
+    s.idle(4);
+    let (w, h) = s.win(|w| (w.w, w.h));
+    let raw = overlay(&s);
+    assert!(raw.starts_with(&format!("W\nC 1.000 1.000 1.000 1.000\nR 0.000 0.000 {w:.3} {h:.3}")) && in_order(&over_texts(&s, "W"), &["No instrument tracks", "View", "Zoom out"])
+            && !raw.contains("K 0.000 94.000"), "the message on the window's paper, the toolbar over it, no palette: {}", &raw[..90.min(raw.len())]);
+}

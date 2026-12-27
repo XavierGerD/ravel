@@ -12,11 +12,15 @@ use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::rc::Rc;
 
+#[allow(unused_imports)]
+pub use daw::{fx, Daw, Fx};
 pub use file_host::FileHost;
 use score_ffi::app::ScoreCore_App;
-pub use score_host::{Clip, Host, Track};
+#[allow(unused_imports)]
+pub use score_host::{Clip, Host, ItemId, Track};
 pub use serde_json::{json, Value};
 
+pub mod daw;
 pub mod draw;
 pub mod edit;
 pub mod place;
@@ -130,7 +134,7 @@ impl Lua<'_> {
     }
 }
 
-fn c(s: &str) -> CString { CString::new(s).unwrap() }
+pub fn c(s: &str) -> CString { CString::new(s).unwrap() }
 pub unsafe fn text(p: *const c_char) -> String { CStr::from_ptr(p).to_string_lossy().into_owned() }
 /// a call of the core's that answers a Lua chunk
 pub fn ask(p: *const c_char, what: &str) -> Value {
@@ -164,7 +168,7 @@ pub struct C { pub t: i64, pub cc: i32, pub v: i32, pub shape: i32, pub chan: i3
 pub fn cc(t: i64, cc: i32, v: i32) -> C { C { t, cc, v, shape: 0, chan: 0 } }
 
 #[derive(Clone, Default)]
-pub struct Item { pub pos: f64, pub len: f64, pub offs: f64, pub mute: bool, pub notes: Vec<N>, pub ccs: Vec<C>, pub store: Vec<(String, String)> }
+pub struct Item { pub pos: f64, pub len: f64, pub offs: f64, pub mute: bool, pub loop_src: f64, pub notes: Vec<N>, pub ccs: Vec<C>, pub store: Vec<(String, String)> }
 /// an item at a time, so long (seconds; at 120 a quarter is half of one)
 pub fn item(pos: f64, len: f64, notes: &[N]) -> Item { Item { pos, len, notes: notes.to_vec(), ..Item::default() } }
 impl Item {
@@ -192,7 +196,7 @@ impl Item {
     }
 }
 #[derive(Clone, Default)]
-pub struct Tr { pub name: String, pub parent: Option<usize>, pub items: Vec<Item>, pub store: Vec<(String, String)>, pub values: Vec<(String, f64)> }
+pub struct Tr { pub name: String, pub parent: Option<usize>, pub items: Vec<Item>, pub store: Vec<(String, String)>, pub values: Vec<(String, f64)>, pub fx: Vec<Fx>, pub instrument: Option<i32> }
 pub fn track(name: &str, items: Vec<Item>) -> Tr { Tr { name: name.into(), items, ..Tr::default() } }
 impl Tr {
     /// in the folder of an earlier track (its place, from 0)
@@ -200,6 +204,9 @@ impl Tr {
     /// what the editor keeps with it (`clef`: ScoreEditor.clef)
     pub fn data(mut self, k: &str, v: &str) -> Tr { self.store.push((k.into(), v.into())); self }
     pub fn value(mut self, k: &str, v: f64) -> Tr { self.values.push((k.into(), v)); self }
+    /// its effects in REAPER (on a FileHost: `Daw`'s), the instrument among them
+    pub fn fx(mut self, fx: &[Fx]) -> Tr { self.fx = fx.to_vec(); self }
+    pub fn instrument(mut self, i: i32) -> Tr { self.instrument = Some(i); self }
 }
 /// a tempo or time signature marker: seconds, quarters a minute, the signature (0, 0: none), gradual to the next
 #[derive(Clone, Copy, Debug)]
@@ -234,7 +241,7 @@ impl Project {
             let items: Vec<Value> = t.items.iter().map(|it| {
                 let q = |t: f64| map.time_qn(t).unwrap();
                 let end = ((q(it.pos + it.len) - q(it.pos) + it.offs) * Q as f64).round() as i64;
-                json!({ "guid": "", "pos": it.pos, "len": it.len, "offs": it.offs, "mute": it.mute, "loop": 0.0, "store": store(&it.store), "midi": it.midi(end), "tension": [] })
+                json!({ "guid": "", "pos": it.pos, "len": it.len, "offs": it.offs, "mute": it.mute, "loop": it.loop_src, "store": store(&it.store), "midi": it.midi(end), "tension": [] })
             }).collect();
             json!({ "guid": format!("{{guid-{i}}}"), "name": t.name, "values": values, "store": store(&t.store), "items": items })
         }).collect();
@@ -267,7 +274,7 @@ pub struct Window {
     pub input: Option<String>, pub by_hand: bool, pub last_input: Option<Asked>,
     pub clipboard: String, pub commands: Vec<i32>, pub console: String, pub boxes: Vec<String>,
     // the view
-    pub attached: bool, pub can_attach: bool, pub rect: [i32; 4], pub view: [f64; 3], pub moved: bool, pub panning: bool, pan: Option<[f64; 4]>,
+    pub attached: bool, pub can_attach: bool, pub can_open: bool, pub rect: [i32; 4], pub view: [f64; 3], pub moved: bool, pub panning: bool, pan: Option<[f64; 4]>,
     pub scene: String, pub overlay: String, pub lines: HashMap<i32, String>, pub sent: Vec<i32>, pub calls: HashMap<&'static str, usize>,
     pub host: Option<&'static FileHost>,
     /// seconds since the start, a frame's more each frame (`still`: not)
@@ -280,6 +287,8 @@ pub struct Window {
     /// read; its toolbar's button put in or taken out (the same); the pages handed over to export (the same)
     pub resources: String, pub pinch: Option<f64>, pub pinches: usize, pub toolbar: Option<String>, pub exports: Option<Vec<Export>>,
     pub shortcut_for: Option<i32>,
+    /// what the frames read, when it's counted (`count_reads`)
+    pub reads: Option<Vec<String>>,
 }
 /// pages handed over for a PDF or PNG: the drawing list, where to, its format
 #[derive(Clone, Debug)]
@@ -291,10 +300,10 @@ impl Window {
     fn new() -> Window {
         Window { w: 1100.0, h: 560.0, scale: 1.0, mx: 0.0, my: 0.0, cap: 0, wheel: 0.0, hwheel: 0.0, focus: true, chars: Default::default(), open: false, dock: 0,
                  frames: 0, menus: Default::default(), menu: Pick::None, last_menu: String::new(), menu_log: vec![], input: None, by_hand: false, last_input: None,
-                 clipboard: String::new(), commands: vec![], console: String::new(), boxes: vec![], attached: false, can_attach: true, rect: [0; 4],
+                 clipboard: String::new(), commands: vec![], console: String::new(), boxes: vec![], attached: false, can_attach: true, can_open: true, rect: [0; 4],
                  view: [0.0, 0.0, 8.0], moved: false, panning: false, pan: None, scene: String::new(), overlay: String::new(), lines: HashMap::new(), sent: vec![],
                  calls: HashMap::new(), host: None,
-                 now: 0.0, still: false, draws: 0, opened: Value::Null, resources: String::new(), pinch: None, pinches: 0, toolbar: None, exports: None, shortcut_for: None }
+                 now: 0.0, still: false, draws: 0, opened: Value::Null, resources: String::new(), pinch: None, pinches: 0, toolbar: None, exports: None, shortcut_for: None, reads: None }
     }
     fn count(&mut self, what: &'static str) { *self.calls.entry(what).or_default() += 1 }
     pub fn called(&self, what: &str) -> usize { self.calls.get(what).copied().unwrap_or(0) }
@@ -336,7 +345,7 @@ unsafe extern "C" fn win(op: *const c_char) -> *const c_char {
         w.count("Window");
         let what = op["op"].as_str().unwrap();
         match what {
-            "open" => { w.open = true; w.dock = op["dock"].as_i64().unwrap_or(0); w.opened = op.clone() }
+            "open" => { w.open = w.can_open; w.dock = op["dock"].as_i64().unwrap_or(0); w.opened = op.clone() }
             "close" => w.open = false,
             "dock" => w.dock ^= 1,
             _ => w.frames += 1,
@@ -454,7 +463,7 @@ unsafe extern "C" fn get(name: *const c_char) -> *mut c_void {
 
 /// the editor's action in REAPER
 pub const CMD: i32 = 55555;
-pub struct Session { pub id: i64, pub h: &'static FileHost, w: Rc<RefCell<Window>> }
+pub struct Session { pub id: i64, pub h: &'static FileHost, pub daw: &'static Daw, pub w: Rc<RefCell<Window>> }
 impl Session {
     pub fn new(p: Project) -> Session { Session::with(p, |_, _| ()) }
     /// ...its window and its host changed before it opens
@@ -467,7 +476,12 @@ impl Session {
         if let Some(s) = p.size { (w.w, w.h) = s }
         if let Some(s) = p.scale { w.scale = s }
         before(&mut w, h);
-        let mut s = Session { id: 0, h, w: Rc::new(RefCell::new(w)) };
+        let daw: &'static Daw = Box::leak(Box::new(Daw::new(h)));
+        for (i, t) in p.tracks.iter().enumerate() {
+            if !t.fx.is_empty() { daw.fx.borrow_mut().insert(guid(i), t.fx.clone()); }
+            if let Some(k) = t.instrument { daw.instrument.borrow_mut().insert(guid(i), k); }
+        }
+        let mut s = Session { id: 0, h, daw, w: Rc::new(RefCell::new(w)) };
         score_ffi::ScoreCore_Reset();
         score_ffi::ScoreCore_SetFonts(1);
         h.set_clock(Some(0.0));
@@ -479,11 +493,11 @@ impl Session {
     }
     fn install(&self) {
         score_ffi::app::shell(Some(get));
-        score_ffi::install_any(Some(self.h));
+        score_ffi::install_any(Some(self.daw));
         WINDOW.with(|w| *w.borrow_mut() = self.w.clone());
     }
     /// in front of the other sessions: its score read and laid out again if another's was since
-    fn front(&self) {
+    pub fn front(&self) {
         if self.id == 0 || FRONT.get() == self.id { return }
         FRONT.set(self.id);
         self.install();
@@ -523,6 +537,10 @@ impl Session {
     }
     /// the dialog open (view_dialog.rs's ops)
     pub fn dialog(&self, mut op: Value) -> Value { op["id"] = json!(self.id); call!(ScoreCore_EditorDialog, op) }
+    /// the other selections (sel_other.rs's ops: marks, break, barline, dyn_span, anchor)
+    pub fn sel(&self, mut op: Value) -> Value { self.front(); op["id"] = json!(self.id); call!(ScoreCore_EditorSel, op) }
+    /// the mouse's press as the core keeps it (press_view.rs's ops)
+    pub fn press_op(&self, mut op: Value) -> Value { self.front(); op["id"] = json!(self.id); call!(ScoreCore_EditorPress, op) }
     /// the next dialogs' fields typed, parted by "|"
     pub fn type_in(&self, values: &str) { self.win(|w| w.input = Some(values.into())) }
 
@@ -530,11 +548,30 @@ impl Session {
     pub fn frame(&self) -> bool {
         self.front();
         self.h.set_clock(Some(self.win(|w| { if !w.still { w.now += 0.03 } w.now })));
-        if self.ask(json!({ "op": "frame", "part": "begin" }), false)["open"] != true { return false }
-        self.ask(json!({ "op": "frame", "part": "input" }), false);
-        if self.ask(json!({ "op": "frame", "part": "end" }), false)["draw"] == true { self.win(|w| w.draws += 1) }
+        if self.part("begin")["open"] != true { return false }
+        self.part("input");
+        if self.part("end")["draw"] == true { self.win(|w| w.draws += 1) }
         true
     }
+    /// a part of a frame (its reads counted, if they are)
+    fn part(&self, part: &str) -> Value {
+        let counting = self.win(|w| w.reads.is_some());
+        if counting { *self.daw.read.borrow_mut() = Some(vec![]) }
+        let r = self.ask(json!({ "op": "frame", "part": part }), false);
+        if counting && list(&r["parts"]).iter().any(|p| p == "rebuild: MIDI read") {
+            let read: Vec<String> = self.daw.read.borrow().iter().flatten().map(|&t| self.h.track_name(t).unwrap_or_default()).collect();
+            self.win(|w| w.reads.as_mut().unwrap().extend(std::iter::once("(score)".to_string()).chain(read)));
+        }
+        r
+    }
+    /// what the frames read from now on: "(score)" each time the score is read again, then the tracks whose
+    /// notes that read
+    pub fn count_reads(&self) {
+        self.front();
+        self.app(json!({ "op": "log", "on": true, "id": self.id }));
+        self.win(|w| w.reads = Some(vec![]));
+    }
+    pub fn reads(&self) -> Vec<String> { self.win(|w| w.reads.clone().unwrap_or_default()) }
     /// what's done, then a few frames: how many of them drew
     pub fn draws(&self, f: impl FnOnce(&Session)) -> usize { let was = self.win(|w| w.draws); f(self); self.idle(4); self.win(|w| w.draws) - was }
     pub fn setting(&self, k: &str) -> String { self.h.setting_get("ScoreEditor", k).unwrap_or_default() }
@@ -544,6 +581,20 @@ impl Session {
         self.app(json!({ "op": "close", "id": self.id }));
         (self.id, _) = (0, FRONT.replace(0));
         self.h
+    }
+    /// ...and opened again on what it left, a fresh window, after what was done to it meanwhile
+    pub fn reopen(self, meanwhile: impl FnOnce(&'static FileHost, &'static Daw)) -> Session {
+        let (h, daw) = (self.h, self.daw);
+        self.close();
+        meanwhile(h, daw);
+        let mut w = Window::new();
+        w.host = Some(h);
+        let mut s = Session { id: 0, h, daw, w: Rc::new(RefCell::new(w)) };
+        s.install();
+        s.id = s.app(json!({ "op": "open", "cmd": CMD, "section": 0 }))["id"].as_i64().unwrap();
+        FRONT.set(s.id);
+        s.frame();
+        s
     }
     pub fn idle(&self, n: usize) { for _ in 0..n { self.frame(); } }
     /// an act by its name, with its facts: its answer
@@ -614,7 +665,7 @@ impl Session {
     pub fn no_bars(&self) { self.front(); call!(ScoreCore_EditorBars, json!({ "id": self.id, "op": "clear" })); }
 
     pub fn track(&self, t: usize) -> Track { self.h.track_at(t as i32).unwrap() }
-    pub fn clips(&self, t: usize) -> Vec<Clip> { self.h.track_clips(self.track(t)) }
+    pub fn clips(&self, t: usize) -> Vec<Clip> { self.daw.track_clips(self.track(t)) }
     /// a track's notes (from 0), item after item
     pub fn notes_of(&self, t: usize) -> Vec<N> {
         self.clips(t).into_iter().flat_map(|c| notes_of(self.h, c)).collect()
@@ -707,6 +758,13 @@ pub fn orchestra() -> Project {
                  track("Violas", vec![item(0.0, 8.0, &line(&[60, 62, 64, 62], Q * 2))]).within(0),
                  track("Cellos", vec![item(2.0, 6.0, &line(&[48, 43, 45, 50], Q))]).within(0),
                  track("Piano", vec![item(0.0, 8.0, &[n(0, Q * 4, 60), n(0, Q * 4, 64), n(0, Q * 4, 67), n(0, Q * 4, 36)])])])
+}
+/// a project on its host, put in for the core's own calls with no editor open
+pub fn bare(p: &Project) -> &'static FileHost {
+    score_ffi::ScoreCore_Reset();
+    let h: &'static FileHost = Box::leak(Box::new(p.host()));
+    score_ffi::install_any(Some(h));
+    h
 }
 /// a folder of its own for a test's files, emptied
 pub fn folder(name: &str) -> std::path::PathBuf {

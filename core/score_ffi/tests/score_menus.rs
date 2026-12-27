@@ -1,0 +1,101 @@
+//! The score's right-click menus and T, K and Q's, opened and done by the core (score_menus.rs): what each offers for
+//! what's under the mouse or selected, the item picked done as one step, nothing done when the menu is closed; an item
+//! once picked not there to pick again.
+mod common;
+use common::edit::scale;
+use common::*;
+
+fn session() -> Session { let s = Session::new(scale()); s.idle(3); s }
+/// a menu opened by `open`, an item picked (0: closed): its text, the steps added
+fn pick(s: &Session, open: impl FnOnce(), choice: impl Into<Pick>) -> (String, Vec<String>) {
+    let n = s.undo().len();
+    s.win(|w| { w.last_menu.clear(); w.menu = choice.into() });
+    open();
+    s.idle(1);
+    s.win(|w| w.menu = Pick::None);
+    (s.win(|w| w.last_menu.clone()), s.undo()[n..].to_vec())
+}
+/// the time signatures in the tempo map: "qn:num/den"
+fn meters(s: &Session) -> String {
+    (0..s.h.tempo_count().unwrap()).filter_map(|i| s.h.tempo_marker(i)).filter(|m| m.num > 0).map(|m| format!("{}:{}/{}", s.h.time_qn(m.time).unwrap(), m.num, m.den)).collect::<Vec<_>>().join(" ")
+}
+fn key(s: &Session, c: char) -> impl FnOnce() + '_ { move || s.keys(&[c as i64]) }
+fn right(s: &Session, at: P) -> impl FnOnce() + '_ { move || s.click_with(at, RMB) }
+fn barline_1(s: &Session) -> P { s.bar_point_at(1, 1.0, 1, 2.0) }
+
+#[test]
+fn k_a_time_signature() {
+    let _one = alone();
+    let s = session();
+    s.click(s.heads()[4]);                                        // (note 5: bar 2)
+    let (text, undo) = pick(&s, key(&s, 'k'), 0);
+    assert!(text.contains("3/4") && undo.is_empty() && meters(&s).is_empty(), "K on a note, its menu closed: nothing done: {text}");
+    let (_, undo) = pick(&s, key(&s, 'k'), "3/4");
+    assert!(meters(&s).starts_with("4:3/4") && undo.len() == 1, "K, 3/4: at the note's bar (2), one step: {} {undo:?}", meters(&s));
+    let s = session();
+    s.click(barline_1(&s));
+    let on = s.st()["sel_barline"]["m"].clone();
+    let (_, undo) = pick(&s, key(&s, 'k'), "6/8");
+    assert!(on == 0 && meters(&s).starts_with("4:6/8") && undo.len() == 1, "K with bar 1's barline selected: 6/8 at bar 2: {on} {}", meters(&s));
+}
+
+#[test]
+fn q_a_clef() {
+    let _one = alone();
+    let s = session();
+    let (text, undo) = pick(&s, key(&s, 'q'), 0);
+    assert!(text.is_empty() && undo.is_empty() && s.notice().as_deref() == Some("Q (clef): select a note or a bar first."), "nothing selected: no menu, said what to do: {:?}", s.notice());
+    s.click(barline_1(&s));
+    let (_, undo) = pick(&s, key(&s, 'q'), "Bass");
+    assert!(s.clefs(0) == [(4 * Q, "bass".to_string())] && undo.len() == 1, "Q with bar 1's barline selected: a bass clef from bar 2: {:?}", s.clefs(0));
+}
+
+#[test]
+fn t_the_tempo_markings() {
+    let _one = alone();
+    let s = session();
+    let (text, undo) = pick(&s, key(&s, 't'), 0);
+    assert!(text.contains("rit.") && text.contains("accel.") && !text.contains("Fermata") && undo.is_empty(), "nothing selected: the tempo markings, no fermata: {text}");
+    s.act("select_staves", json!({}));
+    s.idle(1);
+    let (text, _) = pick(&s, key(&s, 't'), 0);
+    assert!(text.contains("Fermata"), "every bar and its notes selected: the fermatas too: {text}");
+}
+
+#[test]
+fn a_barline_s_menu() {
+    let _one = alone();
+    let s = session();
+    let (text, undo) = pick(&s, right(&s, barline_1(&s)), 0);
+    assert!(s.st()["sel_barline"]["m"] == 0 && text.contains("Clef change before bar 2") && text.contains("Bar 1 as the score spaces it") && undo.is_empty(), "selected, its menu: {text}");
+    let last = list(&s.layout()["measures"]).len();
+    s.win(|w| w.last_menu.clear());
+    s.act("barline_menu", json!({ "m": last - 1, "staff": 1 }));
+    let text = s.win(|w| w.last_menu.clone());
+    assert!(text.starts_with(">Repeats|") && text.ends_with(&format!("|<No repeats or signs on bar {last}|Bar {last} as the score spaces it")), "the last one's: its repeats and width only: {text}");
+}
+
+#[test]
+fn a_bar_s_menu_on_the_pages() {
+    let _one = alone();
+    let s = session();
+    let at = || s.bar_point_at(2, 0.93, 1, 5.5);
+    let (page, _) = pick(&s, right(&s, at()), 0);
+    assert!(page.contains("Bar width") && page.contains("Line break after this bar") && page.contains("Make into system (bar 2)"), "its breaks and formatting: {page}");
+    let (_, undo) = pick(&s, right(&s, at()), "Line break after this bar");
+    let (text, _) = pick(&s, right(&s, at()), 0);
+    assert!(undo.len() == 1 && text.contains("!Line break after this bar"), "a line break picked: one step, checked in the menu then: {undo:?}");
+}
+
+#[test]
+fn a_staff_s_menu_and_an_item_picked_once() {
+    let _one = alone();
+    let s = session();
+    let (text, _) = pick(&s, right(&s, (s.names_x(), s.bar_point_at(1, 0.5, 1, 2.0).1)), "Clef>Alto");
+    assert!(text.contains("Hide this instrument") && s.track_data(0, "clef") == "alto", "a staff's name right-clicked, Clef > Alto: the track's: {text}");
+    let refused = |picked: i64| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { s.act("menu_item", json!({ "picked": picked })); })).err()
+        .map(|e| e.downcast_ref::<String>().cloned().unwrap_or_default()).unwrap_or_default();
+    assert!(refused(1).contains("no such item in the menu"), "an item once picked: not there to pick again");
+    s.act("staff_menu", json!({ "staff": 1 }));
+    assert!(refused(999).contains("no such item in the menu"), "nor one past the menu's last");
+}
