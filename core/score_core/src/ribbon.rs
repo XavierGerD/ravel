@@ -299,6 +299,8 @@ pub struct Frame {
     pub docked: bool,
     /// a warning shown at the row's end (instruments whose markings aren't played)
     pub warn: Option<String>,
+    /// the version running, shown small at the row's right end (none: the tests, a host that gave none)
+    pub version: Option<String>,
     /// whether the icons' font is there (else each icon is an empty box)
     pub icons: bool,
     /// whether the music font is there (else the Lucide icons of MUSIC_ICONS' items)
@@ -319,6 +321,7 @@ impl Frame {
             link: row.get("link").and_then(Value::as_str).unwrap_or("off").to_owned(),
             docked: row.get("docked").and_then(Value::as_bool).unwrap_or(false),
             warn: row.get("warn").and_then(Value::as_str).filter(|w| !w.is_empty()).map(str::to_owned),
+            version: row.get("version").and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_owned),
             icons: v.get("icons").and_then(Value::as_bool).unwrap_or(false),
             music: v.get("music").and_then(Value::as_bool).unwrap_or(false),
             ..Frame::default()
@@ -452,8 +455,21 @@ pub fn bar(f: &Frame, s: &State, fonts: &dyn crate::render::Fonts) -> Bar {
     boxes.push(Boxed { hit: Hit::Link, x, y: by, w, h: bh, grayed: false });
     let hint_x = x + w + p(12.0);
 
+    // (the version, small and dim, at the tab row's right end; the hint stops short of it)
+    let size11 = p(11.0);
+    let mut row_end = f.w - p(6.0);
+    if let Some(v) = &f.version {
+        let label = format!("v{}", v.trim_start_matches('v'));
+        let (vw, vh) = pen.measure(&label, size11);
+        let vx = (f.w - p(10.0) - vw).floor();
+        if vx >= hint_x {
+            pen.text(vx, ((tab_h - vh) / 2.0).floor(), &label, size11, "neutral_600");
+            row_end = vx - p(12.0);
+        }
+    }
+
     // the ribbon: the tab's groups, left to right; what doesn't fit goes to the » list
-    let (size12, size11) = (p(12.0), p(11.0));
+    let size12 = p(12.0);
     // (the buttons, then each group's title under them with the same room above it as below)
     let title_h = pen.measure("Page", size11).1;
     let gap = p(4.0);
@@ -528,7 +544,7 @@ pub fn bar(f: &Frame, s: &State, fonts: &dyn crate::render::Fonts) -> Bar {
     // (the hint: an item's under the mouse, else the warning, in the Link mode's yellow, cut to
     // the room there is; else nothing)
     let size13 = p(13.0);
-    let room = f.w - p(6.0) - hint_x;
+    let room = row_end - hint_x;
     let (hint, colour) = match (hover_hint, &f.warn) {
         (Some(h), _) => (h, "neutral_500"),
         (None, Some(w)) => {
@@ -544,7 +560,7 @@ pub fn bar(f: &Frame, s: &State, fonts: &dyn crate::render::Fonts) -> Bar {
         (None, None) => (String::new(), "neutral_500"),
     };
     let (hw, hh) = pen.measure(&hint, size13);
-    if !hint.is_empty() && hint_x + hw <= f.w - p(6.0) { pen.text(hint_x, ((tab_h - hh) / 2.0).floor(), &hint, size13, colour) }
+    if !hint.is_empty() && hint_x + hw <= row_end { pen.text(hint_x, ((tab_h - hh) / 2.0).floor(), &hint, size13, colour) }
     Bar { h, draw: pen.out, boxes, hint, more, compact }
 }
 
@@ -586,7 +602,7 @@ mod tests {
 
     fn st(v: Value) -> State { State::from_json(&v) }
 
-    use crate::render::MockFonts;
+    use crate::render::{Fonts, MockFonts};
 
     fn frame(v: Value) -> (Frame, State) { (Frame::from_json(&v), State::from_json(&v)) }
 
@@ -611,6 +627,28 @@ mod tests {
         assert!(h.starts_with("No MIDI profile: Flute") && h.ends_with('\u{2026}') && h.len() < long.len(), "{h}");
         // (show a hidden staff: there, greyed out, when no staff is hidden)
         assert!(b.boxes.iter().any(|x| x.hit == Hit::Item("show_staff".into()) && x.grayed));
+    }
+
+    #[test]
+    fn the_version_at_the_top_right() {
+        let version = |b: &Bar| b.draw.iter().find(|o| o[0] == "text" && o[3] == "v0.1.1").cloned();
+        let (f, s) = frame(json!({ "w": 1400, "scale": 1, "tab": "layout", "row": { "version": "0.1.1" } }));
+        let v = version(&bar(&f, &s, &MockFonts)).expect("the version drawn");
+        let (vw, _) = MockFonts.measure("Arial", 11.0, false, false, "v0.1.1");
+        assert_eq!(v[1].as_f64().unwrap(), (1400.0 - 10.0 - vw).floor(), "at the row's right end");
+        assert!(v[2].as_f64().unwrap() < TAB_H, "in the tab row");
+        // (none given, as in the tests: nothing; no room for it past the Link button: left out)
+        let (f, s) = frame(json!({ "w": 1400, "scale": 1, "tab": "layout" }));
+        assert!(version(&bar(&f, &s, &MockFonts)).is_none());
+        let (f, s) = frame(json!({ "w": 300, "scale": 1, "tab": "layout", "row": { "version": "0.1.1" } }));
+        assert!(version(&bar(&f, &s, &MockFonts)).is_none());
+        // (a long warning stops short of it)
+        let long = format!("No MIDI profile: {}", "Flute, ".repeat(60));
+        let (f, s) = frame(json!({ "w": 1400, "scale": 1, "tab": "layout", "row": { "warn": long, "version": "0.1.1" } }));
+        let b = bar(&f, &s, &MockFonts);
+        let hint = b.draw.iter().find(|o| o[0] == "text" && o[3] == b.hint.as_str()).expect("the warning drawn");
+        let (hw, _) = MockFonts.measure("Arial", 13.0, false, false, &b.hint);
+        assert!(hint[1].as_f64().unwrap() + hw <= version(&b).unwrap()[1].as_f64().unwrap());
     }
 
     #[test]

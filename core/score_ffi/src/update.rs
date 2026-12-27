@@ -24,6 +24,9 @@ static FOUND: Mutex<Option<String>> = Mutex::new(None);
 /// the version running (the host's, as it starts)
 pub fn version(v: &'static str) { let _ = VERSION.set(v); }
 
+/// the version running, if the host gave it (shown at the ribbon's top right)
+pub fn running() -> Option<&'static str> { VERSION.get().copied() }
+
 /// GitHub asked, once a run, if the host gave its version
 pub fn check() {
     let Some(&running) = VERSION.get() else { return };
