@@ -270,7 +270,9 @@ fn rebuild(s: &mut State, h: &dyn Host) -> Result<score_core::core::Rebuilt, Str
     s.lines = vec![None; s.core.pages.as_ref().map_or(0, |p| p.systems.len())];
     s.keys = None;
     let ed = s.editors.entry(s.editor_id).or_default();
-    score_core::rebuild_opts::keep_extents(ed, &s.core.layout);
+    let kept = score_core::rebuild_opts::keep_extents(h, ed, &s.core.layout, s.core.staff_ids());
+    for (k, v) in &kept { s.undo.set_project(h, score_core::editor::SECTION, k, v); }
+    let ed = s.editors.entry(s.editor_id).or_default();
     let dragged = g.as_ref().and_then(|g| Some((g.mark.as_ref()?.kind.as_str(), g.tick.map(|t| t as f64))));
     ed.mark_rebuilt(&s.core.layout, dragged);
     ed.marks_rebuilt(&s.core.layout);

@@ -3,7 +3,7 @@
 //! worked out from the notes; the key changes; whether the notes are written pitch; one piece of
 //! a tied note selected on its own), the layout's (the tempo markings, the bars resized by hand,
 //! the room below a staff by hand, the default gaps, the bar numbers, each staff's room as first
-//! spaced) and the page's (the staff's size, the breaks, the bars kept on a line or a page, the
+//! spaced, kept with the project) and the page's (the staff's size, the breaks, the bars kept on a line or a page, the
 //! credits, the staves hidden when empty, the room above a staff on a line), the hidden markings,
 //! and the slurs reshaped and flipped by hand. Read from the project and the tracks through the
 //! host and from the editor's state. Was the script's `rebuild()` (Score Editor.lua), which read
@@ -26,6 +26,28 @@ use crate::track::{self, tonumber, Num};
 pub const LANE_KEY: &str = "ScoreEditor.lane";
 /// ...the last it showed, kept while it's closed (opened again as it was)
 pub const LANE_LAST: &str = "ScoreEditor.lane_last";
+
+/// each staff's room above and below as first spaced, kept with the project (STAFF_ROOM): "<its id>=<above>,<below>;"
+/// a staff, its id its track's GUID and grand-staff part (as the line gaps have it). Not in the layout's undo mirror
+/// (history.rs): a build that knows fewer keys there can't read the mirror
+pub const STAFF_ROOM: &str = "staff_room";
+
+/// the staves' room the project keeps, by staff id
+pub fn staff_room(h: &dyn Host) -> Vec<(String, (f64, f64))> {
+    let v = lossy(&text(h, STAFF_ROOM));
+    v.split(';').filter_map(|e| {
+        let (id, ab) = e.rsplit_once('=')?;
+        let (a, b) = ab.split_once(',')?;
+        let num = |t: &str| t.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+        let (a, b) = (num(a)?, num(b)?);
+        (!id.is_empty()).then(|| (id.to_string(), (a, b)))
+    }).collect()
+}
+fn staff_room_text(kept: &[(String, (f64, f64))]) -> Vec<u8> {
+    let mut parts: Vec<String> = kept.iter().map(|(id, (a, b))| format!("{id}={a},{b};")).collect();
+    parts.sort();
+    parts.concat().into_bytes()
+}
 
 /// what a MIDI lane shows: its notes' velocities, or a controller (0-127) on MIDI channel 1
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,6 +219,16 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
         cue_scale: Some(ed.cue_scale),
     };
 
+    // (each staff's room as the project keeps it, given to the editor before its own first spacing: as the
+    // session that spaced it had it, whatever this one's first layout would make of the notes)
+    let kept = staff_room(h);
+    for (_, inp) in inputs.iter().filter(|_| !kept.is_empty()) {
+        let (Some(name), Some(guid)) = (&inp.track, &inp.guid) else { continue };
+        for (id, e) in &kept {
+            let Some(part) = id.strip_prefix(guid.as_str()).and_then(|r| r.strip_prefix(':')).and_then(|p| p.parse::<i64>().ok()) else { continue };
+            ed.staff_extents.entry(extent_key(name, Some(part))).or_insert(*e);
+        }
+    }
     let mut lopts = layout::Opts {
         tempos: rd.tempos.clone(),
         spacing: 1.0,
@@ -283,13 +315,22 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
 }
 
 /// each staff's room above and below as its staves were first spaced, kept by the editor and given
-/// to every layout after (until the editor starts again: the score opened again), so that what an
-/// edit leaves too close shows, as in Sibelius, until moved by hand or Optimize layout
-pub fn keep_extents(ed: &mut Editor, lay: &Layout) {
+/// to every layout after, so that what an edit leaves too close shows, as in Sibelius, until moved by
+/// hand or Optimize layout; and kept with the project the first time (by the staves' ids, `ids`:
+/// the layout's staves'), so that a session after this one, or another machine, lays the staves out
+/// as this one did, the room by hand added to the same. What's to be written to the project, if anything
+pub fn keep_extents(h: &dyn Host, ed: &mut Editor, lay: &Layout, ids: &[String]) -> project::Writes {
+    let mut kept = staff_room(h);
+    let mut more = false;
     for (i, s) in lay.staves.iter().enumerate() {
         let (Some(track), Some(e)) = (&s.track, lay.staff_extents.get(i)) else { continue };
-        ed.staff_extents.entry(extent_key(track, s.grand_part)).or_insert(*e);
+        let e = *ed.staff_extents.entry(extent_key(track, s.grand_part)).or_insert(*e);
+        if let Some(id) = ids.get(i).filter(|id| !id.is_empty() && !kept.iter().any(|k| k.0 == **id)) {
+            kept.push((id.clone(), e));
+            more = true;
+        }
     }
+    if more { vec![(STAFF_ROOM.into(), staff_room_text(&kept))] } else { Vec::new() }
 }
 
 #[cfg(test)]
@@ -429,12 +470,26 @@ mod tests {
         let staff = |track: Option<&str>, part| layout::StaffInfo { track: track.map(String::from), grand_part: part, ..Default::default() };
         let mut lay = Layout { staves: vec![staff(Some("p1"), None), staff(Some("p2"), Some(1)), staff(None, None)],
                                staff_extents: vec![(4.0, 5.0), (3.0, 6.0), (1.0, 1.0)], ..Default::default() };
-        keep_extents(&mut ed, &lay);
-        lay.staff_extents = vec![(9.0, 9.0), (9.0, 9.0), (9.0, 9.0)];
-        keep_extents(&mut ed, &lay);
-        assert_eq!(ed.staff_extents, HashMap::from([("p1:0".to_string(), (4.0, 5.0)), ("p2:1".to_string(), (3.0, 6.0))]));
         let h = FakeHost::default();
+        let ids = ["{g1}:0".to_string(), "{g2}:1".to_string(), String::new()];
+        let w = keep_extents(&h, &mut ed, &lay, &ids);
+        assert_eq!(w, vec![(STAFF_ROOM.to_string(), b"{g1}:0=4,5;{g2}:1=3,6;".to_vec())], "kept with the project, by the staves' ids");
+        for (k, v) in &w { h.project_set_bytes("ScoreEditor", k, v); }
+        lay.staff_extents = vec![(9.0, 9.0), (9.0, 9.0), (9.0, 9.0)];
+        assert!(keep_extents(&h, &mut ed, &lay, &ids).is_empty(), "the project has them all: nothing written");
+        assert_eq!(ed.staff_extents, HashMap::from([("p1:0".to_string(), (4.0, 5.0)), ("p2:1".to_string(), (3.0, 6.0))]));
         let rd = Readings { measures: vec![Measure { start: 0, len: 3840, num: 4, den: 4 }], tempos: vec![], multirest: false };
         assert_eq!(settings(&h, &mut ed, &[], &rd).unwrap().lopts.staff_extents, ed.staff_extents);
+        // (another session, or another machine: the project's room, before its own first spacing)
+        let mut fresh = Editor::default();
+        let inp = |name: &str, guid: &str| (name.to_string(), Input { track: Some(name.into()), guid: Some(guid.into()), ..Default::default() });
+        let set = settings(&h, &mut fresh, &[inp("p1", "{g1}"), inp("p2", "{g2}"), inp("p3", "{g3}")], &rd).unwrap();
+        assert_eq!(set.lopts.staff_extents, HashMap::from([("p1:0".to_string(), (4.0, 5.0)), ("p2:1".to_string(), (3.0, 6.0))]));
+        assert!(keep_extents(&h, &mut fresh, &lay, &ids).is_empty() && fresh.staff_extents["p1:0"] == (4.0, 5.0), "the kept room, not the one laid out now");
+        // (a staff new to the project: its own, then kept too)
+        lay.staves.push(staff(Some("p3"), None));
+        lay.staff_extents.push((2.0, 7.5));
+        let ids = [ids[0].clone(), ids[1].clone(), String::new(), "{g3}:0".into()];
+        assert_eq!(keep_extents(&h, &mut fresh, &lay, &ids)[0].1, b"{g1}:0=4,5;{g2}:1=3,6;{g3}:0=2,7.5;".to_vec());
     }
 }
