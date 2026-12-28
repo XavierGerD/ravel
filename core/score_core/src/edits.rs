@@ -1868,6 +1868,23 @@ pub fn set_beam_stems(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], refs: &[(
     Ok(Out::default())
 }
 
+/// the beam flags of the chords of the notes `refs` (take, index, its flag: "b" broken from the chord
+/// before, "j" joined to it, none: as the score beams it), each in place of the one its chord had
+pub fn set_beam_looks(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], refs: &[(usize, usize, Vec<u8>)]) -> Result<Out, String> {
+    let mut maps = LookMaps::default();
+    for (t, index, flag) in refs {
+        let mi = maps.of(h, env, takes, *t);
+        let Some((s, chan)) = note_at(env, takes[*t], *index) else { continue };
+        let k = look_key(s, chan);
+        let map = &mut maps.0[mi].1;
+        let mut f: Vec<u8> = flags_at(map, &k).into_iter().filter(|c| !b"bjn".contains(c)).collect();
+        f.extend(flag);
+        take::put(map, k, (!f.is_empty()).then_some(f));
+    }
+    maps.save(h, takes);
+    Ok(Out::default())
+}
+
 // ---- a rest deleted, its gap closed (E.close_gap) ----
 
 /// E.close_gap: the notes of the takes (a track's) from the rest's end (ticks t2) to their bar's
