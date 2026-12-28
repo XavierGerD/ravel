@@ -319,6 +319,10 @@ impl Mouse<'_> {
             "rb_timing" => self.act("rubato_timing", json!({})),
             "rb_keep" => { self.ed().keep_rubato(); Ok(()) }
             "video_cancel" => self.act("video_cancel", json!({})),
+            // (the notices' and the message's OK: let go)
+            "notice_ok" => { self.ed().clear_notice(); Ok(()) }
+            "message_ok" => { self.ed().dismiss_message(); Ok(()) }
+            "updated_ok" => { self.ed().dismiss_updated(); Ok(()) }
             "said_ok" | "said_yes" | "said_no" => {
                 let held = self.left();
                 let r = asks::said(self.desk, id != "said_no", held)?;

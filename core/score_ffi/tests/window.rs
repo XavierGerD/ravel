@@ -518,7 +518,8 @@ fn over_the_score_one_over_another() {
     say(&s, json!({ "op": "notice", "text": "Noticed.", "secs": 60 }));
     s.idle(2);
     let got = over_texts(&s, "W");
-    assert!(in_order(&got, &["Noticed.", "Zoom: "]) && banner_buttons(&s).is_empty(), "a notice, then the zoom box: {got:?}");
+    assert!(in_order(&got, &["Noticed.", "OK", "Zoom: "]) && banner_buttons(&s).iter().map(|b| str_of(&b["id"])).collect::<Vec<_>>() == ["notice_ok"],
+            "a notice with its OK, then the zoom box: {got:?}");
     s.tab_menu("score", "Instrument setup");
     s.idle(2);
     s.win(|w| { w.input = Some("6".into()); w.by_hand = true });
