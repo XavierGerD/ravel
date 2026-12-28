@@ -376,7 +376,10 @@ pub struct View {
 /// shown only with Differences
 fn shown(prims: &[Prim], scored: Option<&Layout>, height: f64, v: &View) -> Vec<usize> {
     let (sp, ox, oy) = (v.sp, v.x0, v.y0);
-    let l = (v.left - ox) / sp - 1.0;
+    // (a page's line: from where its bars start, nothing of the line before's. What ended a space
+    // short of it showed in the header, over or under the staves the paper covers there: a ledger
+    // line or a flag of its last notes)
+    let l = (v.left - ox) / sp - if v.bars.is_some() { 0.0 } else { 1.0 };
     let r = (v.right - ox) / sp + 1.0;
     let t = ((v.top - oy) / sp - 1.0).max(-20.0);
     let b = ((v.bottom - oy) / sp + 1.0).min(height + 20.0);
