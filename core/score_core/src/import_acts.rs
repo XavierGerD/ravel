@@ -1,4 +1,4 @@
-//! A MusicXML file imported (docs/ROADMAP.md 77): the act. A project without items takes the file's tempo
+//! A MusicXML file imported: the act. A project without items takes the file's tempo
 //! map, time signatures, keys, repeats and credits too; another one keeps its own, the file's notes in its
 //! bars. One undo step.
 

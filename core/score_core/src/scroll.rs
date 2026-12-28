@@ -3,8 +3,7 @@
 //! kept within the pages, the zoom about the mouse or the view's middle, the view as it was moved in the
 //! native one. The script gives its window alone (editor::Window: its size, where the score's area starts,
 //! its density); the pages, a tick's line, the play position and the clock are asked here. (Was follow.rs,
-//! which decided from what the script worked out: PV.follow_view, PV.follow_fact, PV.system_rect...;
-//! docs/HOSTS.md phase 7 step 3, the twenty-third group.)
+//! which decided from what the script worked out: PV.follow_view, PV.follow_fact, PV.system_rect...)
 //!
 //! Following brings the line playing into view, just as far as it takes. It waits while the view is being
 //! moved by hand (it took the view back each frame, the two fighting: a flicker): a pan drag held (the

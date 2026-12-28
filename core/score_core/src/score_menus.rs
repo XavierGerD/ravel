@@ -1,5 +1,5 @@
-//! The score's right-click menus and T, K and Q's, opened and done (docs/HOSTS.md phase 7 step 3, the
-//! actions' sixteenth group; was Score Editor.lua's PV.note_menu, PV.note_fn, PV.staff_menu,
+//! The score's right-click menus and T, K and Q's, opened and done
+//! (was Score Editor.lua's PV.note_menu, PV.note_fn, PV.staff_menu,
 //! PV.bar_popup, PV.barline_items, PV.bar_hotkey, PV.radial_open and what its release ran). Their items:
 //! menus.rs and bars.rs. An act that opens a menu answers with it (menu_acts.rs's pick), what each of its
 //! items does kept with the editor; menu_item then does the one picked (`picked`, from 1), as if its act

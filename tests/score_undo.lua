@@ -1,7 +1,7 @@
 -- The editor's undo (score_core/src/undo.rs, ScoreCore_Undo) as a test's own edits in Lua use it: REAPER's
 -- undo functions, and the setters whose writes a step keeps or that what the editor keeps of REAPER's
 -- data must read again (reads.rs), handed to the core. (score/undo.lua's, which the script has no use
--- for since its frame is the core's: docs/HOSTS.md phase 7.) Installed when first required.
+-- for since its frame is the core's.) Installed when first required.
 local U = {}
 local PREFIX = "P_EXT:ScoreEditor."
 local native = {}

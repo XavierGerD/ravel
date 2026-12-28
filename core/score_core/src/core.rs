@@ -136,8 +136,8 @@ pub struct Core {
     /// moved (the editor's drag_steps and drag_fifths, set before each rebuild; was the script's
     /// copy of every input with them moved)
     pub steps: Option<(i64, i64)>,
-    /// the notation lanes' events whose MIDI differs from the score (MIDI_PROFILES.md, phase 2,
-    /// step 6), by the input whose reading found them (its key; kept while that input is), their
+    /// the notation lanes' events whose MIDI differs from the score,
+    /// by the input whose reading found them (its key; kept while that input is), their
     /// markings flagged after each rebuild
     lane_diffs: HashMap<String, Vec<LaneDiff>>,
     /// the instruments (by key) whose markings play nothing: they have some, on no MIDI profile

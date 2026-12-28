@@ -1,4 +1,4 @@
-//! What the window shows each frame over the score's lines (docs/HOSTS.md phase 7 step 4; was Score
+//! What the window shows each frame over the score's lines (was Score
 //! Editor.lua's draw_frame, PV.notices, PV.said_draw, PV.dialog_draw, PV.setup_draw, PV.radial_draw,
 //! PV.palette_frame, PV.ribbon_draw and what PV.nv_notices recorded of them): what goes over the lines
 //! (over.rs), then, over the pages: the note palette, the scrollbars (scrollbars.rs), the notices and recording rubato's banners, the

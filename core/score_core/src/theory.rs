@@ -266,8 +266,8 @@ pub fn move_key(fifths: i64, by: i64) -> i64 {
     k
 }
 
-// ---- key names, transposition intervals (theory.lua's T.key_name, T.transpose_interval, T.interval:
-// docs/HOSTS.md phase 1; the Lua's gone since) ----
+// ---- key names, transposition intervals (theory.lua's T.key_name, T.transpose_interval, T.interval;
+// the Lua's gone since) ----
 
 const MAJOR_NAMES: [&str; 15] = ["Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#"];
 const MINOR_NAMES: [&str; 15] = ["Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#", "A#"];

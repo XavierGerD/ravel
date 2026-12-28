@@ -1,5 +1,5 @@
 //! Each take's written layer kept in step with what of the MIDI is the score's (source.lua's
-//! S.sync_layers, ported: docs/HOSTS.md, phase 3). A take the editor sees for the first time
+//! S.sync_layers, ported). A take the editor sees for the first time
 //! gets one from its MIDI (as the score reads it now), or what the track's other takes wrote for
 //! its notes (an item split off, or glued: see `adopt`); afterwards a note deleted in the MIDI
 //! leaves it, one added there (or moved further than a 32nd) joins it as it is, a pitch changed
@@ -100,7 +100,7 @@ impl Sync {
     pub fn track(&mut self, h: &dyn Host, track: Track, open: Option<Clip>) -> usize { self.track_linked(h, track, open, false, &|_| Vec::new()) }
 
     /// as `track`; `pull`: the MIDI's changes to a note's length and velocity are the score's too
-    /// (the Link mode's Pull and Bidirectional, MIDI_PROFILES.md step 5), by the 32nd rule: the
+    /// (the Link mode's Pull and Bidirectional), by the 32nd rule: the
     /// MIDI length rounded to the nearest 32nd, as what the editor wrote (its own shortening, the
     /// staccato map's) is, stays performance; rounded to another value, that value is the written
     /// length (the note keeps its exact MIDI length as performance); a velocity crosses as it is

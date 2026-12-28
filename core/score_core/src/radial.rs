@@ -1,5 +1,5 @@
 //! The radial note menu (hold the right button on a note: score/radial.lua and
-//! score/radial_icons.lua), stage 3's phase 5.1 (docs/HOSTS.md): its arrangement (which group on
+//! score/radial_icons.lua): its arrangement (which group on
 //! which page, each group's default, the choices brought near their group), what the mouse is over,
 //! and the drawing as shapes (paint.rs's), its icons included. radial_view.rs holds it while it's open.
 //!
@@ -749,8 +749,7 @@ mod tests {
         assert_eq!(pen.out[0][3], "Articulati..");
     }
 
-    // (the icons' checks tests/test_radial.py made of score/radial_icons.lua, moved here with it gone:
-    // docs/HOSTS.md phase 6 step 4)
+    // (the icons' checks tests/test_radial.py made of score/radial_icons.lua, moved here with it gone)
     fn icon_of(group: &str, name: &str) -> Vec<Value> {
         let mut pen = Pen { out: Vec::new(), fonts: &MockFonts, c: "text" };
         icon(&mut pen, Some(group), name, 100.0, 100.0, 22.0);

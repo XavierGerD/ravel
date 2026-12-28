@@ -1,9 +1,9 @@
-//! The layout's undo mirror (its steps: undo.rs), stage 3's phase 2 (docs/HOSTS.md): REAPER keeps
+//! The layout's undo mirror (its steps: undo.rs): REAPER keeps
 //! no undo of a project's ExtState, so the layout's settings there are mirrored on the master
 //! track (its P_EXT, which every undo point that keeps the tracks' settings keeps); after an undo
 //! or redo, the mirror is copied back into the project. Here: the mirror's format, the mirror
 //! written, and the copying back (start, poll), through `Host`. The steps a layout write opens
-//! and their flags are undo.rs's (phase 7 step 1), which owns this.
+//! and their flags are undo.rs's, which owns this.
 //!
 //! The writes go to REAPER itself, past the Lua's wrappers, as the Lua's own `api.*` did.
 

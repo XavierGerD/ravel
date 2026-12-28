@@ -1,4 +1,4 @@
-//! How what's drawn over the score's lines looks, as shapes (HOSTS.md phase 6 step 17): the edit and
+//! How what's drawn over the score's lines looks, as shapes: the edit and
 //! play cursors (and recording rubato's), the note input's caret, the selected passage, the system and
 //! page breaks' marks, the barline selected, the note a click would add (its head, dots, ledger lines),
 //! the selected markings' boxes, a slur's and a hairpin's and a beam's handles, a trill line's, the link

@@ -1,4 +1,4 @@
-//! Bars added or removed outside the editor (docs/ROADMAP.md 71): empty space put in or time taken out in the
+//! Bars added or removed outside the editor: empty space put in or time taken out in the
 //! DAW moves the music, not what the project keeps by bar (the repeats, the keys, the breaks and the
 //! rest of the layout), nor by time (the hidden markings here, the clefs, 8va lines, lyrics... in
 //! moved_marks.rs). The DAW doesn't say what was done, so the project keeps where the MIDI items were

@@ -1,7 +1,7 @@
-//! The score's measures and tempo markings (were score/source.lua's S.measures and S.tempo_marks:
-//! docs/HOSTS.md, phase 3), read from the host's tempo map and the project's stored tempo texts
-//! (fermatas, rubato, recorded rubato) and beats. A rebuild reads them itself (reads.rs's `bars`:
-//! phase 7 step 3). They fail on a stored number that can't be read where it's computed with, as
+//! The score's measures and tempo markings (were score/source.lua's S.measures and S.tempo_marks),
+//! read from the host's tempo map and the project's stored tempo texts
+//! (fermatas, rubato, recorded rubato) and beats. A rebuild reads them itself (reads.rs's `bars`).
+//! They fail on a stored number that can't be read where it's computed with, as
 //! the Lua's did.
 
 use std::collections::{HashMap, HashSet};

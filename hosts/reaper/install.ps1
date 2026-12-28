@@ -80,7 +80,11 @@ if ($cargo -and (Test-Path (Join-Path $view 'Cargo.toml'))) {   # (the zip has n
     }
     try { & $cargo build --release @remap } finally { Pop-Location }
     $built = Join-Path $repo 'target\release\reaper_score_view.dll'    # (the workspace's: Cargo.toml)
-    if ($LASTEXITCODE -eq 0 -and (Test-Path $built)) { Copy-Item $built $dll -Force }
+    # (dist is the zip's and git leaves it out: a checkout has none until this makes it)
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $built)) {
+        New-Item -ItemType Directory -Force (Split-Path $dll) | Out-Null
+        Copy-Item $built $dll -Force
+    }
     else { Write-Warning "The score view didn't build: the copy in dist is installed" }
 }
 if (Test-Path $dll) {

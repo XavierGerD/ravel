@@ -1,6 +1,6 @@
 //! A popup menu over the Score Editor's window, in place of the script's gfx.showmenu: the same text
 //! (read by score_core::popup), the same answer (the item's number, 0 for none). A Win32 menu, as
-//! REAPER's own gfx.showmenu shows on Windows; HOSTS.md phase 5 step 1.
+//! REAPER's own gfx.showmenu shows on Windows.
 
 use windows::core::{Result, PCWSTR};
 use windows::Win32::Foundation::POINT;

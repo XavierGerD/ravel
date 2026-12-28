@@ -1,5 +1,5 @@
-//! The ribbon toolbar's state, held by the editor's state the core owns (docs/HOSTS.md phase 7
-//! step 3, the ribbon's group; was Score Editor.lua's st.ribbon_tab, read from and saved to the
+//! The ribbon toolbar's state, held by the editor's state the core owns
+//! (was Score Editor.lua's st.ribbon_tab, read from and saved to the
 //! user's settings there, and the ribbon's boxes kept in st.buttons). The core keeps the tab shown (the
 //! user's setting "ribbon_tab", Layout to start with), where the ribbon's tabs and buttons were drawn and
 //! its height, and its drawing (the same frame: the same text, not laid out again); it lays the ribbon out

@@ -1,5 +1,5 @@
-//! How the selected notes are written (docs/HOSTS.md phase 7 step 3, the actions' fourth group;
-//! was edit.lua's E.transpose, E.move_steps, E.set_accidental, E.respell, E.add_interval,
+//! How the selected notes are written
+//! (was edit.lua's E.transpose, E.move_steps, E.set_accidental, E.respell, E.add_interval,
 //! E.set_voice, E.cross, E.set_look but for the stems flipped, E.flip_articulations, and Score
 //! Editor.lua's keys found for them): their pitch, accidental and spelling, an interval put on
 //! them, their voice, their stems' direction and beams, the staff they're drawn on, the side their

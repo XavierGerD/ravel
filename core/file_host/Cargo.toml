@@ -2,7 +2,7 @@
 name = "file_host"
 version = "0.1.0"
 edition = "2021"
-description = "A project of its own behind the core's Host trait, on a MIDI file and no DAW: docs/HOSTS.md, phase 8"
+description = "A project of its own behind the core's Host trait, on a MIDI file and no DAW"
 
 [lib]
 

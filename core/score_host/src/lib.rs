@@ -1,4 +1,4 @@
-//! The DAW behind a trait (docs/HOSTS.md, phase 2): the core calls `Host`, never a DAW's functions
+//! The DAW behind a trait: the core calls `Host`, never a DAW's functions
 //! themselves. Each DAW's own version lives with it, under hosts/ (REAPER's: hosts/reaper/reaper_host).
 
 use std::ffi::c_void;

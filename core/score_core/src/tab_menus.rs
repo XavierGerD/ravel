@@ -1,5 +1,5 @@
 //! What the ribbon's buttons and the toolbar's four menus (View, Score, Layout, Filter) go by and do
-//! (docs/HOSTS.md phase 7 step 3, the actions' seventeenth group; was Score Editor.lua's
+//! (was Score Editor.lua's
 //! PV.score_items, view_items, layout_items, filter_items, ribbon_extras, ribbon_state, ribbon_act,
 //! ribbon_do, tab_menu and on_button). ribbon.rs has the items, their labels and where they are; here
 //! which are checked, greyed out or hidden now (`fill`), and the act each one does (`act_of`). What only

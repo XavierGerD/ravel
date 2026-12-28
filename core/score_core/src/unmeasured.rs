@@ -1,4 +1,4 @@
-//! Unmeasured bars (docs/ROADMAP.md 178): the bars selected made one bar without a time signature, as for
+//! Unmeasured bars: the bars selected made one bar without a time signature, as for
 //! a cadenza, its notes where they were; and measured again. The host's bars all have a time signature: an
 //! unmeasured one has whatever fits its length (17/4), which the score doesn't show, and writes the one
 //! after it out again. Kept with the project (KEY), the time signatures its bars had with it:

@@ -1,4 +1,4 @@
-//! The edits (score/edit.lua's, ported one by one: docs/HOSTS.md, phase 4), on the core's stage
+//! The edits (score/edit.lua's, ported one by one), on the core's stage
 //! of the notes (notes.rs) and what the takes keep for the score. So far the notes' first group:
 //! delete, transpose, move by steps of the key, accidentals, respell, voice, cross-staff and add an
 //! interval (E.delete, E.transpose, E.move_steps, E.set_accidental, E.respell, E.set_voice,
@@ -1180,7 +1180,7 @@ pub fn take_for(h: &dyn Host, track: Track, qn: f64, qn_end: f64) -> Result<Wher
     if let Some((i, _)) = best { return Ok(Where::Item { index: i, stop: Some(stop) }) }
     Ok(Where::Make { start: bar.map_or(qn, |m| m.1), stop })
 }
-/// take_for's choice made (docs/HOSTS.md phase 6 step 20): the item chosen
+/// take_for's choice made: the item chosen
 /// made longer to its stop, or a MIDI item made (not looped: made longer, it would repeat its
 /// notes). The item's index on the track, and what it was made longer over (QN, from its old end
 /// to its new one): for uncover, before anything goes in it.

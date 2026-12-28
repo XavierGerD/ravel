@@ -1,4 +1,4 @@
-//! Unmeasured bars (ROADMAP 178): the bars selected made one without a time signature, their notes, the bars after and
+//! Unmeasured bars: the bars selected made one without a time signature, their notes, the bars after and
 //! what's kept by bar where they were; and measured again.
 mod common;
 use common::*;

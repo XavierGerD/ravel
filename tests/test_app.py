@@ -1,4 +1,4 @@
-"""Run with .venv/bin/python tests/test_app.py on macOS: Ravel's app (hosts/app, docs/HOSTS.md phase 8), its own
+"""Run with .venv/bin/python tests/test_app.py on macOS: Ravel's app (hosts/app), its own
 code compiled with tests/app_window.m, which drives its window with AppKit's events: a MIDI file opened, edited by the
 keys, undone, saved, played, another opened in its place, closed, opened again. The window is never seen. Its pictures
 go to tests/out/app."""

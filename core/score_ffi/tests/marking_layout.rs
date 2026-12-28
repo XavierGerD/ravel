@@ -56,7 +56,7 @@ fn markings_take_no_room() {
     }
 }
 
-/// (ROADMAP 195: 60% of what it was) the flute's stems down reaching 1.5 spaces under its staff: its technique text 1.3
+/// (60% of what it was) the flute's stems down reaching 1.5 spaces under its staff: its technique text 1.3
 /// over the staff (its box 0.4 under the baseline), its f 1.7 under the stems (its box 2.05 over the baseline)
 #[test]
 fn a_marking_s_distance_from_its_notes() {

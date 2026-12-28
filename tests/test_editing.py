@@ -317,7 +317,7 @@ def pal(group, row, col):
     return (20.5 if col == 1 else 58.5, y0 + (row - 1) * 30 + 13)
 
 
-# The Link mode's Push (MIDI_PROFILES.md step 5): a note's played tweaks in the piano roll stay
+# The Link mode's Push: a note's played tweaks in the piano roll stay
 # performance whatever their size, the written layer as the score has it (#31). In Bidirectional,
 # the default, a tweak rounding to another 32nd is the score's (tests/test_lanes.py): the sessions
 # that check tweaks kept apart are in Push. (Without the notation lanes the mode changes nothing.)

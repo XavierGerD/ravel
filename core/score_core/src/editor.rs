@@ -1,4 +1,4 @@
-//! The editor's state, owned by the core (docs/HOSTS.md phase 7 step 3, its first part: the
+//! The editor's state, owned by the core (the
 //! state's owner). What the script's `st` held for the view (its scroll and zoom), the settings it
 //! shows by (the palette, following, page mode, the staff's size...) and note input (whether it's
 //! on, its caret, the value being entered). The script reads it through a copy it keeps and writes

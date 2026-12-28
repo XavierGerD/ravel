@@ -1,6 +1,6 @@
 //! Instrument Setup and its MIDI Setup (the two table dialogs drawn over the score: setup.rs), their
-//! view held by the editor's state the core owns (docs/HOSTS.md phase 7 step 3, the Setups'
-//! group; was Score Editor.lua's PV.setup). The core keeps whether Instrument Setup is open, each
+//! view held by the editor's state the core owns
+//! (was Score Editor.lua's PV.setup). The core keeps whether Instrument Setup is open, each
 //! table's first row shown, how many show, where its cells and Done were drawn, the button's press,
 //! the instrument MIDI Setup is open for; it decides the wheel, the keys (Up, Down, Page Up, Page
 //! Down; Esc and Enter close) and a press (Done closes; a cell is an act's: its row and column; a

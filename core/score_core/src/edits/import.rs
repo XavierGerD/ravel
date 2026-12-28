@@ -1,4 +1,4 @@
-//! A MusicXML file's score made into tracks (docs/ROADMAP.md 77; musicxml_in.rs reads it): one for each
+//! A MusicXML file's score made into tracks (musicxml_in.rs reads it): one for each
 //! instrument, a keyboard's hands as a folder of tracks where middle C doesn't part them, the brackets as
 //! folders; one item on each, holding its notes and what the score keeps with them. The tempo map, the dynamics
 //! and what a track itself keeps are the act's (../import_acts.rs).
@@ -154,10 +154,17 @@ fn fill(h: &dyn Host, env: &mut dyn Env, clip: Clip, score: &Score, p: &Part, st
         effect: Some(effect.as_bytes().to_vec()).filter(|e| !e.is_empty()), class: Some(class.as_bytes().to_vec()).filter(|c| !c.is_empty()) });
     for voice in [1, 2] {
         for (k, lane) in [CC_LENGTH, 24, 25, CC_TREMOLO].into_iter().enumerate() {
-            let mut now = 0;
+            let (mut now, mut at, mut last) = (0, 0.0, None);
             for c in chords.iter().filter(|c| c.voice == voice) {
                 let v = if lane == 25 && c.states[k] == 0 && stressed(c.s) { 8 } else { c.states[k] };
-                if v != now { let at = before(h, clip, ppq(c.s)?)?; env.cc_insert(clip, at, (voice == 2) as i32, lane, v as i32); now = v }
+                if v != now { at = before(h, clip, ppq(c.s)?)?; env.cc_insert(clip, at, (voice == 2) as i32, lane, v as i32); now = v }
+                last = Some(c.s);
+            }
+            // (at rest after the voice's last chord, where its notes stop, as an edit leaves it: the take after this
+            // one doesn't start with it)
+            if let (true, Some(s)) = (now != 0, last) {
+                let stop = (ppq(ends[&(s, voice)])? - 1.0).max(at + 1.0);
+                env.cc_insert(clip, stop, (voice == 2) as i32, lane, 0);
             }
         }
     }

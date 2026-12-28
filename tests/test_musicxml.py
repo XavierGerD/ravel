@@ -1,4 +1,4 @@
-"""MusicXML (ROADMAP 77): a file as notation programs write them imported (Score > Import MusicXML...): its
+"""MusicXML: a file as notation programs write them imported (Score > Import MusicXML...): its
 tracks, notes and markings, the project's tempo map, keys and credits; packed (.mxl); one undo step; into a
 project that has its own bars; a file that isn't one. Then that score exported and imported again: the same.
 

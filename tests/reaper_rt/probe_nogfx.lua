@@ -1,4 +1,4 @@
--- Probe (docs/HOSTS.md phase 5 step 2): what REAPER's gfx does for a script that opens no gfx
+-- Probe: what REAPER's gfx does for a script that opens no gfx
 -- window, as the editor does in the extension's own window. Text measured, text and lines drawn
 -- into images and scanned, an image loaded and copied: the same with no window, with one, and after
 -- it's gone. gfx.w, gfx.h and the mouse's fields keep what the script sets, across frames.

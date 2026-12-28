@@ -46,6 +46,34 @@ fn a_line_s_start_meets_its_bars() {
 }
 
 #[test]
+fn nothing_of_the_line_before_in_a_line_s_start() {
+    let _one = alone();
+    // (high sixteenths, on ledger lines over the staff: each line's last ones end close to its end)
+    let notes: Vec<N> = (0..384).map(|i| n(i * Q / 4, (i + 1) * Q / 4, [86, 89, 91, 93][i as usize % 4])).collect();
+    let l = lines(flute(48.0, &notes));
+    assert!(l.len() >= 3, "{} lines", l.len());
+    for (k, l) in l.iter().enumerate().skip(1) {
+        // (the score's drawing, then the paper over what's before its bars: none of the score in front of where it
+        // ends, over or under the staves it covers; a ledger line or a flag of the line before's last notes showed
+        // in the line's header)
+        let (mut on, mut score, mut paper) = (false, vec![], None);
+        for r in l.records() {
+            if r[0] == "C" { on = white(&r); continue }
+            let v: Vec<f64> = r.iter().filter_map(|v| v.parse().ok()).collect();
+            if r[0] == "R" && on && v[0] == 0.0 && v[3] > 5.0 { paper = Some(v[2]); break }
+            match r[0] {
+                "R" => score.push((r.join(" "), v[0] + v[2])),
+                "E" => score.push((r.join(" "), v[3])),
+                _ => {}
+            }
+        }
+        let paper = paper.unwrap_or_else(|| panic!("line {k}: no paper"));
+        let before: Vec<&String> = score.iter().filter(|s| s.1 < paper - 0.01).map(|s| &s.0).collect();
+        assert!(before.is_empty(), "line {k}: drawn before its bars start ({paper} mm): {before:?}");
+    }
+}
+
+#[test]
 fn edits_drawn_as_if_opened_afresh() {
     let _one = alone();
     let s = Session::new(long().data("credit_title", "Symphony No. 1"));

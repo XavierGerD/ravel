@@ -1,11 +1,11 @@
-//! What the editor writes to a track for the score (score/source.lua's writers, ported:
-//! docs/HOSTS.md, phase 3): a lyric, a marking moved by hand, an 8va line, a clef change, a
+//! What the editor writes to a track for the score (score/source.lua's writers, ported):
+//! a lyric, a marking moved by hand, an 8va line, a clef change, a
 //! hairpin as text, a slur flipped or reshaped, the transposition. Each works out what the track
 //! (and, for clef changes and 8va lines, its takes) will keep, from what they keep now (read as
 //! track.rs reads it), the Lua's step for step: the same merging, order and number formats (C's
 //! printf). It writes nothing itself: it gives back the writes, for the act to make where the
 //! editor's undo sees them (undo.rs's set_track). (tests/test_writes_core.py compared the two until the Lua's went,
-//! 2026-12-11: docs/HOSTS.md phase 6 step 7.)
+//! 2026-12-11.)
 
 use std::fmt::Write;
 

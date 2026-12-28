@@ -1,5 +1,5 @@
-"""The editor's state owned by the core (core/score_core/src/editor.rs, score/editor.lua:
-docs/HOSTS.md phase 7 step 3, its first part): the script's `st` reads and writes the view's
+"""The editor's state owned by the core (core/score_core/src/editor.rs, score/editor.lua):
+the script's `st` reads and writes the view's
 scroll and zoom, the settings and note input's state through the core. What the script sees is
 what the core holds, after starting, scrolling, zooming and note input; the keys whose acts change
 only that state made by the core (keys.rs) and taken by st; a session started again starts the
@@ -359,7 +359,7 @@ s13 = Session(SETUP)
 started(s13)
 s13.lua.execute('for i = 1, 255 do local n, v = debug.getupvalue(MOCK.deferred, i); if not n then break end; if n == "PV" then MOCK.PV = v end end')
 kept = lambda: s13.lua.eval('MOCK.tracks[1].ext["P_EXT:ScoreEditor.lyrics"]') or ""
-undone = lambda: [u for u in to_py(s13.mock.undo) or [] if u != "Score Editor: layout"]   # (a step a letter too: ROADMAP.md, 230)
+undone = lambda: [u for u in to_py(s13.mock.undo) or [] if u != "Score Editor: layout"]   # (a step a letter too)
 selected = lambda s: [n[0] for n in to_py(s.lua.eval("MOCK.tracks[1].items[1].notes")) if n[3]]
 s13.keys(12)                                                  # Ctrl+L with nothing selected: a key of no use
 check("lyrics: Ctrl+L with no note selected: nothing typed", kept() == "" and undone() == [], (kept(), undone()))

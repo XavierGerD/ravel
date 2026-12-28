@@ -1,4 +1,4 @@
-//! The notation lanes (MIDI_PROFILES.md, phase 2, step 2): the markings' CC lanes the score reads
+//! The notation lanes: the markings' CC lanes the score reads
 //! (N.READ_CCS and the track's dynamics CC), in the same encoding (CC15 = 3 a
 //! staccato, CC11 the dynamics...), kept in the clip's own data instead of read off its MIDI, so
 //! that the score and the MIDI can differ (the Link mode). An internal format only: what reaches
@@ -158,7 +158,7 @@ pub fn write(h: &dyn Host, clip: Clip, store: &Store) -> bool {
     h.clip_get(clip, HASH_KEY).unwrap_or_default() == hash || h.clip_set(clip, HASH_KEY, &hash)
 }
 
-// ---- the track backup (MIDI_PROFILES.md, *The track backup*) ----
+// ---- the track backup ----
 //
 // A glue made while the editor is closed loses the glued takes' data (the probe, 2026-11-08), and a
 // split gives the new item none. So every store written is also kept on its track
@@ -355,7 +355,7 @@ pub fn lane_set(list: &[u8]) -> Vec<i64> {
     out
 }
 
-// ---- the view: what the editor's edits see of a clip's CCs (MIDI_PROFILES.md, step 2) ----
+// ---- the view: what the editor's edits see of a clip's CCs ----
 //
 // A clip's CC-type events as edit.lua addresses them (by index, as REAPER's MIDI_GetCC does):
 // the store's events for the lanes it holds, when it is current, with the MIDI's other events
@@ -463,7 +463,7 @@ fn store_for(h: &dyn Host, clip: Clip, lanes: &[i64], ctx: &Ctx) -> Option<Store
             let gen = read_gen(h, clip).unwrap_or_else(|| link::render(&ctx.rendering, &st));
             let midi: Vec<Event> = h.ccs(clip).iter().map(Ev::of).filter(|e| !e.muted && e.chanmsg == 0xB0).map(|e| e.event()).collect();
             let (pulled, _) = link::pull(&ctx.rendering, &st, &gen, &midi);
-            // (the keyswitch notes too: phase 3, step 2)
+            // (the keyswitch notes too)
             let pulled = pull_keyswitches(h, clip, &ctx.rendering, &pulled, &|_| true).0;
             let rendering = sfz_marks(h, clip, ctx, &gen, &st, &pulled);
             // (written in step with the MIDI as it is: its changes now the score's, rendering
@@ -555,14 +555,60 @@ fn sfz_marks(h: &dyn Host, clip: Clip, ctx: &Ctx, gen: &[Event], before: &Store,
         marks.push(take::Mark { ppq: Num::I(ppq), pitch: Num::I(pitch), effect: Some(b"sfz".to_vec()), text: b"sfz".to_vec(), class: None });
     }
     if let Ok(t) = take::custom_marks_text(&marks) { h.clip_set(clip, MARKS, &String::from_utf8_lossy(&t)); }
-    clip_ctx(h, clip, ctx).rendering
+    sfz_ctx(h, clip, ctx).rendering
 }
 
-/// a clip's view made now
-/// A clip's own context: a profile's rules told where its sfz markings are (its custom markings
-/// with the sfz effect, P_EXT ScoreEditor.custom_marks: "ppq|pitch|effect|..." records, ";" apart),
-/// so an accent there renders as the profile's sfz (phase 3, step 5)
+/// A clip's own context: a profile's rules told where its sfz markings are (sfz_ctx) and where the
+/// clip is (place)
 pub fn clip_ctx(h: &dyn Host, clip: Clip, ctx: &Ctx) -> Ctx {
+    let ctx = sfz_ctx(h, clip, ctx);
+    let place = place(h, clip, &ctx.rendering);
+    Ctx { mode: ctx.mode, rendering: ctx.rendering.placed(place) }
+}
+
+/// Where a clip is, for its profile's rendering (link::Place): where its notes end (its unmuted
+/// notes', keyswitches aside, inside it) and it ends, so that a note's markings still on there end
+/// then, as the score starts each clip with them at rest; and, for a profile that it changes, what
+/// the track's clips before it leave on (left_on, the later clip's over the earlier's).
+fn place(h: &dyn Host, clip: Clip, r: &Rendering) -> link::Place {
+    if !matches!(r, Rendering::Rules(_)) { return link::Place::default() }
+    let tick = |p: f64| (p + 0.5).floor() as i64;
+    let span = h.clip_span(clip);
+    let tail = span.and_then(|(_, e)| h.clip_ppq(clip, e)).map(tick).map(|end| {
+        let pitches = link::keyswitch_pitches(r);
+        let notes = h.notes(clip).iter().filter(|n| !n.muted && tick(n.start) < end && !pitches.contains(&(n.pitch as i64)))
+            .map(|n| tick(n.end)).max().unwrap_or(0);
+        link::Tail { notes: notes.min(end - 1).max(0), end }
+    });
+    let mut entering = Vec::new();
+    if let (true, Some((start, _)), Some(track)) = (r.needs_entering(), span, h.clip_track(clip)) {
+        let mut before: Vec<(f64, Clip)> = h.track_items(track).into_iter().filter(|&(_, c)| c != clip && !h.clip_muted(c))
+            .filter_map(|(_, c)| h.clip_span(c).filter(|s| s.0 < start).map(|s| (s.0, c))).collect();
+        before.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut on = std::collections::BTreeMap::new();
+        for (_, c) in before { for e in left_on(h, c) { on.insert((e.cc, e.chan), e); } }
+        entering = on.into_values().collect();
+    }
+    link::Place { tail, entering }
+}
+
+/// what a clip leaves on: each carrying-on lane's last event inside it (each channel's), as its
+/// store has them (its MIDI's when it has none)
+fn left_on(h: &dyn Host, clip: Clip) -> Vec<Event> {
+    let Some((s, e)) = h.clip_span(clip) else { return Vec::new() };
+    let (Some(a), Some(b)) = (h.clip_ppq(clip, s), h.clip_ppq(clip, e)) else { return Vec::new() };
+    let events = match read(h, clip) { Some(st) => st.events, None => from_midi(h, clip, &link::READ_CCS).events };
+    let mut last = std::collections::BTreeMap::new();
+    for x in events.into_iter().filter(|x| link::carries_on(x.cc) && x.ppq as f64 > a - 0.5 && (x.ppq as f64) < b) {
+        last.insert((x.cc, x.chan), x);
+    }
+    last.into_values().collect()
+}
+
+/// a clip's context for its sfz markings: a profile's rules told where they are (its custom
+/// markings with the sfz effect, P_EXT ScoreEditor.custom_marks: "ppq|pitch|effect|..." records,
+/// ";" apart), so an accent there renders as the profile's sfz
+fn sfz_ctx(h: &dyn Host, clip: Clip, ctx: &Ctx) -> Ctx {
     let Rendering::Rules(_) = ctx.rendering else { return ctx.clone() };
     let text = h.clip_get(clip, "ScoreEditor.custom_marks").unwrap_or_default();
     let at: Vec<i64> = text.split(';').filter_map(|r| {
@@ -574,6 +620,7 @@ pub fn clip_ctx(h: &dyn Host, clip: Clip, ctx: &Ctx) -> Ctx {
     Ctx { mode: ctx.mode, rendering: ctx.rendering.with_sfz(at) }
 }
 
+/// a clip's view made now
 pub fn view(h: &dyn Host, clip: Clip, lanes: &[i64], ctx: &Ctx) -> Stage {
     let ctx = &clip_ctx(h, clip, ctx);
     use std::collections::HashMap;
@@ -687,8 +734,8 @@ pub fn store_of(stage: &Stage) -> Store {
     Store { lanes: stage.lanes.clone(), events }
 }
 
-/// The view's notation events whose MIDI differs from the score (Differences, MIDI_PROFILES.md,
-/// phase 2, step 6), by the view's index: those whose rendering through the profile isn't in the
+/// The view's notation events whose MIDI differs from the score (Differences),
+/// by the view's index: those whose rendering through the profile isn't in the
 /// MIDI as rendered (an edit not written in Off or Pull, an event adjusted by hand, one taken out
 /// of the MIDI). A view not made from a store (the MIDI is the notation), or None's (nothing is
 /// rendered): none.
@@ -760,7 +807,9 @@ impl Views {
     /// a clip's view: as it is during an edit; else made again when what it was made from changed
     /// (its MIDI, its store, its mode or profile)
     pub fn get(&mut self, h: &dyn Host, clip: Clip, lanes: &[i64], ctx: &Ctx, check: bool) -> &mut Stage {
-        let ctx = &clip_ctx(h, clip, ctx);
+        // (where the clip is aside: its notes are its MIDI's, and what the clips before leave on is written again
+        // to it when it changes)
+        let ctx = &sfz_ctx(h, clip, ctx);
         let id = clip.0 as usize;
         let stale = match self.views.get(&id) {
             None => true,
@@ -792,8 +841,13 @@ impl Views {
     /// read, and the notes' writing changed the MIDI); then forgotten. Whether anything was written.
     pub fn commit(&mut self, h: &dyn Host, clip: Clip) -> bool {
         let Some(mut v) = self.views.remove(&(clip.0 as usize)) else { return false };
-        // (its sfz markings as they are now: an edit adds an sfz's accent, then its marking)
+        // (its sfz markings as they are now: an edit adds an sfz's accent, then its marking; where it is, its notes
+        // as the edit left them)
         v.ctx = clip_ctx(h, clip, &v.ctx);
+        // (its notes changed, its markings not: written again where the MIDI they render to moves with them, a
+        // note's markings ending after its last note)
+        if !v.changed && !v.reseed && v.was_current && v.ctx.mode.pushes() && matches!(v.ctx.rendering, Rendering::Rules(_))
+            && places_apart(&link::render(&v.ctx.rendering, &store_of(&v)), &v.gen) > 0 { v.changed = true }
         if v.reseed {
             let st = from_midi(h, clip, &v.lanes);
             let ok = write(h, clip, &st);
@@ -802,6 +856,8 @@ impl Views {
         }
         if v.changed {
             let store = store_of(&v);
+            // (what it leaves on, before: its store's, or its MIDI's)
+            let left = left_on(h, clip);
             // the MIDI: its own events as the edit left them, and the notation's as the mode says:
             // rendered through the profile (Push, Bidirectional: an adjusted dynamic scaled), else
             // the rendering's events as they were (Off, Pull)
@@ -831,6 +887,8 @@ impl Views {
             }
             let ok = write(h, clip, &store);
             write_gen(h, clip, &v.lanes, &gen);
+            // (what it leaves on changed, for a profile it matters to: the clips after it written again)
+            if v.ctx.mode.pushes() && v.ctx.rendering.needs_entering() && left_on(h, clip) != left { self.after(h, clip, &v.lanes, &v.ctx) }
             return ok;
         }
         // (the notes changed, the markings not: the keyswitches follow the notes, in the modes
@@ -856,6 +914,21 @@ impl Views {
         false
     }
 
+    /// the clips after one on its track (by place) written again from their stores, what it leaves
+    /// on having changed (a slur or a pizz. carried on to them); those the edit has views of aside,
+    /// written after it, from it
+    fn after(&mut self, h: &dyn Host, clip: Clip, lanes: &[i64], ctx: &Ctx) {
+        let (Some(track), Some((start, _))) = (h.clip_track(clip), h.clip_span(clip)) else { return };
+        for (_, c) in h.track_items(track) {
+            if c == clip || self.views.contains_key(&(c.0 as usize)) || h.clip_span(c).is_none_or(|s| s.0 <= start) { continue }
+            let mut v = view(h, c, lanes, ctx);
+            if !v.was_current { continue }
+            v.changed = true;
+            self.views.insert(c.0 as usize, v);
+            self.commit(h, c);
+        }
+    }
+
     /// the edit ends: every clip's view written (ok) or dropped (it failed); the edit is over
     pub fn commit_all(&mut self, h: &dyn Host, ok: bool) -> usize {
         self.editing = false;
@@ -870,7 +943,7 @@ impl Views {
     }
 
     /// Push to MIDI or Pull from MIDI for a clip's markings, where `ranges` say (ppq, from and to:
-    /// the selected notes' spans), whatever the mode (MIDI_PROFILES.md, phase 2, step 6):
+    /// the selected notes' spans), whatever the mode:
     /// - Push: the MIDI there gets the score's rendering, an event adjusted by hand replaced
     ///   (as written: not scaled), one the score no longer has taken out; the MIDI's own events
     ///   (playback-only) left as they are.

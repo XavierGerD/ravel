@@ -1,5 +1,5 @@
-//! What an editor's action changes the notes and their markings with (docs/HOSTS.md phase 7 step
-//! 3, the actions' second group; was edit.lua's undo(), core_edit() and prepare(), and Score
+//! What an editor's action changes the notes and their markings with
+//! (was edit.lua's undo(), core_edit() and prepare(), and Score
 //! Editor.lua's guarded()): the edits of edits.rs run one after another in an undo step, on stages
 //! of the takes' notes, written back when it ends. `Desk` is what they need of the core's own state
 //! (the stages, the notation lanes' views, the MIDI profiles, the undo: score_ffi has them);

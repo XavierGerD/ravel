@@ -1,4 +1,4 @@
-//! `Host` with no DAW (docs/HOSTS.md, phase 8): a project of its own, opened from a MIDI file and saved
+//! `Host` with no DAW: a project of its own, opened from a MIDI file and saved
 //! as one, with a sidecar beside it (`<the file>.rv`) for what a MIDI file can't hold. Its undo keeps
 //! the project whole at each step. It makes no sound itself: `pull` says what to send, and when. Under
 //! the app that opens files, and the plugin for the DAWs without an API (its state: `state`,

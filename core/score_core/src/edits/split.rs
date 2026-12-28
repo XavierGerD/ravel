@@ -1,4 +1,4 @@
-//! An instrument split into tracks by articulation (docs/ROADMAP.md 45): its slurred notes on a legato
+//! An instrument split into tracks by articulation: its slurred notes on a legato
 //! track, its staccato ones on another..., each to be given a sound of its own. The instrument's track
 //! keeps the ordinary notes and its instrument; the new tracks come right below it, are named after it
 //! ("Violin staccato") and are the same items with the other notes taken out: their markings, dynamics and

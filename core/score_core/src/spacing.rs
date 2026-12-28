@@ -1,4 +1,4 @@
-//! Page mode's spacing tools (docs/HOSTS.md, phase 5: the editor's tools), from Score Editor.lua:
+//! Page mode's spacing tools (the editor's tools), from Score Editor.lua:
 //! a page line's ink as its drawing has it (PV.line_ink), the least room by hand over a line that
 //! keeps it clear of the line before it (PV.line_room_min), a staff's room above it dragged
 //! (PV.gap_drag_start, PV.gap_drag, PV.gap_drag_end: lifts.rs has the drag), a line's staves

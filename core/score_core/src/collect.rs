@@ -1,4 +1,4 @@
-//! The score's reading around its tracks' (once score/source.lua's S.collect; docs/HOSTS.md, phase 3): given
+//! The score's reading around its tracks' (once score/source.lua's S.collect): given
 //! the tracks shown (shown.rs), a keyboard written as a folder of tracks found (its folder's name a grand
 //! instrument's: one braced instrument, a staff per hand), each instrument's profile given the first time it's
 //! seen (a profile's `given_to`: by_plugin.rs's seeds), and a key for each track's reading: what it's

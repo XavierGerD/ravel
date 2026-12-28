@@ -1,5 +1,5 @@
-//! What is done to whole takes and tracks (docs/HOSTS.md phase 7 step 3, the actions' eleventh
-//! group; was Score Editor.lua's guarded and edit.lua's E.push_to_midi, E.pull_from_midi,
+//! What is done to whole takes and tracks
+//! (was Score Editor.lua's guarded and edit.lua's E.push_to_midi, E.pull_from_midi,
 //! E.insert_bar, E.split_hands, E.rerender and E.voices_to_channels): Push to MIDI and Pull from MIDI,
 //! an empty bar put in, a keyboard written on one track split into its hands' tracks, an instrument's
 //! MIDI rendered again once its MIDI profile has changed, an earlier project's second voice put on its
@@ -194,7 +194,7 @@ impl Edits<'_> {
         Ok(made > 0)
     }
 
-    /// a MIDI profile changed (MIDI_PROFILES.md, phase 3, step 7: another picked for these tracks, or
+    /// a MIDI profile changed (another picked for these tracks, or
     /// a rule of theirs set): their takes' markings rendered again through it now, as the Link mode
     /// says, not at their next edit, and the staccato notes' lengths (a Shorten rule set, or another in
     /// its place)

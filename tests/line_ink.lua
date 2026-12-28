@@ -1,7 +1,7 @@
 -- A page line's ink (B59), from its drawing as the view gets it (the core's, else PV.nv_line's): for
 -- each millimetre across, the highest and lowest y anything is drawn at, in mm from the line's
 -- corner: { [column] = { top, bottom } }. The editor's own Lua measure, kept for the tests since the
--- least room over a line is the core's alone (spacing.rs, docs/HOSTS.md phase 6 step 23): their
+-- least room over a line is the core's alone (spacing.rs): their
 -- checks stay apart from it. Loaded by tests/test_editing.py and others (MOCK.ST, MOCK.PV captured).
 function MOCK.line_ink(k, sy)
   local st, PV, G = MOCK.ST, MOCK.PV, require("score_glyphs")

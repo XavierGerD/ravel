@@ -1,4 +1,4 @@
-//! Copy, cut, paste and repeat (docs/HOSTS.md phase 7 step 3, the actions' tenth group; was Score
+//! Copy, cut, paste and repeat (was Score
 //! Editor.lua's selection_clip, copy_selection, cut_selection, paste, paste_at and repeat_selection,
 //! and edit.lua's E.copy and E.paste). A copy takes the selected bars (every note starting in them,
 //! with the notation lanes: articulations, techniques, slurs, dynamics, pedal), else the selected

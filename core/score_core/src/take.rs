@@ -1,13 +1,12 @@
-//! What a take keeps for the score (score/source.lua's take readers, ported: docs/HOSTS.md,
-//! phase 3): the notes respelled, the staccato notes' written lengths, the chords written across
+//! What a take keeps for the score (score/source.lua's take readers, ported):
+//! the notes respelled, the staccato notes' written lengths, the chords written across
 //! staves, the stems' and beams' looks, the grace notes, the notes in voice 2, the ornaments and
 //! their played notes, and the custom markings (with their writers). Read through the host as the
 //! Lua's patterns read them (`string.gmatch` in the C locale; numbers by Lua's `tonumber`, keys as
 //! Lua keeps them, the last of a key kept). The custom markings' writers work out the text the Lua
 //! would write and give it back; the Lua writes it through REAPER, so the editor's record of what
 //! it wrote (S.watch_writes) sees it. source.rs has the same readers for S.notes, as it needs them
-//! (integers, hashed). (tests/test_take_core.py compared the two until the Lua's went, 2026-12-11:
-//! docs/HOSTS.md phase 6 step 7.)
+//! (integers, hashed). (tests/test_take_core.py compared the two until the Lua's went, 2026-12-11.)
 
 
 use score_host::{Clip, Host};

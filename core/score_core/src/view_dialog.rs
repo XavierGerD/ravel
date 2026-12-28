@@ -1,6 +1,6 @@
 //! The dialog in the view (Score Editor.lua's PV.input: a title, fields to type into, OK and
-//! Cancel, drawn under the toolbar), held by the editor's state the core owns (docs/HOSTS.md
-//! phase 7 step 3, the dialogs' group; was the script's st.dialog, PV.dialog_key and
+//! Cancel, drawn under the toolbar), held by the editor's state the core owns
+//! (was the script's st.dialog, PV.dialog_key and
 //! PV.dialog_mouse). The core keeps its fields (field.rs's: the text, the caret, the selection),
 //! which one has the focus, the problem said in it, the mouse's press and drag; it decides a key
 //! (typed into the focused field, Tab to the next, Enter, Esc, the clipboard's) and the mouse (OK,
