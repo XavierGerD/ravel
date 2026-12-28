@@ -1,4 +1,4 @@
-//! Lyrics (F27; docs/HOSTS.md phase 7 step 3, the actions' twelfth group; was Score Editor.lua's
+//! Lyrics (F27; was Score Editor.lua's
 //! PV.lyric_start, PV.lyric_load, PV.lyric_key, PV.lyric_end and PV.lyric_remove), as in Sibelius:
 //! Ctrl+L on a selected note types its syllable, the letters added as they come; Space: the next
 //! note, -: a hyphen and the next note (the word goes on), _: an extender and the next note,

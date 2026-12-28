@@ -1,4 +1,4 @@
-//! A key typed in an editor's window, done whole (docs/HOSTS.md phase 7 step 5; was Score Editor.lua's
+//! A key typed in an editor's window, done whole (was Score Editor.lua's
 //! PV.handle_key and PV.key_run). keys.rs decides what it does; here it's done: the lyrics being typed
 //! offered it first, what changes only the editor's state made there, the act it's for run (actions.rs)
 //! with its facts. Not for the keys of what's open over the score (the dialog, the radial menu,

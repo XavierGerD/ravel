@@ -1,7 +1,7 @@
 -- Where the score's things are drawn in the window, for the tests to point at: the script has no use
 -- for these since what's under the mouse and the scroll are the core's (core/score_core/src/under.rs,
--- editor.rs's Window, select_acts.rs's line_rect; docs/HOSTS.md phase 7 step 3, the eighteenth and
--- twenty-third groups), so the pages' places are worked out here again. They ask the running script (its
+-- editor.rs's Window, select_acts.rs's line_rect),
+-- so the pages' places are worked out here again. They ask the running script (its
 -- st and PV, by its deferred function's upvalues; or WH.given, { st, PV }) for its view and its lines.
 local WH = {}
 

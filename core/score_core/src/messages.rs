@@ -1,5 +1,5 @@
-//! What the editor says to the user, held by the editor's state the core owns (docs/HOSTS.md
-//! phase 7 step 3, the banner's group; was Score Editor.lua's st.said, st.notice and st.message):
+//! What the editor says to the user, held by the editor's state the core owns
+//! (was Score Editor.lua's st.said, st.notice and st.message):
 //! - a message in the banner under the toolbar (PV.say: OK only), or a question (PV.ask: its yes,
 //!   "Replace", "Delete"..., and Cancel), until it's answered (its buttons, Enter, Esc) or the next
 //!   one takes its place. A question keeps the act its yes does (asks.rs). One with a title is a popup

@@ -1,5 +1,5 @@
-//! The mouse at a frame of an editor, done whole (ScoreCore_EditorMouse; docs/HOSTS.md phase 7 step 5,
-//! its second chunk; was Score Editor.lua's PV.handle_mouse and what it ran: PV.mouse_press, PV.mouse_drag,
+//! The mouse at a frame of an editor, done whole (ScoreCore_EditorMouse;
+//! was Score Editor.lua's PV.handle_mouse and what it ran: PV.mouse_press, PV.mouse_drag,
 //! PV.mouse_release, PV.mouse_right, PV.mouse_wheel, PV.mouse_radial, PV.dialog_mouse, PV.setup_mouse,
 //! PV.palette_click, PV.ribbon_click, banner_click). The script gives where the mouse is, its buttons and
 //! modifiers (gfx.mouse_cap: 1 left, 2 right, 4 Ctrl, 8 Shift, 16 Alt, 64 middle), its wheel and the window.

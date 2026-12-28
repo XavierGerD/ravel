@@ -1,5 +1,5 @@
-//! The bar selection (Sibelius's passage), held by the editor's state the core owns (docs/HOSTS.md
-//! phase 7 step 3, the selection's group; was Score Editor.lua's st.sel_bars, bar_range,
+//! The bar selection (Sibelius's passage), held by the editor's state the core owns
+//! (was Score Editor.lua's st.sel_bars, bar_range,
 //! select_bar, move_passage and check_passage). A click on a staff between its notes selects that
 //! bar of that staff, Shift+click extends it to a range of bars and staves; Left / Right move it a
 //! bar (Shift: its end). Its ends are kept by staff key (the staff's track and grand-staff part, so

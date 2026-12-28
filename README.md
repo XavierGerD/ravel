@@ -81,9 +81,6 @@ tests/, tools/      the Python suites, the test runner, and scripts
 
 The crates form one Cargo workspace, so they share a `Cargo.lock` and a `target/` at the root.
 
-Comments that name `docs/HOSTS.md`, `docs/ROADMAP.md` or `docs/MIDI_PROFILES.md` refer to working notes kept outside
-this repository.
-
 ## Building
 
 You need Rust. On macOS, also the Xcode command line tools and both targets

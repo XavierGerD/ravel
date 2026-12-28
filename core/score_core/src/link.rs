@@ -1,4 +1,4 @@
-//! Score and MIDI apart (MIDI_PROFILES.md, phase 2, step 3): the project's Link mode, the
+//! Score and MIDI apart: the project's Link mode, the
 //! instrument's profile, and the notation lanes rendered through it into what the MIDI gets.
 //!
 //! The notation lanes keep the lanes' own encoding (CC15 = 3 a staccato, CC11 the dynamics...).
@@ -8,7 +8,7 @@
 //! - None, or a profile not found: nothing;
 //! - a profile of the user's: each event read as its marking through the lanes' own codes (profiles/codes.json)
 //!   (CC15 = 3: staccato), written as the profile's rule for it (a CC rule: its controller and
-//!   value; the other kinds, keyswitches and the rest, come with phase 3). Dynamics go to the
+//!   value; the other kinds, keyswitches and the rest, likewise). Dynamics go to the
 //!   profile's *Dynamics from* controller, each value mapped between the levels (ppp to fff) the
 //!   two profiles give, so a hairpin's ramp stays a ramp.
 //!
@@ -96,7 +96,7 @@ pub struct Rules {
     pub dyn_velocity: bool,
     /// the levels: (the lanes' value, the profile's), those the profile gives a value
     levels: Vec<(i64, i64)>,
-    /// a marking's keyswitch rule (phase 3): its note, velocity and channel (0-15); "ord" the one
+    /// a marking's keyswitch rule: its note, velocity and channel (0-15); "ord" the one
     /// written when a marking with a keyswitch ends
     pub ks: HashMap<&'static str, Keyswitch>,
     /// the markings with a keyswitch, in the profile's order (a pitch read back as the first's)
@@ -111,7 +111,7 @@ pub struct Rules {
     /// a marking as the lanes' own encoding writes it: (lane, value)
     codes_of: HashMap<&'static str, (i64, i64)>,
     /// the profile's fp CC rule: (controller, value, then): the editor's fp in the dynamics lane
-    /// (127, held at 127, then the next value) written as it says (phase 3, step 5)
+    /// (127, held at 127, then the next value) written as it says
     fp: Option<(i64, i64, i64)>,
     /// where the clip's sfz markings are (their notes' ppq; set per clip, `with_sfz`): an accent's
     /// value (the lanes have sfz as an accent) there is the profile's sfz rule, when it has one
@@ -141,7 +141,7 @@ pub struct Tail { pub notes: i64, pub end: i64 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Keyswitch { pub pitch: i64, pub vel: i64, pub chan: i64 }
 
-/// A program change rule is a keyswitch too (phase 3, step 4: a latching articulation select, the
+/// A program change rule is a keyswitch too (a latching articulation select, the
 /// same rendering, ord., reading back): its place in the keyswitches' "pitch" is PROGRAM + its
 /// program (0-127, the file's 1-128 less one), above the notes'.
 pub const PROGRAM: i64 = 128;
@@ -186,7 +186,7 @@ fn code_of(rule: &Value) -> Option<(i64, i64)> {
     cc_rule(rule, None)
 }
 
-/// How much shorter a profile plays its staccato notes (MIDI_PROFILES.md, phase 3: the Shorten
+/// How much shorter a profile plays its staccato notes (the Shorten
 /// rule): for each value of the staccato lane (CC15: 3 staccato, 4 staccatissimo, as
 /// the codes' file has them), the played length's share of the written one, from the
 /// marking's Shorten rule (its `length`, a percent). A marking with another rule: none (played as
@@ -502,7 +502,7 @@ impl<'a> Held<'a> {
     }
 }
 
-/// The keyswitch notes a store's markings make through a profile (MIDI_PROFILES.md, phase 3), for
+/// The keyswitch notes a store's markings make through a profile, for
 /// the clip's notes (`notes`: each one the score plays, (ppq, channel)). Each note, in time order,
 /// needs the keyswitch of its articulation: the first of the profile's markings with a keyswitch
 /// in force there (the lanes' values at the note, voice 2's own on its channel; before a lane's
@@ -618,7 +618,7 @@ impl Rules {
     }
 }
 
-/// The store with the MIDI's keyswitch notes taken in (Pull, Bidirectional: phase 3, step 2), as
+/// The store with the MIDI's keyswitch notes taken in (Pull, Bidirectional), as
 /// pull does for the CCs, the editor's list of its keyswitch notes (`written`, "ppq:pitch") being
 /// the snapshot. Where `within` says (by ppq):
 /// - a keyswitch the store makes, the editor wrote and the MIDI no longer has (deleted by hand):
@@ -941,7 +941,7 @@ mod tests {
             ev(15, 0, 0, 3, 0), ev(15, 0, 960, 4, 0), ev(15, 0, 1920, 0, 0), ev(15, 1, 0, 3, 0),
             // pizz. then col legno (another controller: the first back to 0), then arco (pizz.'s at 0)
             ev(18, 0, 0, 12, 0), ev(18, 0, 960, 15, 0), ev(18, 0, 1920, 0, 0),
-            // a tenuto: a keyswitch rule (phase 3): nothing
+            // a tenuto: a keyswitch rule: nothing
             ev(24, 0, 0, 1, 0),
             // a slur as the editor writes it (CC19 = 1, the codes' file says 127): the profile's
             ev(19, 0, 0, 1, 0), ev(19, 0, 960, 0, 0),

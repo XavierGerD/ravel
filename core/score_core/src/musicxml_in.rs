@@ -1,4 +1,4 @@
-//! A MusicXML file read (docs/ROADMAP.md 77): what the editor keeps of it, in its own terms, before any
+//! A MusicXML file read: what the editor keeps of it, in its own terms, before any
 //! track is made of it (edits/import.rs does). Places are ticks from the file's first bar; pitches are the
 //! ones that sound, their steps the concert ones. What the editor has nothing for is left out, the kinds
 //! that matter counted (`left`), so that the user can be told.

@@ -1,5 +1,5 @@
-//! A passage's clef changes and 8va / 8vb lines, copied and pasted with it (copy_acts.rs; docs/HOSTS.md
-//! phase 5): the changes in its span and the lines over it, cut where it ends; pasted, the
+//! A passage's clef changes and 8va / 8vb lines, copied and pasted with it (copy_acts.rs):
+//! the changes in its span and the lines over it, cut where it ends; pasted, the
 //! destination's lines are cut out of the span and its changes there taken out, the passage's put
 //! in, and after the span the clef the destination had there back. (Taken out with a passage's
 //! notes: deletes.rs; one put or moved by hand: bar_acts.rs.) A staff's clef and its clef changes are

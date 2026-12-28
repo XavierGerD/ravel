@@ -2,7 +2,7 @@
 name = "score_ffi"
 version = "0.1.0"
 edition = "2021"
-description = "The Score Editor's core behind its ScoreCore_* C API, on any platform: docs/HOSTS.md, phase 0"
+description = "The Score Editor's core behind its ScoreCore_* C API, on any platform"
 
 [lib]
 

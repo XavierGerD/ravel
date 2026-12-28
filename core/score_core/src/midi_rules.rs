@@ -1,5 +1,5 @@
-//! MIDI Setup's rules (score/profiles.lua's and Score Editor.lua's, docs/HOSTS.md phase 6 step
-//! 21): the markings a profile has a rule for, by group, with their labels and the types each may
+//! MIDI Setup's rules (score/profiles.lua's and Score Editor.lua's):
+//! the markings a profile has a rule for, by group, with their labels and the types each may
 //! have; how a rule reads (its type, its MIDI); what a rule of a type asks for (its fields, their
 //! ranges and defaults), what was typed read as a rule, else why not; the notes by name; MIDI
 //! Setup's rows; and its warnings worded (a keyswitch on a note the instrument plays or in its

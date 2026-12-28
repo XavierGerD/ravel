@@ -72,9 +72,9 @@ fn unisons() {
     s.keys(&[DOWN]);
     let both = |s: &Session| chans(s).into_iter().filter(|n| n.0 == 0 && n.1 == 72).map(|n| n.2).collect::<Vec<_>>();
     assert_eq!(both(&s), [0, 1]);
-    let mut x: Vec<f64> = s.find(json!({})).iter().filter(|h| h["note"]["pitch"] == 72).map(|h| s.hit_center(h).0).collect();
-    x.sort_by(f64::total_cmp);
-    assert!(x.len() == 2 && x[1] - x[0] >= 8.0, "side by side: {x:?}");
+    // (their stems opposite: one head, each note a half of it to click)
+    let h: Vec<P> = s.find(json!({})).iter().filter(|h| h["note"]["pitch"] == 72).map(|h| s.hit_center(h)).collect();
+    assert!(h.len() == 2 && (h[1].0 - h[0].0).abs() < 0.5 && (h[1].1 - h[0].1).abs() > 2.0, "one head: {h:?}");
     drop(s);
     let s = edit(two([72, 74, 76, 77], 74));
     s.palette(1, 6, 2);
@@ -83,11 +83,12 @@ fn unisons() {
     s.click(s.hit_center(&c5));
     assert_eq!(both(&s), [0, 1]);
     drop(s);
-    // a value given to one of them: its own alone, in the MIDI and the score's layer
+    // a value given to one of them (clicked on its half of their head: voice 1's the top): its own alone, in the
+    // MIDI and the score's layer
     for v in [2, 1] {
         let s = edit(two([72, 74, 76, 77], 72));
         let mut h: Vec<P> = s.find(json!({ "tick": 0 })).iter().filter(|h| h["ev"]["tick"] == 0).map(|h| s.hit_center(h)).collect();
-        h.sort_by(|a, b| a.0.total_cmp(&b.0));
+        h.sort_by(|a, b| a.1.total_cmp(&b.1));
         s.click(h[v - 1]);
         s.typed_with("6", ALT);
         let mut got: Vec<_> = s.notes().iter().filter(|n| n.s == 0).map(|n| (n.chan, n.e)).collect();

@@ -1,5 +1,5 @@
 //! What a fingered tremolo needs to be heard by a plugin that plays it (a profile with `tremolo_switch`:
-//! NotePerformer Control, ROADMAP 21): the two chords in turn from the start of the first, so it's told the
+//! NotePerformer Control): the two chords in turn from the start of the first, so it's told the
 //! second's pitches before that one is struck. They're controllers beside the tremolo's switch (CC102, 4 to 6),
 //! on its channel: CC104 to 109, a pitch each, 0 after the last; written again from the notes each time an edit
 //! is kept, as the keyswitches are.

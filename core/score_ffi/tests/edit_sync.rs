@@ -1,4 +1,4 @@
-//! The score and its MIDI kept in step (ROADMAP 31). The score keeps its own performance when the MIDI is changed
+//! The score and its MIDI kept in step. The score keeps its own performance when the MIDI is changed
 //! elsewhere (the piano roll): a note's exact length, a small shift of its start, its velocity. Those show as
 //! differences (red, with a bar where the note really plays), synced with Push to MIDI / Pull from MIDI. Everything
 //! else of the MIDI is the score's at once: a note deleted, added, transposed or moved far there. Then Humanize, a

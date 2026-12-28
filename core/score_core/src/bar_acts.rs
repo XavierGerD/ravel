@@ -1,5 +1,5 @@
-//! Clefs, 8va lines, time signatures, keys and the tempo (docs/HOSTS.md phase 7 step 3, the
-//! actions' seventh group; was Score Editor.lua's set_clef_change, move_clef, PV.ottava, set_key,
+//! Clefs, 8va lines, time signatures, keys and the tempo
+//! (was Score Editor.lua's set_clef_change, move_clef, PV.ottava, set_key,
 //! other_time_signature and tempo_tool, and edit.lua's E.set_time_signature and E.set_tempo): a clef
 //! change put at a tick, taken away, or moved to the next note; an 8va or 8vb line over the notes or
 //! the bars selected; a bar's time signature, key and tempo. Through desk.rs; actions.rs calls them

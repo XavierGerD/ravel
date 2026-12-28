@@ -1,5 +1,5 @@
-//! The editor's action, registered by the extension itself: no script and no __startup.lua block (docs/HOSTS.md,
-//! phase 7 step 6). macOS's extension does (score_mac_action); Windows's still has its action from Score Editor.lua.
+//! The editor's action, registered by the extension itself: no script and no __startup.lua block.
+//! macOS's extension does (score_mac_action); Windows's still has its action from Score Editor.lua.
 
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void};

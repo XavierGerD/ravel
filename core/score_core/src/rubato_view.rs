@@ -1,5 +1,5 @@
-//! Recorded rubato as the editor shows it, held by the editor's state the core owns (docs/HOSTS.md
-//! phase 7 step 3, recording rubato's group; was Score Editor.lua's st.rubato, st.rubato_result,
+//! Recorded rubato as the editor shows it, held by the editor's state the core owns
+//! (was Score Editor.lua's st.rubato, st.rubato_result,
 //! rubato_banner and the banners' choice in PV.notices). The recording itself is live.rs's (the
 //! MIDI input, the match, the tempo found); the editor keeps where it got to as last answered
 //! (tempo_acts.rs tells it), the result shown after (to listen to: Keep, or Retry: the bars played

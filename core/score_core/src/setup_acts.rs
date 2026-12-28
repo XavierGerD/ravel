@@ -1,5 +1,5 @@
 //! Instrument Setup and MIDI Setup: what their rows say and what a press on a cell does
-//! (docs/HOSTS.md phase 7 step 3, the actions' fifteenth group; was Score Editor.lua's PV.setup_rows
+//! (was Score Editor.lua's PV.setup_rows
 //! to PV.setup_draw and PV.midi_assigned to PV.midi_draw). Instrument Setup has a row for each track
 //! the score can show, hidden ones too: whether it's shown, its name, its abbreviation, its clef, its
 //! transposition, its MIDI profile. MIDI Setup, over it, has the rules of an instrument's profile
@@ -329,7 +329,7 @@ impl Edits<'_> {
         Ok(true)
     }
 
-    /// what MIDI Setup warns of for the profile shown (MIDI_PROFILES.md, phase 3, step 3), kept until
+    /// what MIDI Setup warns of for the profile shown, kept until
     /// the profile changes: a keyswitch on a pitch the instrument plays (notes on it leave the score),
     /// two markings that can't be read back apart
     fn warned(&mut self, t: Track, p: &Profile, rules: &Value) -> Rc<Warned> {

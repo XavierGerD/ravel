@@ -1,4 +1,4 @@
-//! The editor's undo (docs/HOSTS.md phase 7 step 1): its steps on `Host`, and what each keeps.
+//! The editor's undo: its steps on `Host`, and what each keeps.
 //! One place for what four Lua wrappers of REAPER's undo functions did (edit.lua's flags,
 //! layout_history.lua's layout steps, the live MIDI's and the solo's tracks around a step that
 //! keeps the tracks): the steps' nesting (only the outermost is the host's), what a step touched

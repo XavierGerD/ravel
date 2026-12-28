@@ -1,4 +1,4 @@
-//! Which instruments an editor shows (docs/HOSTS.md phase 7 step 3, the layout's group; was Score
+//! Which instruments an editor shows (was Score
 //! Editor.lua's st.focus, toggle_focus and rebuild's message): those tracks.rs gives (those not
 //! hidden), narrowed by Focus on staves (as in Sibelius): only the
 //! instruments with selected bars, else with selected notes, until it's turned off again or none of

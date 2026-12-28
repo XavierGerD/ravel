@@ -1,4 +1,4 @@
-//! Parts (docs/ROADMAP.md 76): one instrument's own pages from the score. The editor shows either the
+//! Parts: one instrument's own pages from the score. The editor shows either the
 //! score or one part: that instrument's staves alone (shown.rs), its name at the head of page 1 instead of
 //! before each line, its empty bars as multi-bar rests, and a layout of its own: the breaks and kept
 //! bars, the bars resized, the staves hidden and the room by hand (VIEW). Everything else is the same music.

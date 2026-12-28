@@ -1,5 +1,5 @@
-//! What the marking menus, the dictionary and the settings' dialogs do (docs/HOSTS.md phase 7 step
-//! 3, the actions' fourteenth group; was Score Editor.lua's slur_menu, set_slur_shape, PV.flip_slur,
+//! What the marking menus, the dictionary and the settings' dialogs do
+//! (was Score Editor.lua's slur_menu, set_slur_shape, PV.flip_slur,
 //! PV.mark_menu, PV.text_pin, PV.is_hidden, dynamics_menu, custom_dictionary_menu, add_custom_entry,
 //! select_custom_effect, save_custom_dictionary, add_note_text_mark, page_setup_input,
 //! PV.layout_settings, PV.transposition_input, PV.link_menu, the credits' dialog and the View menu's
@@ -32,7 +32,7 @@ const EFFECT_LABELS: [&str; CUSTOM_EFFECTS.len()] = [
     "Sul ponticello", "Con sordino", "Straight mute", "Cup mute", "Bucket mute", "Harmon mute", "Plunger", "Vibrato",
     "Senza vibrato", "Molto vibrato", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "fp", "sfz",
 ];
-/// the Link modes (MIDI_PROFILES.md: how score and MIDI changes cross; the user's setting "link", none
+/// the Link modes (how score and MIDI changes cross; the user's setting "link", none
 /// Bidirectional) as their menu names them
 const LINK_MODES: [(&str, &str); 4] = [("off", "Off"), ("push", "Push (score to MIDI)"), ("pull", "Pull (MIDI to score)"), ("bi", "Bidirectional")];
 

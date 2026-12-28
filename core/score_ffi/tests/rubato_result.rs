@@ -1,4 +1,4 @@
-//! A recorded rubato's result (ROADMAP 34): made closer to the playing or smoother from its banner, its tempo's curve
+//! A recorded rubato's result: made closer to the playing or smoother from its banner, its tempo's curve
 //! drawn over the bars, the notes given the recording's fine timing and velocities, the score as written.
 mod common;
 use common::*;

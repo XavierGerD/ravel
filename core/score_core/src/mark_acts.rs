@@ -1,5 +1,5 @@
-//! The markings put on the selected notes (docs/HOSTS.md phase 7 step 3, the actions' sixth group;
-//! was edit.lua's E.articulate, E.apply_state, E.length_text, E.add_custom_mark, E.toggle_slur,
+//! The markings put on the selected notes
+//! (was edit.lua's E.articulate, E.apply_state, E.length_text, E.add_custom_mark, E.toggle_slur,
 //! E.toggle_pedal, E.set_dynamic, E.dynamic_at, E.hairpin, E.hairpin_at, E.set_hairpin_text,
 //! E.set_ornament, E.set_trill_line and E.add_grace, and Score Editor.lua's PV.dynamic, PV.hairpin,
 //! PV.dyn_target, PV.set_text_pin, PV.neighbours and apply_custom_entry): articulations, techniques,

@@ -1,5 +1,5 @@
-//! What happens when the button is let go of something dragged (docs/HOSTS.md phase 7 step 3, the
-//! actions' second group; was Score Editor.lua's PV.mouse_release's cases, PV.move_mark,
+//! What happens when the button is let go of something dragged
+//! (was Score Editor.lua's PV.mouse_release's cases, PV.move_mark,
 //! PV.trill_drop, commit_slur_pin, PV.commit_hairpin_pin and edit.lua's E.move_hairpin_endpoint,
 //! E.set_trill_end): the notes moved up or down, a bar's width, a trill line's end, a marking put
 //! on another note, a slur's and a hairpin's pin, by what the core's press holds (press_view.rs:

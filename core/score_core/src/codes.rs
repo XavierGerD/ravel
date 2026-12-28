@@ -228,7 +228,7 @@ pub fn pedal_regions(events: Option<&[Cc]>) -> Vec<Region> { regions(events, |v|
 pub fn legato_regions(events: Option<&[Cc]>) -> Vec<Region> { regions(events, |v| v != 0) }
 
 // ---- dynamics by name, marking repeats, a lane's value (np.lua's N.dynamic_value, N.mark_repeats,
-// N.mark_repeat_at, N.mark_repeats_string, N.value_at: docs/HOSTS.md phase 1; the Lua's callers
+// N.mark_repeat_at, N.mark_repeats_string, N.value_at; the Lua's callers
 // still use the Lua's) ----
 
 /// the CC value written for a dynamic marking ("mf": 80); None for one not in the table

@@ -1,4 +1,4 @@
-//! Drum sets (ROADMAP 191): the drums written where General MIDI's go, their heads and signs; put in by clicks and
+//! Drum sets: the drums written where General MIDI's go, their heads and signs; put in by clicks and
 //! letters; moved from drum to drum; their note's menu (another drum, the MIDI note written otherwise, kept with the
 //! track); hands and feet in two voices; MusicXML out and in; ghost notes; a kit in the MIDI profile (MIDI Setup's
 //! Drum map); undone.

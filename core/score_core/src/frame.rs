@@ -1,4 +1,4 @@
-//! A frame of the editor (docs/HOSTS.md phase 7 step 3, the twenty-fourth group; was Score
+//! A frame of the editor (was Score
 //! Editor.lua's signature, content_key, refresh, rebuild, solo_poll, remember_window and what its
 //! loop decided around them): the project looked at, the score read and laid out again when what
 //! it's made of changed, and once the keys and the mouse are done with, what a frame steps (a note

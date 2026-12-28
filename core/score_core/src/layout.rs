@@ -49,7 +49,7 @@ pub const CLEF_CHANGE_W: f64 = 2.9;
 pub const BRACKET_W: f64 = 0.5;
 pub const BRACKET_GAP: f64 = 0.35;
 
-fn head_glyph(base: i64) -> &'static str {
+pub(crate) fn head_glyph(base: i64) -> &'static str {
     match base {
         3840 => "noteheadWhole",
         1920 => "noteheadHalf",
@@ -314,7 +314,7 @@ pub struct Prim {
     pub hidden: bool, // (a hidden marking's: drawn greyed out; R.flag_hidden's, set by the editor)
     pub skip: bool,   // (a marking being reshaped: left out of the drawing, R.skip_mark's)
     /// a marking whose MIDI differs from the score (its notation lanes' rendering not in the
-    /// MIDI as rendered: MIDI_PROFILES.md, phase 2, step 6): drawn as a differing note is
+    /// MIDI as rendered): drawn as a differing note is
     pub mdiff: bool,
     /// drawn on another staff: how many down (a cross-staff chord; a beam across staves: the
     /// upper's). A page line with bands moves each prim with its staff; a stem from a note on the
@@ -924,7 +924,7 @@ fn staff_extent(st: &mut Staff) -> (f64, f64) {
     }
     let (ink_hi, ink_lo) = (ink_hi.max(hi), ink_lo.min(lo));
     let (above, mut below) = (0f64.max((hi - 8) as f64 / 2.0), 0f64.max(-lo as f64 / 2.0));
-    // (their default distance from the notes: ROADMAP 195, 60% of what it was)
+    // (their default distance from the notes, 60% of what it was)
     st.text_row = 1.3f64.max((ink_hi - 8) as f64 / 2.0 + 0.8);
     st.dyn_row = 2.2f64.max(-ink_lo as f64 / 2.0 + 1.7);
     st.lyric_row = None;
@@ -992,10 +992,11 @@ fn place_accidentals(notes: &mut [crate::model::Note], head_left: f64) -> f64 {
     if cols.is_empty() { if notes.iter().any(|n| n.ghost) { head_left + PAREN_W + 0.1 } else { 0.0 } } else { -x }
 }
 
-/// noteheads a step apart go on the stem's other side (two notes of one pitch, and two drums in one place, by
-/// their heads, too)
-fn displace(ev: &mut Event, hw: f64) -> f64 {
-    let close = |lo: &Note, hi: &Note| hi.pos - lo.pos == 1 || hi.pos == lo.pos && (hi.head != lo.head || hi.pitch == lo.pitch);
+/// noteheads a step apart go on the stem's other side (two notes on one line or space too: one pitch, or two
+/// with their accidentals, G and G sharp; two drums there only by their heads)
+pub(crate) fn displace(ev: &mut Event, hw: f64) -> f64 {
+    let close = |lo: &Note, hi: &Note| hi.pos - lo.pos == 1
+        || hi.pos == lo.pos && (hi.head != lo.head || hi.pitch == lo.pitch || hi.alter != lo.alter);
     for n in ev.notes.iter_mut() { n.dx = 0.0 }
     let mut left = 0.0;
     let ns = &mut ev.notes;
@@ -2308,7 +2309,9 @@ fn draw_chord_of(d: &mut Draw, st: &Staff, si: usize, r: EvRef, beam_tip: Option
         d.add(Prim { sel: n.sel, sel_ref: sref.clone(), diff: n.diff, scale: small,
                      fo: if ev.stem == Some("up") && n.dx == 0.0 { Some(w - STEM) } else { None },
                      ..glyph_p(head, x + n.dx + side, ny) });
-        if !ev.cue { d.hit(Hit { x1: x + n.dx - 0.2, y1: ny - 0.6, x2: x + n.dx + hw + 0.2, y2: ny + 0.6, staff: si + 1, note: sref.clone(), ev: (si, r) }) }
+        // (a head shared with the other voice's note: the upper voice's picked by its top half, the lower's its bottom)
+        let (y1, y2) = match n.shared { Some(true) => (ny - 0.6, ny), Some(false) => (ny, ny + 0.6), None => (ny - 0.6, ny + 0.6) };
+        if !ev.cue { d.hit(Hit { x1: x + n.dx - 0.2, y1, x2: x + n.dx + hw + 0.2, y2, staff: si + 1, note: sref.clone(), ev: (si, r) }) }
         if n.ghost {
             for (px, open) in [(x + n.dx + side - PAREN_W + 0.02, true), (x + n.dx + side + w + 0.1, false)] {
                 d.add(Prim { k: K::Paren, x: px, yc: ny, h: 1.5, open, sel: n.sel, sel_ref: sref.clone(), ..Default::default() });
@@ -3195,6 +3198,70 @@ mod tests {
         let (_, st) = lay(&[TPQ / 2; 8], 4);
         let g: Vec<_> = st[0].measures[0].events.iter().map(|e| e.beam_group).collect();
         assert!(g[0] == g[1] && g[2] == g[3] && g[0] != g[2] && g[2].is_some());
+    }
+
+    /// one pitch in both voices, their stems opposite: one notehead with a stem each way. Side by side where
+    /// one head can't be both notes, and in one voice: one on each side of its stem
+    #[test]
+    fn unisons_one_head_across_voices_side_by_side_in_one() {
+        use crate::model::{self, Input, InNote, Measure};
+        let measures = [Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }];
+        let n = |p: i64, e: i64, voice: Option<i64>| InNote { s: 0, e, p, voice, ..Default::default() };
+        // the chords at the bar's start: each one's voice, x, its heads' dx
+        let chords = |notes: Vec<InNote>| {
+            let mut staves = model::build(&[Input { name: "Violin".into(), key: Some(0), notes, ..Default::default() }], &measures, &model::Opts::default());
+            layout(&mut staves, &measures, &Opts::default(), None);
+            staves[0].measures[0].events.iter().filter(|e| e.chord && e.t == 0)
+                .map(|e| (e.voice, e.x.unwrap(), e.notes.iter().map(|n| n.dx).collect::<Vec<_>>())).collect::<Vec<_>>()
+        };
+        // how far right of voice 1's chord voice 2's is
+        let apart = |notes: Vec<InNote>| {
+            let c = chords(notes);
+            assert_eq!((c.len(), c[0].0, c[1].0), (2, None, Some(2)));
+            c[1].1 - c[0].1
+        };
+        let g_sharp = |e, voice| InNote { spell: Some(4), ..n(68, e, voice) };
+        for (what, notes) in [
+            ("quarters", vec![n(67, TPQ, None), n(67, TPQ, Some(2))]),
+            ("halves", vec![n(67, 2 * TPQ, None), n(67, 2 * TPQ, Some(2))]),
+            ("dotted", vec![n(67, 3 * TPQ / 2, None), n(67, 3 * TPQ / 2, Some(2))]),
+            ("a second over it in voice 1", vec![n(67, TPQ, None), n(69, TPQ, None), n(67, TPQ, Some(2))]),
+            ("a second under it in voice 2", vec![n(67, TPQ, None), n(65, TPQ, Some(2)), n(67, TPQ, Some(2))]),
+        ] {
+            assert_eq!(apart(notes), 0.0, "{what}: one head");
+        }
+        // a click on the shared head's top half picks voice 1's note, on its bottom half voice 2's
+        let mut staves = model::build(&[Input { name: "Violin".into(), key: Some(0), notes: vec![n(67, TPQ, None), n(67, TPQ, Some(2))], ..Default::default() }],
+                                      &measures, &model::Opts::default());
+        let l = layout(&mut staves, &measures, &Opts::default(), None);
+        let hit = |v: Option<i64>| l.hits.iter().find(|h| staves[h.ev.0].ev(h.ev.1).voice == v).map(|h| (h.y1, h.y2)).unwrap();
+        let (up, down) = (hit(None), hit(Some(2)));
+        assert!(up.0 < up.1 && up.1 == down.0 && down.0 < down.1, "{up:?} {down:?}");
+        // (voice 1's dotted, voice 2's not: voice 1's to the right, its dot clear of the other's head)
+        assert!((apart(vec![n(67, 3 * TPQ / 2, None), n(67, TPQ, Some(2))]) + 1.3).abs() < 1e-9, "one dotted: voice 1 right");
+        assert!((apart(vec![n(69, 3 * TPQ / 2, None), n(67, TPQ, Some(2))]) + 1.3).abs() < 1e-9, "a second, voice 1 dotted");
+        for (what, notes) in [
+            ("a half note's head and a quarter's", vec![n(67, 2 * TPQ, None), n(67, TPQ, Some(2))]),
+            ("voice 2's dotted", vec![n(67, TPQ, None), n(67, 3 * TPQ / 2, Some(2))]),
+            ("stems one way", vec![InNote { look: Some("d".into()), ..n(67, TPQ, None) }, n(67, TPQ, Some(2))]),
+            ("whole notes, no stems", vec![n(67, 4 * TPQ, None), n(67, 4 * TPQ, Some(2))]),
+            ("G sharp over G", vec![g_sharp(TPQ, None), n(67, TPQ, Some(2))]),
+            ("a second", vec![n(67, TPQ, None), n(65, TPQ, Some(2))]),
+            ("crossed", vec![n(65, TPQ, None), n(67, TPQ, Some(2))]),
+        ] {
+            assert!((apart(notes) - 1.3).abs() < 1e-9, "{what}: side by side");
+        }
+        // apart enough: voice 2's whole chord right of the other's
+        assert_eq!(apart(vec![n(67, TPQ, None), n(64, TPQ, Some(2))]), 0.0, "a third: no room taken");
+        // in one voice: the higher on the stem's right (a stem up), the twin of one pitch and G sharp by G alike
+        for (what, notes) in [
+            ("one pitch", vec![n(67, TPQ, None), InNote { twin: true, ..n(67, TPQ, None) }]),
+            ("G sharp by G", vec![n(67, TPQ, None), g_sharp(TPQ, None)]),
+        ] {
+            let c = chords(notes);
+            assert_eq!(c.len(), 1, "{what}");
+            assert!(c[0].2[0] == 0.0 && c[0].2[1] > 0.0, "{what}: {:?}", c[0].2);
+        }
     }
 
     #[test]

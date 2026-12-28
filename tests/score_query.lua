@@ -1,7 +1,7 @@
 -- What the tests ask of a laid out score: the notes (the layout's hits: a notehead each, a tied note one
 -- per piece) and markings at a point, in a box, in a passage; a note's pieces; times and places (x_at,
--- tick_at); the clef at a time. (The editor's score/query.lua until its last question moved to the core:
--- docs/HOSTS.md phase 7 step 3, the twenty-second group.) Positions in layout units (staff spaces), ticks
+-- tick_at); the clef at a time. (The editor's score/query.lua until its last question moved to the core.)
+-- Positions in layout units (staff spaces), ticks
 -- the score's.
 --
 -- A hit: { x1, y1, x2, y2, staff, ev = { tick, dur, voice, cross, base, dots, tuplet, stem },

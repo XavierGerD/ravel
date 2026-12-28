@@ -1,5 +1,5 @@
-//! The other selections, held by the editor's state the core owns (docs/HOSTS.md phase 7 step 3,
-//! the other selections' group; was Score Editor.lua's PV.sel_marks, PV.sel_break, PV.sel_barline,
+//! The other selections, held by the editor's state the core owns
+//! (was Score Editor.lua's PV.sel_marks, PV.sel_break, PV.sel_barline,
 //! PV.dyn_span and PV.anchor): markings selected with a box (each kept as sel_mark.rs keeps one,
 //! found again after the score is laid out again), a break's mark, a barline, the place or span
 //! chosen in a dynamics row, the note Shift+click selects from, the notehead last clicked (Enter's,
