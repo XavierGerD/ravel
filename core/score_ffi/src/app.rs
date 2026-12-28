@@ -441,7 +441,8 @@ impl App {
             },
             "zoom_in" | "zoom_out" => self.scroll("zoom", json!({ "dir": if name == "zoom_in" { 1 } else { -1 } }))?,
             "dock" => self.window(json!({ "op": "dock" })),
-            "open_releases" => update::open_releases(),
+            "open_releases" => update::open(update::RELEASES),
+            "manual" => update::open(update::MANUAL),
             "palette" => { self.palette(on(with)); self.scroll("clamp", json!({}))? }
             "toolbar_button" => { shell!(c"ScoreEditor_ToolbarButton", fn(c_int, bool) -> c_int, self.cmd, on(with)); }
             "perf_log" => {

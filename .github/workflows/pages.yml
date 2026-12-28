@@ -1,0 +1,76 @@
+# Publishes the site on GitHub Pages: docs/ as it is, with the manual (manual/, built by mdBook) under manual/. A pull
+# request that changes either only builds them, and fails on an mdBook error (an entry's file, or a file it includes,
+# not there) or a link inside the site that goes nowhere. For main's to be published, Pages takes the site from this
+# workflow: the repository's Settings, Pages, Source is GitHub Actions.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths: [docs/**, manual/**, core/score_core/profiles/SETTINGS.md, .github/workflows/pages.yml]
+  pull_request:
+    paths: [docs/**, manual/**, core/score_core/profiles/SETTINGS.md, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# (a branch's newest push replaces its build still running; main's publishing likewise)
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MDBOOK: "0.5.4"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install mdBook
+        run: |
+          curl -fsSL "https://github.com/rust-lang/mdBook/releases/download/v$MDBOOK/mdbook-v$MDBOOK-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      # (mdBook reports a file it can't include as an error, yet builds the page all the same: its log tells)
+      - name: Build the manual
+        run: |
+          set -o pipefail
+          mdbook build manual 2>&1 | tee "$RUNNER_TEMP/mdbook.log"
+          if grep -q ERROR "$RUNNER_TEMP/mdbook.log"; then exit 1; fi
+
+      - name: Put the site together
+        run: |
+          mkdir _site
+          cp -R docs/. _site/
+          cp -R manual/book _site/manual
+
+      # (the links within the site only: --offline leaves the web's alone; the manual's 404 page links by the address
+      # it's published at, /ravel/manual/, which isn't a folder here)
+      - name: Check the links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: --offline --no-progress --exclude-path '404\.html$' _site
+          fail: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

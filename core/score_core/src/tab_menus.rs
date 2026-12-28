@@ -18,8 +18,9 @@ use crate::ribbon::{TABS, TRANSPORT};
 use crate::track::tonumber;
 
 /// the items the script does itself: Instrument setup (its first frame's mouse), the exports (the pages':
-/// what it knows of the project's file told to export.rs), REAPER's shortcut dialog, the zoom about the window's middle, the window docked; the transport's too
-const OWN: [&str; 8] = ["setup", "import", "export", "export_parts", "shortcut", "zoom_in", "zoom_out", "dock"];
+/// what it knows of the project's file told to export.rs), REAPER's shortcut dialog, the zoom about the window's middle, the window docked,
+/// the manual opened in the browser; the transport's too
+const OWN: [&str; 9] = ["setup", "import", "export", "export_parts", "shortcut", "zoom_in", "zoom_out", "dock", "manual"];
 /// the user's settings turned here, on unless saved so or not: open at startup, the button in REAPER's
 /// toolbar, slow frames logged (for diagnostics: in no menu)
 const SETTINGS: [(&str, bool); 3] = [("autostart", true), ("toolbar_button", true), ("perf_log", false)];

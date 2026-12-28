@@ -55,6 +55,7 @@ pub const ITEMS: &[Item] = &[
     it("autostart", "Open at startup", "At startup", Toggle, "view", "Editor", "power"),
     it("toolbar_button", "Button in REAPER's main toolbar", "REAPER button", Toggle, "view", "Editor", "panel-top"),
     it("shortcut", "Shortcut to open/close the Score Editor", "Shortcut", Action, "view", "Editor", "keyboard"),
+    it("manual", "Manual (in your browser)", "Manual", Action, "view", "Help", "circle-help"),
     // Score
     it("credits", "Title, subtitle, composer, lyricist...", "Title", Action, "score", "Info", "type"),
     it("setup", "Instrument setup...", "Instruments", Action, "score", "Info", "piano"),
@@ -100,6 +101,7 @@ pub const ICONS: &[(&str, char)] = &[
     ("audio-waveform", '\u{e55b}'),
     ("book-open-text", '\u{e54a}'),
     ("chart-pie", '\u{e06b}'),
+    ("circle-help", '\u{e082}'),
     ("diff", '\u{e30c}'),
     ("download", '\u{e0b2}'),
     ("eraser", '\u{e28f}'),
@@ -172,7 +174,7 @@ const BAR_NUMBERS: &[Option<(&str, &str)>] = &[
 /// each menu's items in its order ("-": a separator)
 const MENUS: &[(&str, &[&str])] = &[
     ("view", &["radial_menu", "palette", "focus", "part", "go_to_bar", "-",
-               "autostart", "toolbar_button", "shortcut"]),
+               "autostart", "toolbar_button", "shortcut", "-", "manual"]),
     ("score", &["credits", "setup", "transposed", "bar_numbers", "infer_key", "dictionary", "-", "diff", "push", "pull", "humanize",
                 "-", "import", "export", "export_parts"]),
     ("layout", &["optimize", "fit_page", "make_system", "make_page", "clear_format", "page_setup", "hide_staves", "show_staff"]),
@@ -255,17 +257,24 @@ pub fn sub_entries(id: &str, s: &State) -> Vec<Entry> {
 /// a tab's menu, its hidden items left out
 pub fn menu(tab: &str, s: &State) -> Option<Vec<Entry>> {
     let (_, ids) = MENUS.iter().find(|(t, _)| *t == tab)?;
-    // (no line at the end, when what's under it is hidden)
+    // (no line at the end, when what's under it is hidden, nor two together, when what's between them is)
     let last = ids.iter().rposition(|id| *id != "-" && !s.hidden(id))?;
-    Some(ids[..=last].iter().filter_map(|id| {
-        if *id == "-" { return Some(Entry::line()) }
-        let i = item(id)?;
-        if s.hidden(id) { return None }
-        Some(match i.kind {
+    let (mut out, mut lined) = (vec![], true);
+    for id in &ids[..=last] {
+        if *id == "-" {
+            if !lined { out.push(Entry::line()) }
+            lined = true;
+            continue;
+        }
+        let Some(i) = item(id) else { continue };
+        if s.hidden(id) { continue }
+        out.push(match i.kind {
             Sub => Entry::sub(label(i, s), sub_entries(id, s)),
             _ => leaf(id, label(i, s), s),
-        })
-    }).collect())
+        });
+        lined = false;
+    }
+    Some(out)
 }
 
 // ---- the ribbon itself: the tab row and the active tab's buttons, laid out, drawn and clicked ----
@@ -756,8 +765,9 @@ mod tests {
         let (text, acts) = shown(&menu("view", &s).unwrap());
         assert_eq!(text, "Radial note menu on right-click|!Show note palette|Focus on staves\tCtrl+F|>Score or part|\
                           #Go to bar...\tCtrl+G||Open at startup|\
-                          Shortcut to open/close the Score Editor (Ctrl+Shift+S)...");
-        assert_eq!(acts.len(), 6);
+                          Shortcut to open/close the Score Editor (Ctrl+Shift+S)...||Manual (in your browser)");
+        assert_eq!(acts.len(), 7);
+        assert_eq!(acts[6], json!({ "act": "own", "run": "manual" }));
         assert_eq!(acts[1], json!({ "act": "switch", "name": "palette" }));
     }
 
@@ -779,7 +789,9 @@ mod tests {
         let (text, acts) = shown(&menu("layout", &s).unwrap());
         assert!(text.contains("Make into page (bar 1)"));
         let own = st(json!({ "items": { "autostart": { "hidden": true }, "toolbar_button": { "hidden": true }, "shortcut": { "hidden": true } } }));
-        assert_eq!(menu("view", &own).unwrap().last().unwrap().label, "Go to bar...\tCtrl+G", "the app's: no line at the end");
+        assert!(shown(&menu("view", &own).unwrap()).0.ends_with("|Go to bar...\tCtrl+G||Manual (in your browser)"), "the app's: one line, not two");
+        let none = st(json!({ "items": { "toolbar_button": { "hidden": true }, "shortcut": { "hidden": true }, "manual": { "hidden": true } } }));
+        assert_eq!(menu("view", &none).unwrap().last().unwrap().label, "Open at startup", "no line at the end");
         assert!(text.ends_with("|>Show a hidden staff|<Flute"));
         // (the » list of a narrow window: left out with no staff hidden)
         for (listed, there) in [(json!([]), false), (json!([["Flute", "show:1"]]), true)] {
