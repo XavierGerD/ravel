@@ -148,7 +148,9 @@ impl Edits<'_> {
         let Some(&(start, len)) = usize::try_from(m).ok().and_then(|m| a.lay.mticks.get(m)) else { return Ok(false) };
         let (end, len) = ((start + len) as f64 / TPQ as f64, len as f64 / TPQ as f64);
         self.guarded(|d| d.undo("insert bar", |d| {
-            d.edit(&[], &[], |h, _, _| tracks::insert_bar(h, end, len))?;
+            // (the takes of the items made a bar longer given: what their ends hid goes)
+            let ending: Vec<Clip> = tracks::ending_at(d.desk.act().h, end)?.into_iter().filter_map(|it| it.take.map(|(c, _)| c)).collect();
+            d.edit(&ending, &[], |h, env, _| tracks::insert_bar(h, env, end, len))?;
             d.bar_added(m + 1, end, len);
             Ok(())
         }))?;

@@ -1148,7 +1148,8 @@ fn run_edit(s: &mut State, h: Dyn, takes: Vec<(Clip, Option<Vec<u8>>)>, tracks: 
     let staged = score_host::Staged::new(h);
     let stages = s.stages.clone();
     let mut env = EditEnv { s: &mut *s, stages, h, lanes: takes };
-    let r = f(&staged, &mut env);
+    // (what the items it needs longer hid past their ends gone first)
+    let r = f(&staged, &mut env).and_then(|out| edits::uncover_fits(&staged, &mut env, &clips, &out.fits).map(|_| out));
     let EditEnv { stages, .. } = env;
     let out = r?;
     s.stages = stages;

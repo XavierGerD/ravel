@@ -2,7 +2,7 @@
 //! E.insert_bar: docs/HOSTS.md, phase 4, group 4) and a keyboard written on one track split into
 //! its hands' tracks (E.split_hands: group 5).
 
-use score_host::{Clip, Host, ItemId, Track};
+use score_host::{Clip, Host, Item, ItemId, Track};
 
 use super::{Env, Out};
 use crate::input;
@@ -33,10 +33,25 @@ pub fn set_item_end(h: &dyn Host, item: ItemId, take: Option<(Clip, bool)>, qn_e
 /// on moves a bar later, on every track, the tempo and time signature markers too (Host::insert_time),
 /// so the bars after it keep their meter and tempo; the new bar lasts as long as the one before it.
 /// A MIDI item ending right there (the music so far) is made a bar longer, so that the new bar is
-/// its instrument's (the insert alone would leave it as it is).
-pub fn insert_bar(h: &dyn Host, qn: f64, len: f64) -> Result<Out, String> {
+/// its instrument's (the insert alone would leave it as it is), and empty: what its end hid of its
+/// take goes (super::uncover). Its take is among those the edit is given (ending_at's).
+pub fn insert_bar(h: &dyn Host, env: &mut dyn Env, qn: f64, len: f64) -> Result<Out, String> {
     let t1 = h.qn_time(qn).ok_or(NO_MAP)?;
     let dur = t1 - h.qn_time(qn - len).ok_or(NO_MAP)?;
+    let ending = ending_at(h, qn)?;
+    for it in &ending {
+        let Some((clip, _)) = it.take else { continue };
+        let (_, e) = h.clip_span(clip).ok_or(NO_ITEMS)?;
+        super::uncover(h, env, clip, e, e + len, false)?;
+    }
+    if !h.insert_time(t1, dur) { return Err("edits: no time put in".into()) }
+    // (its MIDI made longer with it: a looped item doesn't repeat into the new bar)
+    for it in ending { set_item_end(h, it.id, it.take, qn + len)? }
+    Ok(Out::default())
+}
+/// the MIDI items ending at QN qn, on every track (insert_bar's)
+pub fn ending_at(h: &dyn Host, qn: f64) -> Result<Vec<Item>, String> {
+    let t1 = h.qn_time(qn).ok_or(NO_MAP)?;
     let mut ending = Vec::new();
     for t in 0..h.track_count().ok_or(NO_TRACKS)? {
         let Some(track) = h.track_at(t) else { continue };
@@ -44,10 +59,7 @@ pub fn insert_bar(h: &dyn Host, qn: f64, len: f64) -> Result<Out, String> {
             if it.take.is_some_and(|(_, midi)| midi) && (it.pos + it.len - t1).abs() < 1e-6 { ending.push(it) }
         }
     }
-    if !h.insert_time(t1, dur) { return Err("edits: no time put in".into()) }
-    // (its MIDI made longer with it: a looped item doesn't repeat into the new bar)
-    for it in ending { set_item_end(h, it.id, it.take, qn + len)? }
-    Ok(Out::default())
+    Ok(ending)
 }
 
 /// the notation lanes a track's takes keep (LN.of's list: N.READ_CCS and its dynamics CC)

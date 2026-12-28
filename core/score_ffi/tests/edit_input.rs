@@ -84,3 +84,97 @@ fn lengths_and_ties_across_items() {
     let said = s.notice().unwrap_or_default();
     assert!(items(&s).starts_with("1440-5760:60 len 2 |") && said.starts_with("The new value runs into the next item"), "a tied note's last piece's: the same: {} {said}", items(&s));
 }
+
+// ---- an item trimmed in the DAW, then made longer by the editor ----
+// Dragging an item's end in, REAPER keeps the MIDI past it in the take: the score no longer shows it. An edit that
+// makes the item longer again (a note put in past its end, a longer value, a bar put in) leaves only what the edit
+// puts there: what was hidden goes (edits::uncover), and doesn't come back in the item or the score.
+
+/// a violin's item of so many bars (two seconds each), its end dragged in to QN `to`
+fn trimmed(bars: f64, notes: &[N], to: f64) -> Session { trimmed_in(project(vec![track("Violin", vec![item(0.0, 2.0 * bars, notes)])]), to) }
+/// ...the first item of a project's first track
+fn trimmed_in(p: Project, to: f64) -> Session {
+    let s = Session::new(p);
+    s.idle(2);
+    let it = s.h.items(s.track(0)).unwrap()[0].id;
+    s.h.item_set(it, "D_LENGTH", to / 2.0);
+    s.idle(2);
+    s
+}
+/// the track's items ("pos+len" and their take's notes "start-end:pitch", v2 on channel 2), and the score's notes ("tick:pitch")
+fn kept(s: &Session) -> String {
+    let items: Vec<String> = s.h.items(s.track(0)).unwrap().iter().map(|it| {
+        let mut l: Vec<(i64, i32, String)> = notes_of(s.h, it.take.unwrap().0).iter()
+            .map(|x| (x.s, x.p, format!("{}-{}:{}{}", x.s, x.e, x.p, if x.chan == 1 { "v2" } else { "" }))).collect();
+        l.sort();
+        format!("{}+{} {}", it.pos, it.len, l.into_iter().map(|x| x.2).collect::<Vec<_>>().join(" "))
+    }).collect();
+    s.front();
+    let r = ask(unsafe { score_ffi::ScoreCore_SourceNotes(s.track(0).0) }, "ScoreCore_SourceNotes");
+    let score: Vec<String> = list(&r).iter().map(|n| format!("{}:{}", num(&n["s"]).round(), num(&n["p"]).round())).collect();
+    format!("{} | score {}", items.join("; "), score.join(" "))
+}
+
+#[test]
+fn a_trimmed_item_made_longer() {
+    let _one = alone();
+    let letter = |l: &str, p: i32| json!({ "letter": l, "pitch": p });
+    let bar = quarters(0, &[60, 62, 64, 65]);
+    let s = trimmed(1.0, &bar, 2.0);
+    assert_eq!(kept(&s), "0+1 0-960:60 960-1920:62 1920-2880:64 2880-3840:65 | score 0:60 960:62", "trimmed: its MIDI past the end kept, not on the score");
+    enter(&s, 2 * Q, Q, None, false, "letter", letter("g", 67));
+    s.idle(2);
+    assert_eq!(kept(&s), "0+2 0-960:60 960-1920:62 1920-2880:67 | score 0:60 960:62 1920:67", "a note typed past the end: the item to its bar's end, only that note in it");
+    drop(s);
+
+    let s = trimmed(1.0, &bar, 2.0);
+    enter(&s, 2 * Q, Q, Some(2), false, "letter", letter("g", 67));
+    s.idle(2);
+    assert_eq!(kept(&s), "0+2 0-960:60 960-1920:62 1920-2880:67v2 | score 0:60 960:62 1920:67", "one of voice 2, which joins what's there: not what was hidden there");
+    drop(s);
+
+    let s = trimmed(2.0, &quarters(0, &[60, 62, 64, 65, 67, 69, 71, 72]), 2.0);
+    enter(&s, 5 * Q, Q, None, false, "letter", letter("g", 67));
+    s.idle(2);
+    assert_eq!(kept(&s), "0+4 0-960:60 960-1920:62 4800-5760:67 | score 0:60 960:62 4800:67", "a bar later: the item two bars long again, the new note alone in them");
+    drop(s);
+
+    let s = trimmed(1.0, &[n(0, Q, 60), n(Q, 3 * Q, 62), n(3 * Q, 4 * Q, 64)], 2.0);
+    enter(&s, 3 * Q, Q, None, false, "letter", letter("g", 67));
+    s.idle(2);
+    assert_eq!(kept(&s), "0+2 0-960:60 960-1920:62 2880-3840:67 | score 0:60 960:62 2880:67", "a note held past the end: it still ends there");
+    drop(s);
+
+    // (a dynamic at the start; a softer one and a modulation hidden past the end)
+    let ccs = [cc(0, 11, 90), cc(2880, 11, 20), cc(2880, 1, 64)];
+    let with = |lanes: &str| project(vec![track("Violin", vec![item(0.0, 2.0, &bar).ccs(&ccs)])]).setting("notation_lanes", lanes);
+    let s = trimmed_in(with("0"), 2.0);
+    enter(&s, 2 * Q, Q, None, false, "letter", letter("g", 67));
+    s.idle(2);
+    assert_eq!((s.ccs_of(0, 11), s.ccs_of(0, 1)), (vec![cc(0, 11, 90)], vec![]), "the controller events hidden there: gone too (the lanes off: from the MIDI)");
+    drop(s);
+    let s = trimmed_in(with("1"), 2.0);
+    enter(&s, 2 * Q, Q, None, false, "letter", letter("g", 67));
+    s.idle(2);
+    let lanes = s.clip_data(0, 0, "lanes");
+    assert!(lanes.ends_with(" 11:0:0:90:0") && s.ccs_of(0, 11).iter().chain(&s.ccs_of(0, 1)).all(|c| c.t < 2880),
+            "...the lanes on: from the notation lanes too, the dynamic before the end kept: {lanes:?} {:?}", s.ccs_of(0, 11));
+}
+
+#[test]
+fn a_trimmed_item_s_value_and_bar() {
+    let _one = alone();
+    let s = trimmed(1.0, &[n(0, Q, 60), n(Q, 2 * Q, 62).sel(), n(2 * Q, 3 * Q, 64), n(3 * Q, 4 * Q, 65)], 2.0);
+    act(&s, "value", json!({ "dur": 2 * Q }));
+    assert_eq!((kept(&s), s.notice()), ("0+2 0-960:60 960-2880:62 | score 0:60 960:62".into(), None),
+               "a value longer than the trimmed item: it made longer, the notes it hid no bar to it, and gone");
+    drop(s);
+
+    let s = trimmed(2.0, &quarters(0, &[60, 61, 62, 63, 64, 65, 66, 67]), 4.0);
+    s.h.set_edit_cursor(1.0, false, false);
+    s.idle(1);
+    s.act("insert_bar", json!({}));
+    s.idle(3);
+    assert_eq!(kept(&s), "0+4 0-960:60 960-1920:61 1920-2880:62 2880-3840:63 | score 0:60 960:61 1920:62 2880:63",
+               "a bar put in where the trimmed item ends: it a bar longer, the bar empty");
+}

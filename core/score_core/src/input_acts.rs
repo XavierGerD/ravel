@@ -68,11 +68,15 @@ impl Edits<'_> {
         self.edit(&takes, &[], |h, env, _| edits::clear_span(h, env, &takes, q1, q2, keep)).map(|_| ())
     }
     /// the take a note from QN q1 to q2 goes in on a track: an item of its made longer where it
-    /// must be, or one made
+    /// must be (what its end hid of its take gone: edits::uncover), or one made
     pub(crate) fn take_for(&mut self, track: Track, q1: f64, q2: f64) -> Result<Clip, String> {
         let h = self.desk.act().h;
-        let i = edits::take_make(h, track, q1, q2)?;
-        h.track_items(track).into_iter().find(|e| e.0 == i).map(|e| e.1).ok_or("edits: the item made not found".into())
+        let (i, longer) = edits::take_make(h, track, q1, q2)?;
+        let take = h.track_items(track).into_iter().find(|e| e.0 == i).map(|e| e.1).ok_or("edits: the item made not found")?;
+        if let Some((from, to)) = longer {
+            self.edit(&[take], &[], |h, env, _| edits::uncover(h, env, take, from, to, false).map(|_| Out::default()))?;
+        }
+        Ok(take)
     }
 
     /// Notes put in on staff si (1-based) at a tick, as one chord: with a grace note asked for ("/"), that, before

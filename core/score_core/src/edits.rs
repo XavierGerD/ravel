@@ -866,9 +866,10 @@ fn item_span(h: &dyn Host, takes: &[Clip], out: &Out, clip: Clip) -> Result<(f64
     Ok((qs, out.fits.iter().rev().find(|f| takes[f.t] == clip).map_or(qe, |f| f.stop)))
 }
 /// The item holding a take long enough for a note ending at ppq e (edit.lua's fit_item): to the end
-/// of that bar, but not into the next item on the track nor over the take's notes past its end;
-/// unlooped. Whether it reaches e now.
-fn fit_item(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], out: &mut Out, t: usize, e: f64) -> Result<bool, String> {
+/// of that bar, but not into the next item on the track; unlooped. Whether it reaches e now. (What
+/// the take keeps past the item's end, trimmed off in the DAW, is no bar to it: it goes when the
+/// item is made longer, uncover_fits.)
+fn fit_item(h: &dyn Host, takes: &[Clip], out: &mut Out, t: usize, e: f64) -> Result<bool, String> {
     let clip = takes[t];
     let (qs, qe) = item_span(h, takes, out, clip)?;
     let q = qn_of(h, clip, e)?;
@@ -881,11 +882,6 @@ fn fit_item(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], out: &mut Out, t: u
             let s2 = h.time_qn(it.pos).ok_or("edits: no QN")?;
             if s2 > qs + 1e-6 && s2 < limit { limit = s2 }
         }
-    }
-    let starts: Vec<f64> = env.stage(clip).notes.iter().map(|n| n.s).collect();
-    for ns in starts {
-        let nq = qn_of(h, clip, ns)?;
-        if nq >= qe - 1e-6 && nq < limit { limit = nq }
     }
     let stop = q.max(bar_e.unwrap_or(q)).min(limit);
     if stop > qe + 1e-6 { out.fits.push(Fit { t, stop, unloop: true }) }
@@ -957,7 +953,7 @@ pub fn set_duration(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], ticks: f64,
         }
         out.intends.push(Intend::len(n.t, key, (written + 0.5).floor()));
         let e = env.stage(clip).notes.get(n.index).map_or(0.0, |x| x.e);
-        if !fit_item(h, env, takes, &mut out, n.t, (n.s + written).max(e))? { out.cut += 1 }
+        if !fit_item(h, takes, &mut out, n.t, (n.s + written).max(e))? { out.cut += 1 }
     }
     // the notes taken over: gone, a longer one again from where the new value ends (deleted last,
     // highest index first)
@@ -1121,7 +1117,7 @@ pub fn piece_duration(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], index: us
     let factor = length_factor(h, env, clip, n.s, chan2);
     played(h, env, &mut maps, clip, &n, new_end - n.s, factor);
     out.intends.push(Intend::len(0, note_key(n.s, n.pitch, n.chan), (new_end - n.s + 0.5).floor()));
-    if !fit_item(h, env, takes, &mut out, 0, new_end)? { out.cut = 1 }
+    if !fit_item(h, takes, &mut out, 0, new_end)? { out.cut = 1 }
     env.sort(clip);
     maps.save(h, env)?;
     Ok(out)
@@ -1186,23 +1182,78 @@ pub fn take_for(h: &dyn Host, track: Track, qn: f64, qn_end: f64) -> Result<Wher
 }
 /// take_for's choice made (docs/HOSTS.md phase 6 step 20): the item chosen
 /// made longer to its stop, or a MIDI item made (not looped: made longer, it would repeat its
-/// notes). The item's index on the track.
-pub fn take_make(h: &dyn Host, track: Track, qn: f64, qn_end: f64) -> Result<i32, String> {
+/// notes). The item's index on the track, and what it was made longer over (QN, from its old end
+/// to its new one): for uncover, before anything goes in it.
+pub fn take_make(h: &dyn Host, track: Track, qn: f64, qn_end: f64) -> Result<(i32, Option<(f64, f64)>), String> {
     match take_for(h, track, qn, qn_end)? {
         Where::Item { index, stop } => {
+            let mut longer = None;
             if let Some(q) = stop {
                 let it = h.items(track).and_then(|v| v.into_iter().nth(index as usize)).ok_or("edits: no item")?;
+                let midi = it.take.filter(|&(_, m)| m).map(|(c, _)| c);
+                let was = midi.and_then(|c| h.clip_span(c)).map(|s| s.1);
                 tracks::set_item_end(h, it.id, it.take, q)?;
+                if let (Some(c), Some(was)) = (midi, was) {
+                    longer = h.clip_span(c).map(|s| s.1).filter(|&now| now > was + 1e-6).map(|now| (was, now));
+                }
             }
-            Ok(index)
+            Ok((index, longer))
         }
         Where::Make { start, stop } => {
             let (t1, t2) = (h.qn_time(start).ok_or("edits: no time map")?, h.qn_time(stop).ok_or("edits: no time map")?);
             let (item, clip) = h.midi_item_new(track, t1, t2).ok_or("edits: no item made")?;
             h.item_set(item, "B_LOOPSRC", 0.0);
-            h.track_items(track).into_iter().find(|&(_, c)| c == clip).map(|(i, _)| i).ok_or_else(|| "edits: the item made not found".into())
+            let index = h.track_items(track).into_iter().find(|&(_, c)| c == clip).map(|(i, _)| i).ok_or("edits: the item made not found")?;
+            Ok((index, None))
         }
     }
+}
+
+/// What an item made longer, from QN `from` to `to`, would bring back of its take: the MIDI its end
+/// hid (trimmed off in the DAW, which keeps it in the take) goes first, so the item shows only what
+/// the editor puts there, as the score did. The notes starting there and the controller events there
+/// go (those past `to` stay hidden), and a note held past `from` ends there as it did. `edited`:
+/// such a note the edit itself changed (a value made longer, a tie) keeps its length. Whether
+/// anything went.
+pub fn uncover(h: &dyn Host, env: &mut dyn Env, clip: Clip, from: f64, to: f64, edited: bool) -> Result<bool, String> {
+    let (a, b) = (ppq_of(h, clip, from)?, ppq_of(h, clip, to)?);
+    let hidden = |p: f64| p >= a - 1e-6 && p < b - 1e-6;
+    let ccs: Vec<usize> = env.cc_places(clip).into_iter().enumerate().filter(|&(_, p)| hidden(p)).map(|(k, _)| k).collect();
+    let st = env.stage(clip);
+    let unchanged = |n: &notes::Note| n.orig.and_then(|k| st.orig.get(k)).is_some_and(|o| o.s == n.s && o.e == n.e);
+    let gone: Vec<usize> = (0..st.notes.len()).filter(|&k| hidden(st.notes[k].s)).collect();
+    let held: Vec<usize> = (0..st.notes.len()).filter(|&k| {
+        let n = &st.notes[k];
+        n.s < a - 1e-6 && (!edited || unchanged(n))
+    }).collect();
+    let mut map = written_map(h, env, clip);
+    let mut cut = false;
+    for &k in &held {
+        let Some(x) = env.stage(clip).notes.get(k).cloned() else { continue };
+        let n = found(0, k, &x, x.chan as i64);
+        let written = written_of(&map, &n);
+        if x.s + written > a + 0.5 {
+            set_played(env, &mut map, clip, &n, a - x.s, (written > x.e - x.s).then(|| (x.e - x.s) / written));
+            cut = true;
+        }
+    }
+    for &k in gone.iter().rev() { env.stage(clip).delete(k); }
+    for &k in ccs.iter().rev() { env.cc_delete(clip, k); }
+    if gone.is_empty() && !cut && ccs.is_empty() { return Ok(false) }
+    env.sort(clip);
+    written_save(h, env, clip, &map)?;
+    Ok(true)
+}
+
+/// uncover for an edit's fits (Out's), before the items are made longer (fit_items): each take's
+/// item from where it ends now to its last fit's stop
+pub fn uncover_fits(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], fits: &[Fit]) -> Result<(), String> {
+    for (t, &clip) in takes.iter().enumerate() {
+        let Some(stop) = fits.iter().filter(|f| f.t == t).map(|f| f.stop).reduce(f64::max) else { continue };
+        let (_, e) = h.clip_span(clip).ok_or("edits: no item")?;
+        if stop > e + 1e-6 { uncover(h, env, clip, e, stop, true)?; }
+    }
+    Ok(())
 }
 
 /// the items an edit's takes must reach further made longer (Out's fits, in order: each to its
