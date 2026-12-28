@@ -274,6 +274,9 @@ pub struct Note {
     pub sign: Option<&'static str>,
     /// a drum's ghost note: in brackets
     pub ghost: bool,
+    /// its head one with the other voice's note of its pitch (put_beside): the upper voice's (true), picked by a
+    /// click on the head's top half; the lower's, its bottom half
+    pub shared: Option<bool>,
     // (the layout's)
     pub dx: f64,
     pub acc_col: usize,
@@ -1121,6 +1124,37 @@ fn clear_of(ev: &Event, others: &[Event], above: bool) -> Option<i64> {
         .reduce(|l, p| if above { l.max(p) } else { l.min(p) })
 }
 
+/// a chord of the lower voice and the upper's that sounds with it. Meeting on one pitch they can write as one
+/// notehead (one_head): those two notes share it. Else, with its highest note a step or less under the upper's
+/// lowest (or over it), one goes to the right of the other: the lower one (its stem down then by the other's up);
+/// the upper one where only it is dotted, its dot clear of the other's head
+fn put_beside(upper: &mut [Event], lower: &mut Event) {
+    let k = lower.notes.len() - 1;
+    for u in upper.iter_mut().filter(|u| u.chord && u.t == lower.t) {
+        let (a, b) = (u.notes[0].pos, lower.notes[k].pos);
+        if a == b && one_head(u, lower) {
+            u.notes[0].shared = Some(true);
+            lower.notes[k].shared = Some(false);
+        } else if a - b <= 1 {
+            if u.dots > 0 && lower.dots == 0 { u.xoff = Some(1.3) } else { lower.xoff = Some(1.3) }
+        }
+    }
+}
+
+/// the upper voice's lowest note and the lower's highest, one pitch, written as one notehead with a stem each
+/// way: their stems opposite, their heads alike (a half note's and a quarter's aren't: one would read as the
+/// other; nor two drums'), their dots too (one dotted, one not: whose is the dot?), and neither head put on its
+/// stem's other side (by a note a step from it in its own chord)
+fn one_head(upper: &Event, lower: &Event) -> bool {
+    let k = lower.notes.len() - 1;
+    let (a, b) = (&upper.notes[0], &lower.notes[k]);
+    let moved = |ev: &Event, k: usize| { let mut ev = ev.clone(); crate::layout::displace(&mut ev, 1.0); ev.notes[k].dx != 0.0 };
+    let head = |ev: &Event| crate::layout::head_glyph(ev.written_base());
+    matches!((upper.stem, lower.stem), (Some(x), Some(y)) if x != y)
+        && a.pitch == b.pitch && a.head == b.head && head(upper) == head(lower) && upper.dots == lower.dots
+        && !moved(upper, 0) && !moved(lower, k)
+}
+
 /// a cue put on the staff: its notes a voice of their own, stems up (two when the cued notes are: the lower
 /// one's stems down), in the bars of its span where it has some (and the staff one voice), the staff's own
 /// rests there below them and its stems down; its rests not drawn. Where the staff has notes of its own, only
@@ -1165,13 +1199,11 @@ fn add_cue(staff: &mut Staff, input: &VoiceIn<'_>, cue: &InCue, k: usize, measur
         }
         let mut evs: Vec<Event> = om.events.iter().map(|e| { let mut e = e.clone(); e.voice = Some(3); e }).collect();
         if let Some(ol) = ol {
+            let upper = evs.len();
             for e0 in &ol.events {
                 let mut e = e0.clone();
                 e.voice = Some(4);
-                if e.chord {
-                    let top = e.notes[e.notes.len() - 1].pos;
-                    if om.events.iter().any(|u| u.chord && u.t == e.t && u.notes[0].pos - top <= 1) { e.xoff = Some(1.3) }
-                }
+                if e.chord { put_beside(&mut evs[..upper], &mut e) }
                 evs.push(e);
             }
         }
@@ -1240,10 +1272,7 @@ fn build_voices(input: VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: 
                 ev.rest_pos = Some(0);
                 ev.clear_below = clear(&ev, &mm.events, false);
             } else {
-                let low = ev.notes[ev.notes.len() - 1].pos;
-                for e1 in &mm.events {
-                    if e1.chord && e1.t == ev.t && e1.notes[0].pos - low <= 1 { ev.xoff = Some(1.3) }
-                }
+                put_beside(&mut mm.events, &mut ev);
             }
             mm.events.push(ev);
         }
