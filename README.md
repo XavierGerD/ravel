@@ -6,7 +6,9 @@ A score editor for your MIDI. Ravel engraves the MIDI in your DAW, or in a MIDI 
 play from, and writes your edits and markings back as MIDI.
 
 It runs inside REAPER, where its action and button are called *Score Editor*, and as an app of its own on MIDI files.
-It's in alpha: macOS first, Windows and Linux in testing. The site is [docs/index.html](docs/index.html).
+It's in alpha: macOS first, Windows and Linux in testing. The site is [docs/index.html](docs/index.html), and the
+manual, an entry for each thing Ravel does, is [manual/](manual/README.md), published at
+<https://xaviergerd.github.io/ravel/manual/>.
 
 <p align="center"><img src="docs/score.svg" width="520" alt="A page engraved by Ravel: Petite valse, for flute, clarinet, harp and strings"></p>
 

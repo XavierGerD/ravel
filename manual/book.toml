@@ -1,0 +1,19 @@
+# Ravel's manual, built by mdBook (https://rust-lang.github.io/mdBook/) into manual/book/, and published by
+# .github/workflows/pages.yml under the site, at /ravel/manual/. How to add an entry: manual/README.md.
+[book]
+title = "Ravel manual"
+description = "How to use Ravel, the score editor for your MIDI"
+language = "en"
+src = "src"
+
+[build]
+# (an entry in SUMMARY.md whose file isn't there fails the build, instead of being made empty)
+create-missing = false
+
+[output.html]
+site-url = "/ravel/manual/"
+git-repository-url = "https://github.com/XavierGerD/ravel"
+# (each page's pencil button opens its file on GitHub, to be edited there)
+edit-url-template = "https://github.com/XavierGerD/ravel/edit/main/manual/{path}"
+# (no chapter numbers in the sidebar: entries move between parts without renumbering)
+no-section-label = true
