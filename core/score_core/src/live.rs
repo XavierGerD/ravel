@@ -1,4 +1,4 @@
-//! The live MIDI (docs/HOSTS.md, phase 6 step 22): a note heard as it's written or clicked
+//! The live MIDI: a note heard as it's written or clicked
 //! (Score Editor.lua's `AU`) and recorded rubato, from a take recorded in REAPER or
 //! played live on a MIDI keyboard, on `Host`. The Lua says what to hear (the notes' pitches, where and how
 //! long, the states in force there: edit.lua's) and which notes the bars have; the matching and

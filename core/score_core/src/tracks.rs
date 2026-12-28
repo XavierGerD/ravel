@@ -1,5 +1,5 @@
-//! Which tracks the score shows (score/source.lua's S.tracks and S.midi_tracks, ported:
-//! docs/HOSTS.md, phase 3), read through the host. Every track is a staff's, one with nothing on it
+//! Which tracks the score shows (score/source.lua's S.tracks and S.midi_tracks, ported),
+//! read through the host. Every track is a staff's, one with nothing on it
 //! yet too; never a folder (an ensemble's hosts what its children play, a keyboard's
 //! holds its hands). Every such
 //! track not hidden is shown. The answer names each track by its

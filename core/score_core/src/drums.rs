@@ -1,4 +1,4 @@
-//! A drum set's staff (ROADMAP 191): what each MIDI note is written as there (its place, its head, the
+//! A drum set's staff: what each MIDI note is written as there (its place, its head, the
 //! sign over it, whether a foot plays it), and which MIDI note a place on the staff plays. General MIDI's
 //! drums on their usual places (the Percussive Arts Society's), but for the ones a track writes otherwise:
 //! its drum map, kept with it (ScoreEditor.drum_map) as "pitch:place:head:limb:sign:drum;...".

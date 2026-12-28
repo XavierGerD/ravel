@@ -30,7 +30,7 @@ mod plugin {
         }
         let (Some(register), Some(get)) = (rec.register, rec.get_func) else { return 0 };
         score_win::start(hinst, get, register, rec.hwnd_main);
-        // (REAPER's functions for the core's code that reaches the DAW: score_host, HOSTS.md phase 2)
+        // (REAPER's functions for the core's code that reaches the DAW: score_host)
         reaper_host::install(get);
         reaper_host::update::version(env!("CARGO_PKG_VERSION"));
         score_win::register(register);

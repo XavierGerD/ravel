@@ -1,5 +1,5 @@
 //! The edits of the project's time line and tracks, on the host: an empty bar put in (edit.lua's
-//! E.insert_bar: docs/HOSTS.md, phase 4, group 4) and a keyboard written on one track split into
+//! E.insert_bar) and a keyboard written on one track split into
 //! its hands' tracks (E.split_hands: group 5).
 
 use score_host::{Clip, Host, Item, ItemId, Track};

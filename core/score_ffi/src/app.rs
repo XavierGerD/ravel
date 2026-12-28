@@ -1,4 +1,4 @@
-//! The Score Editor itself: its window's frames, one after the other (docs/HOSTS.md phase 7 step 5; was
+//! The Score Editor itself: its window's frames, one after the other (was
 //! Score Editor.lua until 2026-12-23). A frame: the window's state taken, the project looked at, the score
 //! view attached, the key typed and the mouse done with (score_core's key_acts.rs, mouse_acts.rs), what a
 //! frame steps, then what's new drawn. What the editor is and does is score_core's; here what's between it
@@ -223,7 +223,7 @@ impl App {
     /// a new editor, its window open; cmd, section: its action's
     fn open(cmd: c_int, section: c_int) -> R<App> {
         let h = host().ok_or("REAPER's functions weren't found")?;
-        // (the MIDI profiles: the editor's own, and the user's, JSON files in REAPER's resource folder: MIDI_PROFILES.md)
+        // (the MIDI profiles: the editor's own, and the user's, JSON files in REAPER's resource folder)
         let user = format!("{}/ScoreEditor/MIDI Profiles", resources());
         let id = with(0, |s| {
             s.profile_dirs = Some((Default::default(), user.into()));

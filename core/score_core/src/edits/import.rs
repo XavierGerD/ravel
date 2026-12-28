@@ -1,4 +1,4 @@
-//! A MusicXML file's score made into tracks (docs/ROADMAP.md 77; musicxml_in.rs reads it): one for each
+//! A MusicXML file's score made into tracks (musicxml_in.rs reads it): one for each
 //! instrument, a keyboard's hands as a folder of tracks where middle C doesn't part them, the brackets as
 //! folders; one item on each, holding its notes and what the score keeps with them. The tempo map, the dynamics
 //! and what a track itself keeps are the act's (../import_acts.rs).

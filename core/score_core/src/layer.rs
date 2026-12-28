@@ -1,5 +1,5 @@
-//! The written layer's format (score/layer.lua's LY.decode and LY.encode, ported: docs/HOSTS.md,
-//! phase 1): a take's written records as its P_EXT keeps them, "v1 start:pitch:length:velocity
+//! The written layer's format (score/layer.lua's LY.decode and LY.encode, ported):
+//! a take's written records as its P_EXT keeps them, "v1 start:pitch:length:velocity
 //! ..." in its ppq, each record's tie-piece cuts after a bar ("s:p:len:vel|c1,c2"). The reading
 //! and writing of P_EXT are the callers' (through `Host`).
 //!

@@ -1,4 +1,4 @@
--- @description Score Editor: notation-event probe (ROADMAP 31) - run once in REAPER, read the console
+-- @description Score Editor: notation-event probe - run once in REAPER, read the console
 --
 -- Answers where the Score Editor's written layer could live:
 --   1. Do REAPER notation events (text events of type 15, "NOTE chan pitch ...") stay attached

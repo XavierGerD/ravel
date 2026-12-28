@@ -1,4 +1,4 @@
-//! What's under the mouse (docs/HOSTS.md phase 7 step 3, the actions' eighteenth group; was Score
+//! What's under the mouse (was Score
 //! Editor.lua's hit tests: PV.line_point, to_score, PV.fold_hit, hit_note, hit_mark, PV.staff_point,
 //! PV.staff_at, slur_pin_at, PV.hairpin_pin_at, PV.anchor_at, PV.trill_handle_at, PV.break_at,
 //! PV.barline_at, bar_at, PV.mark_target and PV.mouse_fact, which answered mouse.rs's questions one

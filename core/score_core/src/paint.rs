@@ -1,6 +1,6 @@
 //! Shapes, as the views answer them (overlays.rs, dialogs.rs, radial.rs, setup.rs, ribbon.rs, palette.rs),
-//! recorded for the native view (docs/HOSTS.md phase 7 step 3, the actions' twentieth group, and step 4;
-//! was Score Editor.lua's PV.paint and score/vector.lua's recording of it). A colour is one of the theme's
+//! recorded for the native view
+//! (was Score Editor.lua's PV.paint and score/vector.lua's recording of it). A colour is one of the theme's
 //! by its name, "sel" the score's selection colour, "mix:a:b:t" one t of the way from a to b ("divider": the
 //! theme's dividers' amount), or [r, g, b].
 

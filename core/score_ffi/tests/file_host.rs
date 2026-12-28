@@ -1,4 +1,4 @@
-//! The editor whole, frame by frame, on a MIDI file and no DAW (docs/HOSTS.md, phase 8): opened,
+//! The editor whole, frame by frame, on a MIDI file and no DAW: opened,
 //! edited by its own keys and acts, undone, played, saved and opened again. The window is a table of
 //! functions that keep what they're given.
 

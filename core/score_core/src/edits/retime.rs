@@ -1,4 +1,4 @@
-//! The retimers (edit.lua's third group, its first part: docs/HOSTS.md, phase 4): what an undo
+//! The retimers (edit.lua's third group, its first part): what an undo
 //! step's end does to the takes whose notes changed, and what the slur, ornament and let-ring edits
 //! call. `retime_slurs`: every slur written as the editor writes it (legato on a few ms before its
 //! first note; inside it each note played a little into the next; its last notes released a little

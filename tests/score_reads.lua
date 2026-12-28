@@ -1,5 +1,5 @@
 -- What the tests read and write of the score's data beside the editor, through the core's calls: the
--- script itself has no use for these since the port (docs/HOSTS.md phase 7; were score/source.lua's and
+-- script itself has no use for these since the port (were score/source.lua's and
 -- score/lanes.lua's).
 local PT = require("score.port")
 local S = { EXT = "ScoreEditor" }                -- (a track's and a take's data: P_EXT:ScoreEditor.key)
@@ -21,8 +21,8 @@ local function reads(op, obj, n)
   return r
 end
 -- Each take's written layer kept in step with what of the MIDI is the score's, by the core
--- (core/score_core/src/sync.rs, ScoreCore_SyncLayers; the Lua's own gone since 2026-12-11,
--- docs/HOSTS.md phase 6 step 9): a take the Score Editor sees for the first time gets one from
+-- (core/score_core/src/sync.rs, ScoreCore_SyncLayers; the Lua's own gone since 2026-12-11):
+-- a take the Score Editor sees for the first time gets one from
 -- its MIDI (as the score reads it now), or what the track's other takes wrote for its notes (an
 -- item split off, or glued); afterwards a note deleted in the MIDI leaves it, one added there (or
 -- moved further than a 32nd) joins it as it is, a pitch changed there is its pitch; the
@@ -33,7 +33,7 @@ function S.sync_layers(tracks)
   if reaper.GetPlayState() & 4 == 4 then return end
   local ed = reaper.MIDIEditor_GetActive and reaper.MIDIEditor_GetActive()
   local open = ed and reaper.MIDIEditor_GetTake(ed)
-  local linked = LN.enabled() and 1 or 0           -- (the Link mode on the notes: MIDI_PROFILES.md step 5)
+  local linked = LN.enabled() and 1 or 0           -- (the Link mode on the notes)
   for _, tr in ipairs(tracks) do reaper.ScoreCore_SyncLayers(tr, open, linked) end
 end
 
@@ -43,8 +43,8 @@ end
 local read_cache = setmetatable({}, { __mode = "k" })     -- track -> { key, input, last }
 
 -- One staff's input (S.collect's body for one track; hand: the keyboard it is a hand of, its
--- hands' tracks), read by the core (core/score_core/src/input.rs, ScoreCore_SourceInput:
--- docs/HOSTS.md phase 3; the Lua's own gone since 2026-12-11, phase 6): the input, the score's
+-- hands' tracks), read by the core (core/score_core/src/input.rs, ScoreCore_SourceInput;
+-- the Lua's own gone since 2026-12-11): the input, the score's
 -- end it reaches and its default clef (the lanes' events found differing from the MIDI, and whether
 -- its markings have no MIDI profile to play them, the core keeps with it). A keyboard's hands go as their tracks'
 -- indexes; the notes and CC events come back naming their take by their item's index (and the CC
@@ -120,7 +120,7 @@ end
 function S.credits(_proj) return PT.chunk(reaper.ScoreCore_ProjectRead("credits"), "ScoreCore_ProjectRead") end
 
 -- Which tracks the score shows, read by the core (core/score_core/src/tracks.rs,
--- ScoreCore_SourceTracks: docs/HOSTS.md phase 3; the Lua's own gone since 2026-12-11, phase 6):
+-- ScoreCore_SourceTracks; the Lua's own gone since 2026-12-11):
 -- the tracks, their folders, items and effects, the tracks named by index. The current project's.
 -- Tracks to show, in project order. Every MIDI track that isn't hidden.
 function S.tracks(_proj)
@@ -141,7 +141,7 @@ local function quiet_writes(writes)
 end
 
 -- S.collect around the readings, worked out by the core (core/score_core/src/collect.rs,
--- ScoreCore_Collect: docs/HOSTS.md phase 3; the Lua's own gone since 2026-12-11, phase 6): the
+-- ScoreCore_Collect; the Lua's own gone since 2026-12-11): the
 -- tracks shown (an editor's, id: its focus; nil: every one), the keyboards (a keyboard instrument written as a folder of tracks, e.g. "Piano" with "R.H." and
 -- "L.H.": one braced instrument under the folder's name, a staff per track) and each track's reading key;
 -- S.collect reads a track again when its key moved. The current project's.

@@ -1,5 +1,5 @@
-//! A track's notes as the score reads them (score/source.lua's S.notes, ported: docs/HOSTS.md,
-//! phase 3), through the host: each MIDI clip's notes (not muted clips', not an ornament's played
+//! A track's notes as the score reads them (score/source.lua's S.notes, ported),
+//! through the host: each MIDI clip's notes (not muted clips', not an ornament's played
 //! notes, not keyswitches), each placed as its written record says (the written layer, matched to
 //! the MIDI), with what the take keeps for it (spelling, staccato length, cross-staff, stem and
 //! beam, grace, ornament, voice) and whether its MIDI differs.

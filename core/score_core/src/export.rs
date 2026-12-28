@@ -1,7 +1,7 @@
 //! The score exported (Score tab > Export): the pages as printed (render::export_pages, in points)
 //! written as SVG files, or as the drawing list the macOS extension makes a PDF or PNG pages of
 //! (reaper.ScoreEditor_Export); or its notation as MusicXML, for other programs (musicxml.rs). Was score/vector.lua's V.write_svg and V.write_list. And the export's
-//! acts (docs/HOSTS.md phase 7 step 3, the nineteenth group; was Score Editor.lua's PV.export): what
+//! acts (was Score Editor.lua's PV.export): what
 //! REAPER's dialog asks, what was typed in it done, and the user told.
 
 use std::fmt::Write;

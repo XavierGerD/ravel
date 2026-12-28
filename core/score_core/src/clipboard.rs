@@ -1,4 +1,4 @@
-//! A passage's own layout data, copied and pasted with it (copy_acts.rs; docs/HOSTS.md phase 2): its
+//! A passage's own layout data, copied and pasted with it (copy_acts.rs): its
 //! markings moved by hand, its slurs reshaped and flipped, its hairpins written as text, its lyrics,
 //! its hidden markings, and the bars' widths, breaks and page holds. Staff spacing, page placement
 //! and the view stay with the score pasted into. A key a moved or hidden marking has that isn't one

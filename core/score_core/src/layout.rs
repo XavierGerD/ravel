@@ -314,7 +314,7 @@ pub struct Prim {
     pub hidden: bool, // (a hidden marking's: drawn greyed out; R.flag_hidden's, set by the editor)
     pub skip: bool,   // (a marking being reshaped: left out of the drawing, R.skip_mark's)
     /// a marking whose MIDI differs from the score (its notation lanes' rendering not in the
-    /// MIDI as rendered: MIDI_PROFILES.md, phase 2, step 6): drawn as a differing note is
+    /// MIDI as rendered): drawn as a differing note is
     pub mdiff: bool,
     /// drawn on another staff: how many down (a cross-staff chord; a beam across staves: the
     /// upper's). A page line with bands moves each prim with its staff; a stem from a note on the
@@ -924,7 +924,7 @@ fn staff_extent(st: &mut Staff) -> (f64, f64) {
     }
     let (ink_hi, ink_lo) = (ink_hi.max(hi), ink_lo.min(lo));
     let (above, mut below) = (0f64.max((hi - 8) as f64 / 2.0), 0f64.max(-lo as f64 / 2.0));
-    // (their default distance from the notes: ROADMAP 195, 60% of what it was)
+    // (their default distance from the notes, 60% of what it was)
     st.text_row = 1.3f64.max((ink_hi - 8) as f64 / 2.0 + 0.8);
     st.dyn_row = 2.2f64.max(-ink_lo as f64 / 2.0 + 1.7);
     st.lyric_row = None;

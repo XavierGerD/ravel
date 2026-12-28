@@ -1,6 +1,6 @@
 //! The marking selected (a dynamic, a slur, a clef change, a beam...: one of the layout's marks),
-//! held by the editor's state the core owns (docs/HOSTS.md phase 7 step 3, the selection's
-//! group; was Score Editor.lua's st.sel_mark and the rebuild's finding it again). Kept as its place
+//! held by the editor's state the core owns
+//! (was Score Editor.lua's st.sel_mark and the rebuild's finding it again). Kept as its place
 //! among the layout's marks (1-based, as the script's records number them: `i`) and what it is
 //! (kind, staff, tick, label, voice), so that after the score is laid out again the same marking is found
 //! (the last that matches: query.rs's marks with a match) or none is selected. The script reads it

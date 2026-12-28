@@ -1,6 +1,6 @@
 //! The system clipboard's text, for the Score Editor's dialogs in the view (Ctrl+C, X and V in a
-//! field: score_core's field.rs decides what they do, the Lua asks here for the clipboard): HOSTS.md
-//! phase 5 step 1. Windows' CF_UNICODETEXT, owned by REAPER's main window (SetClipboardData needs an
+//! field: score_core's field.rs decides what they do, the Lua asks here for the clipboard).
+//! Windows' CF_UNICODETEXT, owned by REAPER's main window (SetClipboardData needs an
 //! owner). macOS later (score_mac).
 
 use std::sync::atomic::{AtomicIsize, Ordering};

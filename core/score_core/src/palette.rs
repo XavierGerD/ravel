@@ -1,5 +1,5 @@
 //! The note palette (the left edge's buttons, like Sibelius's keypad: Score Editor.lua's PALETTE,
-//! PV.draw_palette and PV.palette_click), stage 3's phase 5.1 (docs/HOSTS.md): its items, layout,
+//! PV.draw_palette and PV.palette_click): its items, layout,
 //! drawing and what a click hits, as the ribbon's (ribbon.rs). The palette keeps no state of its
 //! own: it's drawn from note input's, the editor's (editor.rs), with the window's drawing (above.rs),
 //! and a press is decided there (press: what of it changes only note input's state made in the editor,

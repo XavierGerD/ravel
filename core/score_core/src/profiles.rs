@@ -1,5 +1,5 @@
-//! MIDI profiles' data (MIDI_PROFILES.md), ported from score/profiles.lua (docs/HOSTS.md, phase
-//! 1): a profile file read (`from_json`: P.from_json, with P.decode) and written (`to_json`:
+//! MIDI profiles' data, ported from score/profiles.lua:
+//! a profile file read (`from_json`: P.from_json, with P.decode) and written (`to_json`:
 //! P.to_json, with P.encode). The JSON is read and written as the Lua's own reader and writer do,
 //! byte for byte (its errors and their places too: tests/test_profiles_core.py compares them), not
 //! as serde_json would: what the editor saved before reads the same after.
@@ -288,7 +288,7 @@ pub fn encode(v: &Value) -> Vec<u8> {
 
 // ---- profiles ----
 
-/// The markings of a profile that can't be read back apart (MIDI_PROFILES.md, phase 3, step 3):
+/// The markings of a profile that can't be read back apart:
 /// two on one keyswitch (its note and channel), on one program, or two writing one controller's one
 /// value. The
 /// dynamics' own rules aside where they share by design (*Dynamics from*, a hairpin's ramp on

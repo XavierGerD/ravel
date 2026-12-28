@@ -1,5 +1,5 @@
-//! An instrument's input as the core takes it, from the core's own reading of its track (docs/HOSTS.md,
-//! phase 3; phase 7 step 3, the twenty-fourth group): the text of the reading (input.rs's: a Lua table, as
+//! An instrument's input as the core takes it, from the core's own reading of its track:
+//! the text of the reading (input.rs's: a Lua table, as
 //! the tests take it) made the JSON a model::Input is read from, with the names the score gives the track
 //! and its takes and the track's GUID. (That JSON is what score/wire.lua's W.input made of the same table
 //! until the script no longer read the score.)

@@ -1,4 +1,4 @@
-//! What the editor keeps of the host's data between readings (docs/HOSTS.md phase 7 step 2; was
+//! What the editor keeps of the host's data between readings (was
 //! score/source.lua's): a take's Score Editor data, kept while the host can't have changed it; the
 //! score's content key (what the frame compares to know whether to read the score again); a
 //! track's data; the measures and tempo markings worked out last.

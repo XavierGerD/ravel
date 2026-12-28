@@ -8,7 +8,7 @@ publish = false
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-# (the core's ScoreCore_* API, registered with REAPER by score_mac_register_core: docs/HOSTS.md)
+# (the core's ScoreCore_* API, registered with REAPER by score_mac_register_core)
 score_ffi = { path = "../../core/score_ffi" }
 score_core = { path = "../../core/score_core" }
 score_scene = { path = "../../core/score_scene" }

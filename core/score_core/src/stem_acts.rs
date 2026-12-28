@@ -1,4 +1,4 @@
-//! Beams and stems (docs/HOSTS.md phase 7 step 3, the actions' ninth group; was Score
+//! Beams and stems (was Score
 //! Editor.lua's flip_stems, beam_notes, note_screen_y and set_beam_screen_ends): the selected notes'
 //! stems turned to their other side (X), their beams and flags as far from the notes there as they
 //! were; the notes of a beam, and where a beam's ends and its notes are drawn on their page line.

@@ -1,4 +1,4 @@
-//! The notes of an edit (edit.lua's "safe notes", ported: docs/HOSTS.md, phase 4). Notes are
+//! The notes of an edit (edit.lua's "safe notes", ported). Notes are
 //! never edited through REAPER's note functions on the live take. MIDI keeps a note as a note-on
 //! and a note-off and REAPER pairs them in order, so in a take with overlapping or back-to-back
 //! notes of one pitch (a played-in piano part has many), deleting a note or changing its length
@@ -248,7 +248,7 @@ pub fn commit(h: &dyn Host, clip: Clip, st: &Stage) -> usize {
     fixed
 }
 
-/// The Link mode on notes (MIDI_PROFILES.md, step 5): in the modes that don't send score changes to
+/// The Link mode on notes: in the modes that don't send score changes to
 /// the MIDI (Off, Pull), a note the edit kept (its pitch and channel as they were) keeps its MIDI
 /// length and velocity, its written layer having taken the edit; which notes there are, their
 /// pitches and where they start are written as always.

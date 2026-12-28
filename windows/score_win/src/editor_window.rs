@@ -1,4 +1,4 @@
-//! The editor's window (docs/HOSTS.md, phase 5 step 2): made by the extension, docked in one of REAPER's
+//! The editor's window: made by the extension, docked in one of REAPER's
 //! dockers (DockWindowAddEx) or floating, owned by REAPER's main window. The editor (score_ffi's app.rs) drives
 //! it a frame at a time through ScoreView_Window (JSON in and out):
 //!

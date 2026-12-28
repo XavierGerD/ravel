@@ -1,5 +1,5 @@
-//! The tempo markings (docs/HOSTS.md phase 7 step 3, the actions' seventh group, its second half;
-//! was Score Editor.lua's tempo_span, ramp_tool, PV.tempo_fn and recorded rubato's rubato_from_take,
+//! The tempo markings
+//! (was Score Editor.lua's tempo_span, ramp_tool, PV.tempo_fn and recorded rubato's rubato_from_take,
 //! rubato_record, rubato_finish and rubato_again, and edit.lua's E.tempo_ramp, E.tempo_from,
 //! E.fermata, E.rubato, E.apply_rubato and E.remove_tempo_mark): rit. and accel., a tempo, fermatas,
 //! rubato as text, and rubato recorded (live.rs hears it and finds its tempo; here the bars it's on,

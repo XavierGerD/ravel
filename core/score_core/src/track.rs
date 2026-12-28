@@ -1,9 +1,9 @@
-//! What a track keeps for the score (score/source.lua's readers, ported: docs/HOSTS.md, phase
-//! 3): clef changes and ottava lines (kept with each item's take by ppq, or the track's own by QN),
+//! What a track keeps for the score (score/source.lua's readers, ported):
+//! clef changes and ottava lines (kept with each item's take by ppq, or the track's own by QN),
 //! lyrics, markings moved by hand, hairpins written as text, reshaped and flipped slurs, the
 //! transposition. Read through the host, as the Lua's patterns read them (`string.gmatch` in the C
 //! locale) and its `tonumber` (integers apart from floats): tests/test_track_core.py compared them
-//! until the Lua's went (2026-12-11: docs/HOSTS.md phase 6 step 7).
+//! until the Lua's went (2026-12-11).
 //! An entry whose number the Lua can't read (where it would fail) is left out.
 
 use std::fmt::Write;
