@@ -10,6 +10,9 @@ fn staccato_ends() -> Project { marked(cc(1919, 15, 0)) }
 /// where a dynamic is drawn
 fn dyn_at(s: &Session, d: &str) -> Vec<P> { s.score_ops().iter().filter(|o| o.face == "Leland Text" && o.s == dynamic(d)).map(|o| (o.x + 4.0, o.base() - 3.0)).collect() }
 fn dots(s: &Session) -> Vec<P> { s.glyphs_of(glyph::DOT).iter().map(|o| { let m = score_core::glyphs::glyph("augDot"); (o.x + (m.x0 + m.x1) / 2.0 * o.size / 4.0, o.base() - (m.y0 + m.y1) / 2.0 * o.size / 4.0) }).collect() }
+/// a note marking on to the end of the scale's clip: with the notation lanes, its MIDI off where the clip's notes
+/// end, as the score has it (the next clip's notes aren't staccato)
+fn ended(mut lane: Vec<(i64, i32)>) -> Vec<(i64, i32)> { if lanes() { lane.push((7680, 0)) } lane }
 fn words(s: &Session, w: &str) -> usize { s.score_ops().iter().filter(|o| o.is(Kind::Text) && o.s == w).count() }
 
 both! {
@@ -196,7 +199,7 @@ fn a_staccato_carried_on() {
     assert_eq!(d.len(), 7, "from note 2 on");
     s.click(d[1]);
     s.keys(&[DELETE]);
-    assert_eq!((s.lane(0, 15), dots(&s).len()), (vec![(959, 3), (1919, 0), (2879, 3)], 6), "off one of them");
+    assert_eq!((s.lane(0, 15), dots(&s).len()), (ended(vec![(959, 3), (1919, 0), (2879, 3)]), 6), "off one of them");
 }
 
 fn a_staccato_left_on() {
@@ -237,7 +240,7 @@ fn an_articulation_on_some_notes() {
     s.pick(4);
     s.note_menu(4, "Articulation>Staccatissimo");
     assert_eq!(s.lane(0, 25), [(959, 8), (1919, 0), (2879, 8), (3839, 0)], "off before the note between");
-    assert_eq!(s.lane(0, 15), [(3839, 4), (4799, 3)], "the staccato after it comes back");
+    assert_eq!(s.lane(0, 15), ended(vec![(3839, 4), (4799, 3)]), "the staccato after it comes back");
 }
 
 fn let_ring() {
@@ -298,4 +301,49 @@ fn ledger_lines_of_a_second() {
     l[1..].sort_by(|a, b| a.1.total_cmp(&b.1));
     assert!((l[0].2 - l[2].2).abs() < 0.5 && l[1].2 > l[0].2 + 8.0, "the C's under it alone; under the A and B both, the A's under the A: {l:?}");
 }
+}
+
+/// a part whose last notes are staccato, imported: at rest again after them, as an edit leaves it (with the notation
+/// lanes off, the MIDI as the import writes it), so the take after this one doesn't start staccato
+#[test]
+fn imported_staccatos_end() {
+    let _one = alone();
+    let note = |step: &str, artic: &str| format!("<note><pitch><step>{step}</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type>{artic}</note>");
+    let stacc = "<notations><articulations><staccato/></articulations></notations>";
+    let xml = format!(r#"<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>{}{}{}{}</measure></part></score-partwise>"#,
+        note("C", ""), note("D", ""), note("E", stacc), note("F", stacc));
+    let dir = folder("staccato-xml");
+    let f = dir.join("flute.musicxml");
+    std::fs::write(&f, xml).unwrap();
+    let s = Session::new(project(vec![]).setting("notation_lanes", "0"));
+    s.idle(1);
+    s.act("import_from", json!({ "path": f.to_str().unwrap() }));
+    s.idle(3);
+    assert_eq!(s.starts(0), [0, 960, 1920, 2880]);
+    assert_eq!(s.lane(0, 15), [(1919, 3), (3839, 0)], "on before the 3rd, off where the 4th stops");
+}
+
+/// a profile with one controller for its articulations (ord. 0, staccato 1, pizz. 3, arco 4): a staccato in a take
+/// after one left in pizz. goes back to pizz., and to ord. once the pizz. is gone from the take before
+#[test]
+fn a_technique_carried_to_the_next_take() {
+    let _one = alone();
+    let res = folder("switch-profile");
+    let dir = res.join("ScoreEditor/MIDI Profiles");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Switch.json"), json!({ "format": "ScoreEditor MIDI profile", "name": "Switch", "version": 1, "rules": {
+        "ord": { "type": "cc", "cc": 32, "value": 0 }, "staccato": { "type": "cc", "cc": 32, "value": 1 },
+        "pizzicato": { "type": "cc", "cc": 32, "value": 3 }, "arco": { "type": "cc", "cc": 32, "value": 4 } } }).to_string()).unwrap();
+    let p = project(vec![track("Violin", vec![item(0.0, 4.0, &quarters(0, &[67, 69, 71, 72])).ccs(&[cc(0, 18, 12)]), item(4.0, 4.0, &quarters(0, &[74, 76, 77, 79]))])
+        .data("midi_profile", "Switch")]);
+    let s = Session::with(p, |w, _| w.resources = res.to_str().unwrap().into());
+    s.idle(3);
+    let on = |s: &Session, i: usize| { let mut v: Vec<(i64, i32)> = s.h.ccs(s.clips(0)[i]).iter().filter(|c| c.chanmsg == 0xB0 && c.msg2 == 32).map(|c| (c.ppq as i64, c.msg3)).collect(); v.sort(); v };
+    s.note_menu(5, "Articulation>Staccato");
+    assert_eq!(on(&s, 1), [(959, 1), (1919, 3)], "the second take's staccato, then the pizz. the first leaves on");
+    let z = s.texts().into_iter().find(|o| o.s == "pizz.").unwrap();
+    s.click((z.x + 5.0, z.y + 10.0));
+    s.keys(&[DELETE]);
+    assert_eq!(s.lane(0, 18), []);
+    assert_eq!(on(&s, 1), [(959, 1), (1919, 0)], "no pizz. before it now: ord.");
 }
