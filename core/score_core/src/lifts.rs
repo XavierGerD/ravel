@@ -1,5 +1,5 @@
-//! A marking, a beam or a stem's end, the bar numbers or a staff dragged up or down (docs/HOSTS.md
-//! phase 7 step 3, the actions' ninth group; was Score Editor.lua's lift_start, lift_drag, lift_end
+//! A marking, a beam or a stem's end, the bar numbers or a staff dragged up or down
+//! (was Score Editor.lua's lift_start, lift_drag, lift_end
 //! and beam_drag_flip; a staff: their twelfth, PV.gap_drag_start, PV.gap_drag and PV.gap_drag_end).
 //! A marking is moved that far from where it's placed, by quarter spaces, as the mouse goes, kept
 //! with its staff's track (the bar numbers' height with the project); one undo step when it's let

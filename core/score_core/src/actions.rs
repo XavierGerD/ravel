@@ -1,5 +1,5 @@
-//! The editor's actions, each done whole by the core (docs/HOSTS.md phase 7 step 3, its second
-//! part; ScoreCore_EditorAct): worked out on the score laid out now and the editor's state, the
+//! The editor's actions, each done whole by the core
+//! (ScoreCore_EditorAct): worked out on the score laid out now and the editor's state, the
 //! project's data written, the undo step made (undo.rs: its name, what it keeps), the notice said.
 //! The script calls one from a button, a menu or a key and only has the score read again when the
 //! answer says so (edited).

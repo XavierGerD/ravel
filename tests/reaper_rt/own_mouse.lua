@@ -1,8 +1,8 @@
 -- Real-REAPER check of the mouse, the keys, the menus, the dialogs and the messages in the editor's
--- own window (docs/HOSTS.md phase 5 step 2, chunks 3 to 5), with the score view's extension loaded:
+-- own window, with the score view's extension loaded:
 --   cd hosts/reaper/score_view; cargo build --release
 --   tests/reaper_rt/run.ps1 -Driver own_mouse.lua -Plugins target/release/reaper_score_view.dll
--- (Not run since the editor is the extension's own, 2026-12-23: HAND_CHECKS.md, Windows.) The editor is run a
+-- (Not run since the editor is the extension's own, 2026-12-23.) The editor is run a
 -- frame at a time by tests/editor.lua, so that its state can be read. It floats in its own window; the mouse is the extension's test hooks'
 -- (ScoreView_Window's "user_mouse": buttons and the wheel posted to the window at a place of the
 -- test's, with Ctrl or Shift as the message has them; "user_keys": REAPER's thread's keys), not the
@@ -14,8 +14,7 @@
 -- at the mouse, closed with Esc; a menu's item picked with the keys; a dialog in the view typed into
 -- (a b c, Tab, d, Enter), another's OK clicked; the banner's message closed with Enter, its
 -- question answered with Enter ("user_menu": the menu seen, keys typed into it). Then the score's menus
--- and the ribbon's, what's under the mouse, the export and what goes over the score (phase 7 step 3's
--- sixteenth to twenty-first groups). The system
+-- and the ribbon's, what's under the mouse, the export and what goes over the score. The system
 -- clipboard is left alone (the user's: this REAPER shares their desktop). Writes rt_out/results.txt.
 local RES = reaper.GetResourcePath()
 local OUT = RES .. "/rt_out/"

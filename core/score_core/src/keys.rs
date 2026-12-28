@@ -3,7 +3,7 @@
 //! with the modifiers held (gfx.mouse_cap's: 4 Ctrl, 8 Shift, 16 Alt); the state, whether there's a
 //! score, note input, rubato being recorded or its result shown, a message, lyrics being typed, notes
 //! selected, bars selected, the marking selected and whether it has its notes, markings boxed, a break
-//! selected. key_acts.rs does it. (Was Score Editor.lua's PV.handle_key: docs/HOSTS.md phase 5.)
+//! selected. key_acts.rs does it. (Was Score Editor.lua's PV.handle_key.)
 
 use serde_json::{json, Value};
 

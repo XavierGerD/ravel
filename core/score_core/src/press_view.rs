@@ -1,5 +1,5 @@
-//! The mouse's press, held by the editor's state the core owns (docs/HOSTS.md phase 7 step 3, the
-//! mouse's group, its first part; was Score Editor.lua's st.mouse_down's plain facts and what a drag
+//! The mouse's press, held by the editor's state the core owns
+//! (was Score Editor.lua's st.mouse_down's plain facts and what a drag
 //! and a release did to them). The core keeps a left or middle press: the drag it starts (kind),
 //! where it was pressed and the scroll then, its buttons and modifiers, whether it has moved, and
 //! what the drag has come to (a note's steps up or down and its key, a barline's or trill's slide,

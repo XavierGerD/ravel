@@ -1,4 +1,4 @@
-//! The CC lanes' edits (edit.lua's second group: docs/HOSTS.md, phase 4): the lanes' building
+//! The CC lanes' edits (edit.lua's second group): the lanes' building
 //! blocks (a value set over a range, a point set, the repeated markings, a note lane set for some
 //! notes only, the staccato texts' spans), what a new note's lanes start with (plain_note), and the
 //! edits made of them: articulations on the selected notes (E.articulate), a state from them on
@@ -132,7 +132,7 @@ pub(super) fn clear_mark_repeats(h: &dyn Host, clip: Clip, cc: i32, lo: f64, hi:
     Ok(())
 }
 
-// ---- a pasted span's lanes (docs/HOSTS.md phase 6 step 19) ----
+// ---- a pasted span's lanes ----
 
 /// A copy's lanes pasted over QN q1 to q2 of a take (the dynamics' lane to the track's own dynamics
 /// CC, dyn_cc). Each lane's points

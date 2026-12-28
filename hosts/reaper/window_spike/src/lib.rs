@@ -1,4 +1,4 @@
-//! Spike (docs/HOSTS.md, phase 5, step 2): can a Rust REAPER extension own the editor's window,
+//! Spike: can a Rust REAPER extension own the editor's window,
 //! docked in REAPER's dockers, and get every key the editor uses? Windows only.
 //!
 //! - An action (command_id, hookcommand, toggleaction) with a default shortcut (gaccel) opens and

@@ -1,6 +1,6 @@
 //! The score's core (core/score_core: the model, the layout, the pages, the lines' drawing)
-//! behind its ScoreCore_* API on any platform (docs/HOSTS.md, phase
-//! 0): the editor hands it what changed (an instrument's input, the project's own, the slurs
+//! behind its ScoreCore_* API on any platform:
+//! the editor hands it what changed (an instrument's input, the project's own, the slurs
 //! reshaped by hand) as JSON, asks it to rebuild, and takes small tables back as Lua chunks
 //! (wire.rs). The page lines it draws go to the view directly (send_lines), each under an
 //! id of its own (from CORE_IDS on, apart from the ids Lua gives its lines), a line drawn as before
@@ -117,7 +117,7 @@ struct State {
     take_names: HashMap<String, (usize, i32)>,
     /// the editor's undo: its steps, what they keep, the layout's mirror (ScoreCore_Undo)
     undo: score_core::undo::Undo,
-    /// each editor's state (HOSTS.md phase 7 step 3: score_core/src/editor.rs), by the id it was
+    /// each editor's state (score_core/src/editor.rs), by the id it was
     /// given when it started (one in REAPER; the tests run several side by side), and the one the
     /// last call that named one named (the keys go to it)
     editors: HashMap<c_int, score_core::editor::Editor>,
@@ -477,7 +477,7 @@ unsafe fn layer_write_body(take: *mut c_void, json: *const c_char) -> c_int {
     })
 }
 
-// ---- the DAW (score_host: docs/HOSTS.md, phase 2) ----
+// ---- the DAW (score_host) ----
 
 /// the DAW: whatever `Host` was put in. One is put in for good (REAPER's when the extension loads, a
 /// file's as it's opened), so it's lent for good too
@@ -486,12 +486,12 @@ struct Kept(Dyn);
 // (used on the thread the API is called on)
 unsafe impl Send for Kept {}
 static HOST: Mutex<Option<Kept>> = Mutex::new(None);
-/// any host (docs/HOSTS.md, phase 8: a file's), from now on; the thread it's used on is the caller's
+/// any host (a file's), from now on; the thread it's used on is the caller's
 pub fn install_any(h: Option<Dyn>) { *HOST.lock().unwrap_or_else(|e| e.into_inner()) = h.map(Kept) }
 /// the host, or none (code reaching the DAW then answers nothing, and Lua does as before)
 fn host() -> Option<Dyn> { HOST.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|k| k.0) }
 
-// ---- the notation lanes (score_core/src/lanes.rs: MIDI_PROFILES.md, phase 2) ----
+// ---- the notation lanes (score_core/src/lanes.rs) ----
 
 /// "sel muted ppq chanmsg chan msg2 msg3" as MIDI_SetCC / MIDI_InsertCC take them ("-": as it is)
 fn fields(text: &[u8]) -> [Option<f64>; 7] {
@@ -1483,7 +1483,7 @@ pub unsafe extern "C" fn ScoreCore_ProfileFiles(json: *const c_char) -> *const c
     })
 }
 
-// ---- the banner and the dialogs in the view (HOSTS.md phase 5: score_core/src/dialogs.rs) ----
+// ---- the banner and the dialogs in the view (score_core/src/dialogs.rs) ----
 
 /// the banner, a dialog, or where a press in a field puts its caret (JSON: op = "banner",
 /// "dialog" or "caret_at" and score_core::dialogs' fields): a Lua chunk returning its answer;
@@ -1502,9 +1502,9 @@ pub unsafe extern "C" fn ScoreCore_Dialogs(json: *const c_char) -> *const c_char
     })
 }
 
-// ---- the note palette (HOSTS.md phase 5: score_core/src/palette.rs) ----
+// ---- the note palette (score_core/src/palette.rs) ----
 
-// ---- the editor's state (HOSTS.md phase 7 step 3: score_core/src/editor.rs) ----
+// ---- the editor's state (score_core/src/editor.rs) ----
 
 /// a field of editor `id`'s state set by the script (kind 0 none, 1 the number value, 2 a boolean:
 /// value 0 false, else true): 1, 2 when a boolean was given none (kept as false), 0 when it has no
@@ -1740,7 +1740,7 @@ pub unsafe extern "C" fn ScoreCore_EditorSetup(json: *const c_char) -> *const c_
     call(json, "setup", |s, op| score_core::setup_acts::call(&mut desk(s)?, op))
 }
 
-// ---- what the editor keeps of the host's data (HOSTS.md phase 7 step 2: score_core/src/reads.rs) ----
+// ---- what the editor keeps of the host's data (score_core/src/reads.rs) ----
 
 /// a take one of the core's writers wrote to (`before`: the change count before it): it and its
 /// track read again
@@ -1772,7 +1772,7 @@ pub unsafe extern "C" fn ScoreCore_TakeData(take: *mut c_void) -> *const c_char 
         give(s, String::from_utf8_lossy(&t).into_owned())
     })
 }
-// ---- the editor's undo (HOSTS.md phase 7 step 1: score_core/src/undo.rs) ----
+// ---- the editor's undo (score_core/src/undo.rs) ----
 
 /// the editor's undo, for the tests' own edits (tests/score_undo.lua): "start" (the layout's
 /// mirror read, its steps from now on), "begin", "end" (name, flags), "point" (name, flags: REAPER's
@@ -1825,7 +1825,7 @@ pub unsafe extern "C" fn ScoreCore_UndoTrack(track: *mut c_void, key: *const c_c
         s.undo.set_track(h, score_host::Track(track), &key, &value, quiet != 0) as c_int
     })
 }
-// ---- the notes' selection (HOSTS.md stage 3: score_core/src/selection.rs) ----
+// ---- the notes' selection (score_core/src/selection.rs) ----
 
 
 /// the least room by hand over a page line that keeps it clear of the one before, on the core's layout,

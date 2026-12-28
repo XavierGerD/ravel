@@ -1,5 +1,5 @@
-//! What goes over the score's lines at each frame (docs/HOSTS.md phase 7 step 3, the actions'
-//! twentieth and twenty-first groups; was Score Editor.lua's PV.cursors, draw_input_preview,
+//! What goes over the score's lines at each frame
+//! (was Score Editor.lua's PV.cursors, draw_input_preview,
 //! PV.passage_item, PV.draw_barline, PV.draw_breaks, PV.overlays, PV.mark_overlays and the lines
 //! PV.nv_overlays drew them on): the edit and play cursors, note input's caret and the note a click would
 //! enter, recorded rubato's place, the bars selected, a barline selected, the breaks set by hand, the

@@ -2,7 +2,7 @@
 name = "reaper_window_spike"
 version = "0.1.0"
 edition = "2021"
-description = "Spike: a REAPER extension owning a docked window and the keyboard in it (docs/HOSTS.md, phase 5, step 2)"
+description = "Spike: a REAPER extension owning a docked window and the keyboard in it"
 publish = false
 
 [lib]

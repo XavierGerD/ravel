@@ -1,4 +1,4 @@
-//! The notation lanes (MIDI_PROFILES.md, phase 2, step 2): the markings' CC lanes the score reads
+//! The notation lanes: the markings' CC lanes the score reads
 //! (N.READ_CCS and the track's dynamics CC), in the same encoding (CC15 = 3 a
 //! staccato, CC11 the dynamics...), kept in the clip's own data instead of read off its MIDI, so
 //! that the score and the MIDI can differ (the Link mode). An internal format only: what reaches
@@ -158,7 +158,7 @@ pub fn write(h: &dyn Host, clip: Clip, store: &Store) -> bool {
     h.clip_get(clip, HASH_KEY).unwrap_or_default() == hash || h.clip_set(clip, HASH_KEY, &hash)
 }
 
-// ---- the track backup (MIDI_PROFILES.md, *The track backup*) ----
+// ---- the track backup ----
 //
 // A glue made while the editor is closed loses the glued takes' data (the probe, 2026-11-08), and a
 // split gives the new item none. So every store written is also kept on its track
@@ -355,7 +355,7 @@ pub fn lane_set(list: &[u8]) -> Vec<i64> {
     out
 }
 
-// ---- the view: what the editor's edits see of a clip's CCs (MIDI_PROFILES.md, step 2) ----
+// ---- the view: what the editor's edits see of a clip's CCs ----
 //
 // A clip's CC-type events as edit.lua addresses them (by index, as REAPER's MIDI_GetCC does):
 // the store's events for the lanes it holds, when it is current, with the MIDI's other events
@@ -463,7 +463,7 @@ fn store_for(h: &dyn Host, clip: Clip, lanes: &[i64], ctx: &Ctx) -> Option<Store
             let gen = read_gen(h, clip).unwrap_or_else(|| link::render(&ctx.rendering, &st));
             let midi: Vec<Event> = h.ccs(clip).iter().map(Ev::of).filter(|e| !e.muted && e.chanmsg == 0xB0).map(|e| e.event()).collect();
             let (pulled, _) = link::pull(&ctx.rendering, &st, &gen, &midi);
-            // (the keyswitch notes too: phase 3, step 2)
+            // (the keyswitch notes too)
             let pulled = pull_keyswitches(h, clip, &ctx.rendering, &pulled, &|_| true).0;
             let rendering = sfz_marks(h, clip, ctx, &gen, &st, &pulled);
             // (written in step with the MIDI as it is: its changes now the score's, rendering
@@ -561,7 +561,7 @@ fn sfz_marks(h: &dyn Host, clip: Clip, ctx: &Ctx, gen: &[Event], before: &Store,
 /// a clip's view made now
 /// A clip's own context: a profile's rules told where its sfz markings are (its custom markings
 /// with the sfz effect, P_EXT ScoreEditor.custom_marks: "ppq|pitch|effect|..." records, ";" apart),
-/// so an accent there renders as the profile's sfz (phase 3, step 5)
+/// so an accent there renders as the profile's sfz
 pub fn clip_ctx(h: &dyn Host, clip: Clip, ctx: &Ctx) -> Ctx {
     let Rendering::Rules(_) = ctx.rendering else { return ctx.clone() };
     let text = h.clip_get(clip, "ScoreEditor.custom_marks").unwrap_or_default();
@@ -687,8 +687,8 @@ pub fn store_of(stage: &Stage) -> Store {
     Store { lanes: stage.lanes.clone(), events }
 }
 
-/// The view's notation events whose MIDI differs from the score (Differences, MIDI_PROFILES.md,
-/// phase 2, step 6), by the view's index: those whose rendering through the profile isn't in the
+/// The view's notation events whose MIDI differs from the score (Differences),
+/// by the view's index: those whose rendering through the profile isn't in the
 /// MIDI as rendered (an edit not written in Off or Pull, an event adjusted by hand, one taken out
 /// of the MIDI). A view not made from a store (the MIDI is the notation), or None's (nothing is
 /// rendered): none.
@@ -870,7 +870,7 @@ impl Views {
     }
 
     /// Push to MIDI or Pull from MIDI for a clip's markings, where `ranges` say (ppq, from and to:
-    /// the selected notes' spans), whatever the mode (MIDI_PROFILES.md, phase 2, step 6):
+    /// the selected notes' spans), whatever the mode:
     /// - Push: the MIDI there gets the score's rendering, an event adjusted by hand replaced
     ///   (as written: not scaled), one the score no longer has taken out; the MIDI's own events
     ///   (playback-only) left as they are.

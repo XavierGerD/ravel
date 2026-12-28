@@ -1,5 +1,5 @@
 //! One staff's input as the score reads it (score/source.lua's S.collect, its body for one track,
-//! ported: docs/HOSTS.md, phase 3): its notes (S.notes), its instrument and clefs, what the track
+//! ported): its notes (S.notes), its instrument and clefs, what the track
 //! keeps for the score (clef changes, ottavas, lyrics, markings moved by hand, hairpins as text,
 //! the transposition), its CC lanes (S.ccs; a keyboard's hands' dynamics and pedal together), its
 //! key and percussion note, the dynamics' staves and its custom markings. Through the host, the

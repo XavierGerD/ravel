@@ -1,5 +1,5 @@
-//! The radial note menu while it's open, held by the editor's state the core owns (docs/HOSTS.md
-//! phase 7 step 3, the radial menu's group; was Score Editor.lua's PV.radial and its menu's page,
+//! The radial note menu while it's open, held by the editor's state the core owns
+//! (was Score Editor.lua's PV.radial and its menu's page,
 //! group and hover, PV.radial_update's state and PV.mouse_radial's decisions). The core keeps the
 //! menu (radial.rs's: its arrangement), what each choice does (score_menus.rs opens it) and what it
 //! shows (its page, the group chosen, what the mouse is over), where the press opened it and whether

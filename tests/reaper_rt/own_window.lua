@@ -1,8 +1,8 @@
--- Real-REAPER check of the editor's own window (docs/HOSTS.md phase 5 step 2, chunks 1 to 5),
+-- Real-REAPER check of the editor's own window,
 -- with the score view's extension loaded:
 --   cd hosts/reaper/score_view; cargo build --release
 --   tests/reaper_rt/run.ps1 -Driver own_window.lua -Plugins target/release/reaper_score_view.dll
--- (Not run since the editor is the extension's own, 2026-12-23: HAND_CHECKS.md, Windows.)
+-- (Not run since the editor is the extension's own, 2026-12-23.)
 -- The editor opens the extension's window docked,
 -- with no gfx window, the view drawing the pages in it; closed as its close box closes it, it's
 -- gone; the extension's window opened floating and closed. With SE_OWN_FLOATING=1 in run.ps1's

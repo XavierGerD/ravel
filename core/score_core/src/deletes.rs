@@ -1,4 +1,4 @@
-//! What's deleted (docs/HOSTS.md phase 7 step 3, the actions' third group; was Score Editor.lua's
+//! What's deleted (was Score Editor.lua's
 //! delete_notes, PV.clear_passage_clefs, delete_mark, PV.delete_marks, PV.delete_signature,
 //! and edit.lua's E.delete_piece, E.close_gap, E.remove_mark,
 //! E.remove_ornament_at, E.remove_tempo_mark): the notes selected (or a tied note's piece selected

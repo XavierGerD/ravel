@@ -1,4 +1,4 @@
-//! The score as MusicXML 4.0 (docs/ROADMAP.md 77), as Sibelius, Dorico and MuseScore open it: what the
+//! The score as MusicXML 4.0, as Sibelius, Dorico and MuseScore open it: what the
 //! editor shows (its notes as written, their spellings, voices, beams and markings), the instruments as
 //! parts, the bars with their time signatures, keys, repeats and breaks. Notes are at the pitch they
 //! sound at but for a transposing part's, written with its transposition, as the format has it.

@@ -1,4 +1,4 @@
-//! Keyswitch notes (MIDI_PROFILES.md, phase 3): what a profile's keyswitch rules make of the
+//! Keyswitch notes: what a profile's keyswitch rules make of the
 //! markings (link::keyswitches) written into a clip's MIDI as short notes, and known as the
 //! editor's (P_EXT ScoreEditor.ksnotes: "ppq:pitch" each, as ornament notes are kept), so the
 //! next rendering replaces them and the score leaves them out. A note on one of the profile's
@@ -15,7 +15,7 @@ use crate::profiles::{Profile, Value};
 /// the editor's keyswitch notes in a clip: "ppq:pitch" each, space apart
 pub const KEY: &str = "ScoreEditor.ksnotes";
 
-/// What a track plays, as the MIDI Setup's warning needs it (phase 3, step 3): the pitches its
+/// What a track plays, as the MIDI Setup's warning needs it: the pitches its
 /// notes are on and the lowest and highest, the editor's keyswitch notes aside. A keyswitch there
 /// would take the instrument's own notes out of the score.
 pub fn played(h: &dyn Host, track: score_host::Track) -> (HashSet<i64>, Option<(i64, i64)>) {

@@ -1,10 +1,10 @@
-//! The mouse (phase 5; was Score Editor.lua's): what a press, a drag, a release, the wheel and a right
+//! The mouse (was Score Editor.lua's): what a press, a drag, a release, the wheel and a right
 //! press do, by the editor's state. An op has the mouse (where it is, gfx.mouse_cap: 1 left, 2 right, 4
 //! Ctrl, 8 Shift, 16 Alt, 64 middle), the toolbar's and palette's sizes and the window as the pages are in
-//! it (view); what's under the mouse is under.rs's (phase 7 step 3, the actions' eighteenth group). The
+//! it (view); what's under the mouse is under.rs's. The
 //! answer is what to run, as acts: a name and its arguments, with the kind of drag a press starts, whether
 //! a drag moved; a click's and a menu's facts are those its act takes (select_acts.rs, score_menus.rs).
-//! mouse_acts.rs runs them (phase 7 step 5), press_view.rs the drag's and the release's.
+//! mouse_acts.rs runs them, press_view.rs the drag's and the release's.
 
 use std::collections::BTreeMap;
 

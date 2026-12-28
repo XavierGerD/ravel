@@ -1,5 +1,5 @@
-//! What the project keeps for the score (score/source.lua's project readers and writers, ported:
-//! docs/HOSTS.md, phase 3): which tracks the view shows, the hidden markings, line and page
+//! What the project keeps for the score (score/source.lua's project readers and writers, ported):
+//! which tracks the view shows, the hidden markings, line and page
 //! breaks and the bars kept on a page, the staves hidden when empty, the room above a staff on a
 //! line, the credits, the key changes, the bars resized by hand, the tempo texts and the beats
 //! their markings count. Read through the host as the Lua's patterns read them (`string.gmatch` in

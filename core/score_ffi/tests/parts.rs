@@ -1,4 +1,4 @@
-//! Parts (ROADMAP 76): an instrument shown alone, with its own breaks and multi-bar rests, its name at the head of page
+//! Parts: an instrument shown alone, with its own breaks and multi-bar rests, its name at the head of page
 //! 1; back to the score, whose layout is as it was; bars made one in a part; undone and redone; its instrument hidden.
 mod common;
 use common::*;

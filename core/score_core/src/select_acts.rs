@@ -1,5 +1,5 @@
-//! What a click, a box or a key selects (docs/HOSTS.md phase 7 step 3, the actions' thirteenth
-//! group; was Score Editor.lua's PV.reselected, select_passage, check_passage, select_bar,
+//! What a click, a box or a key selects
+//! (was Score Editor.lua's PV.reselected, select_passage, check_passage, select_bar,
 //! move_passage, move_selection, select_piece, PV.select_staves, PV.select_between, PV.page_box,
 //! PV.dyn_release, PV.mark_spot, PV.gap_staff_at, PV.mouse_click, PV.band_release, toggle_focus,
 //! PV.cursor_to_selection, PV.go_to_bar and score/edit.lua). The notes' selection is the takes' own

@@ -1,4 +1,4 @@
-//! The notation lanes (MIDI_PROFILES.md phase 2 on): a take's store of the score's own CC events, kept beside its MIDI
+//! The notation lanes: a take's store of the score's own CC events, kept beside its MIDI
 //! (core/score_core/src/lanes.rs; its format's own tests are its unit tests), reached through the host; what the score
 //! reads of a take's CCs (the store's when it's current, else the MIDI's); an edit's CC calls staged and mirrored to the
 //! MIDI when it ends; the track's backup for takes split and glued; then what an edit writes as the Link mode and the

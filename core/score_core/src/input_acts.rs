@@ -1,4 +1,4 @@
-//! Note input (docs/HOSTS.md phase 7 step 3, the actions' eighth group; was Score Editor.lua's
+//! Note input (was Score Editor.lua's
 //! start_input, input_letter, input_rest, PV.input_run and the caret's keys, its audition (AU.play,
 //! AU.notes), and edit.lua's E.insert_note, E.insert_rest and E.insert_grace): where it starts, a
 //! letter's note, a rest, a click's note, a grace note, the caret; a note entered, clicked or moved

@@ -1,4 +1,4 @@
-//! The tempo edits (docs/HOSTS.md, phase 4, group 4; was edit.lua's E.tempo_ramp, E.tempo_from,
+//! The tempo edits (was edit.lua's E.tempo_ramp, E.tempo_from,
 //! E.fermata, E.apply_rubato, E.remove_tempo_mark, E.set_tempo and E.set_time_signature), run by
 //! bar_acts.rs, tempo_acts.rs and deletes.rs.
 //!

@@ -1,5 +1,5 @@
-//! The dynamics, hairpins and pedal (edit.lua's third group, its second part: docs/HOSTS.md,
-//! phase 4): a dynamic on the selection (E.set_dynamic, fp too), a hairpin over it (E.hairpin, as a
+//! The dynamics, hairpins and pedal (edit.lua's third group, its second part):
+//! a dynamic on the selection (E.set_dynamic, fp too), a hairpin over it (E.hairpin, as a
 //! wedge or as text), a hairpin in the score made text or a wedge again (E.set_hairpin_text) and the
 //! pedal over it (E.toggle_pedal), with their building blocks: a keyboard's other hands given the
 //! same lane (mirror), the notes' velocities following the dynamics where the instrument doesn't

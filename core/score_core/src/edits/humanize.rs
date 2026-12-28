@@ -1,4 +1,4 @@
-//! Humanize (docs/ROADMAP.md 32, 33): how the notes are played made uneven, as a player's, the written
+//! Humanize: how the notes are played made uneven, as a player's, the written
 //! layer and so the score as they are. What it changes is performance: where a note starts, by a little,
 //! and its velocity; Differences shows it, Push to MIDI takes it off. Worked out from the written notes
 //! each time, so that doing it again replaces it, not adds to it.

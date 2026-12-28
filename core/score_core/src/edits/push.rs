@@ -1,5 +1,5 @@
-//! Push to MIDI and Pull from MIDI (edit.lua's E.push_to_midi, E.pull_from_midi: docs/HOSTS.md,
-//! phase 4, group 6): a take's MIDI and its written layer settled, one way or the other. This is
+//! Push to MIDI and Pull from MIDI (edit.lua's E.push_to_midi, E.pull_from_midi):
+//! a take's MIDI and its written layer settled, one way or the other. This is
 //! their notes' part; the markings' part (lanes.rs's settle) comes first (take_acts.rs).
 
 use super::*;

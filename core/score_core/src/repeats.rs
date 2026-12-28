@@ -1,4 +1,4 @@
-//! Repeats (docs/ROADMAP.md 71): repeat barlines, numbered endings, segno, coda, Fine, D.C. and D.S.,
+//! Repeats: repeat barlines, numbered endings, segno, coda, Fine, D.C. and D.S.,
 //! written over the bars (layout.rs draws them) and followed in playback. The MIDI is there once: while the
 //! host plays with the editor open, it's sent back (or on) at the end of a bar that says so (`Follow`, each
 //! frame: frame.rs), in the order `order` works out.

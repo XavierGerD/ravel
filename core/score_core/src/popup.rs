@@ -1,5 +1,5 @@
 //! A popup menu as REAPER's gfx.showmenu takes it, read into a tree, for a native menu that answers
-//! as gfx.showmenu does (the score view's ScoreView_ShowMenu, HOSTS.md phase 5 step 1).
+//! as gfx.showmenu does (the score view's ScoreView_ShowMenu).
 //!
 //! The text: items separated by `|`. An empty item is a separator. An item's leading characters
 //! say more: `#` grayed, `!` checked, `<` the last item of the submenu it's in. An item starting

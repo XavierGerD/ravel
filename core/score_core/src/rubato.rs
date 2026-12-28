@@ -1,4 +1,4 @@
-//! Recorded rubato (ROADMAP 34), ported from score/rubato.lua (docs/HOSTS.md, phase 1): a
+//! Recorded rubato, ported from score/rubato.lua: a
 //! passage played in free time, matched to the score, gives the tempo the passage should follow.
 //! It must give what the Lua gives, number for number: the same steps in the same order, ties
 //! broken the same way (tests/test_rubato_core.py compares them).

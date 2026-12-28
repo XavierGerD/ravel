@@ -1,4 +1,4 @@
-//! What an action asks before it's done (docs/HOSTS.md phase 7 step 5, its first chunk; was Score
+//! What an action asks before it's done (was Score
 //! Editor.lua's PV.act's ask and confirm, PV.input's on_ok and PV.ask's on_yes): something typed (its
 //! answer's ask: the dialog in the view, view_dialog.rs) or a yes (its confirm: the banner's question,
 //! messages.rs). The core puts it to the user and keeps with it the act it's for and that act's facts;

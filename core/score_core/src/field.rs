@@ -1,5 +1,5 @@
-//! A text field typed into in the view (Score Editor.lua's dialogs, PV.input: docs/HOSTS.md phase
-//! 5 step 1, in place of REAPER's GetUserInputs; drawn by the editor, so the same in any host and on
+//! A text field typed into in the view (Score Editor.lua's dialogs, PV.input,
+//! in place of REAPER's GetUserInputs; drawn by the editor, so the same in any host and on
 //! any platform): what a key does to the field. The Lua gives the field's text (its UTF-8 as hex),
 //! its caret and the selection's other end (the anchor; the same as the caret when nothing is
 //! selected), both counted in characters, and the key (gfx.getchar's code: a character, a special

@@ -1,5 +1,5 @@
 //! MIDI profiles' files (score/profiles.lua's P.list, P.exists, P.save, P.create, P.duplicate,
-//! P.rename, P.delete, ported: docs/HOSTS.md, phase 2): the editor's own folder (read-only) and
+//! P.rename, P.delete, ported): the editor's own folder (read-only) and
 //! the user's, each profile a `.json` file named after it. The same files, names, order and
 //! messages as the Lua's, so MIDI Setup reads the same either way (tests/test_profiles_core.py
 //! compares them). Plain files: no DAW in it; the folders are the caller's (the user's is in

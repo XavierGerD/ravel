@@ -1,5 +1,5 @@
-//! What a rebuild lays the score out with besides its inputs and bars (docs/HOSTS.md phase 7
-//! step 3, the layout's group): the model's options (the score's key, kept with the project or
+//! What a rebuild lays the score out with besides its inputs and bars:
+//! the model's options (the score's key, kept with the project or
 //! worked out from the notes; the key changes; whether the notes are written pitch; one piece of
 //! a tied note selected on its own), the layout's (the tempo markings, the bars resized by hand,
 //! the room below a staff by hand, the default gaps, the bar numbers, each staff's room as first

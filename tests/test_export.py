@@ -1,5 +1,5 @@
 """The score's pages exported (Score tab > Export: SVG; PDF or PNG pages with the macOS extension), done by
-the core (docs/HOSTS.md phase 7 step 3, the actions' nineteenth group; score_core/src/export.rs): what
+the core (score_core/src/export.rs): what
 REAPER's dialog asks and offers, what's typed in it done, the files written, the user told."""
 import os
 import sys

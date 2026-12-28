@@ -1,4 +1,4 @@
-//! Page mode's formatting tools (docs/HOSTS.md, phase 5: the editor's tools), from Score
+//! Page mode's formatting tools (the editor's tools), from Score
 //! Editor.lua: Make into system and Make into page, a break put or removed, Clear formatting, Hide
 //! empty staves, the staves a line hides shown again one by one or all, and the older projects'
 //! room over lines hiding staves let go once. On the core's own layout and pages and its staves'

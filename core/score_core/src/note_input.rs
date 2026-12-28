@@ -1,4 +1,4 @@
-//! Note input's grid and pitches (phase 5; was Score Editor.lua's note_at, snap_step and the like):
+//! Note input's grid and pitches (was Score Editor.lua's note_at, snap_step and the like):
 //! the grid the mouse and the caret snap to, the length of the value being entered (its dots, a
 //! tuplet's grid), a letter's pitch, and where a note entered at the mouse goes, with its ghost (its
 //! head, its dots' space, its ledger lines, its name), on the editor's state and the score laid out

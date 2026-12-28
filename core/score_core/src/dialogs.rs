@@ -1,10 +1,10 @@
-//! What the editor shows under its toolbar, over the score (Score Editor.lua, HOSTS.md phase 5): a
+//! What the editor shows under its toolbar, over the score (Score Editor.lua): a
 //! banner (a message with its OK, a question with its yes and Cancel, recording rubato's) and a
 //! dialog in the view (PV.input: its title with OK and Cancel, a row to each field, the problem its
 //! OK answered). Here their layout and drawing as shapes (colours by name: paint.rs's; "mix:a:b:t"
 //! a colour between two of the theme's, t of the way, "divider" the theme's divider amount), what
 //! can be clicked, and the character a press in a field puts the caret before. Typing into a field
-//! is field.rs's. And the notices over the score (PV.notices, phase 6 step 16): the note input's
+//! is field.rs's. And the notices over the score (PV.notices): the note input's
 //! hint at the mouse, that a newer version was installed, recording rubato's banners or a short
 //! notice, a message where the score would be, the zoom.
 

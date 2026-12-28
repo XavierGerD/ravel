@@ -32,8 +32,7 @@ def session(resource):
 
 with tempfile.TemporaryDirectory() as tmp:
     lua = session(tmp)
-    # (JSON itself: the core's, profiles.rs and its tests, since the Lua's encode and decode went:
-    # docs/HOSTS.md phase 6 step 5)
+    # (JSON itself: the core's, profiles.rs and its tests, since the Lua's encode and decode went)
     # a profile from scratch: saved as a file of its own, every marking None
     made = to_py(lua.eval('{ P.create("  Spitfire Strings ") }'))
     path = Path(tmp) / "ScoreEditor" / "MIDI Profiles" / "Spitfire Strings.json"

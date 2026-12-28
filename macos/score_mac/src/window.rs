@@ -1,4 +1,4 @@
-//! The editor's window on macOS (docs/HOSTS.md phase 7 step 5), as score_view's editor_window.rs is
+//! The editor's window on macOS, as score_view's editor_window.rs is
 //! Windows': ScoreView_Window's ops and its answer, the mouse and the keys between two frames, and the
 //! popup menus. What's AppKit's is hosts/reaper/extension/score_window.m's: the window itself (`Hooks`), and the
 //! events, handed here as they come (score_mac_press...).

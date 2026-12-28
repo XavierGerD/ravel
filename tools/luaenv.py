@@ -1,7 +1,7 @@
 """Run the Score Editor and its tests' Lua outside REAPER (Lua 5.4 via lupa): the fake REAPER
 (tests/mock_reaper.lua) has the native core's ScoreCore_* functions (MOCK_CORE), loaded with ctypes: on Windows
-from the view's DLL (hosts/reaper/score_view, built), elsewhere from REAPER's host's (hosts/reaper/reaper_host, built:
-docs/HOSTS.md, phase 0); and the core has the fake REAPER's, the window's side of the extension among them
+from the view's DLL (hosts/reaper/score_view, built), elsewhere from REAPER's host's (hosts/reaper/reaper_host, built);
+and the core has the fake REAPER's, the window's side of the extension among them
 (HOST_TYPES, _HOST_FUNCS)."""
 import ctypes
 import os
@@ -65,7 +65,7 @@ def core_dll():
     return _dll
 
 
-# ---- the host (core/score_host, HOSTS.md phase 2): REAPER's functions as the core calls them,
+# ---- the host (core/score_host): REAPER's functions as the core calls them,
 # here the fake REAPER's (tests/mock_reaper.lua), so the Rust and the Lua read and write one fake
 # project. A pointer REAPER would hand over (a take) is a handle: a number for each Lua object.
 GET_FUNC = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_char_p)
@@ -884,7 +884,7 @@ def core_functions(lua):
     dll = core_dll()
     dll.ScoreCore_Reset()
     dll.ScoreCore_SetFonts(1)                    # (text measured as the fake REAPER does)
-    dll.ScoreCore_SetHost(host_get_func(lua))    # (the fake REAPER's functions: HOSTS.md phase 2)
+    dll.ScoreCore_SetHost(host_get_func(lua))    # (the fake REAPER's functions)
     handle, _ = handles(lua)
     base = int(lua.eval("__HANDLES.base"))
     t = lua.table()
@@ -917,7 +917,7 @@ def runtime():
     lua.execute(f'package.path = [[{tests}/?.lua;]] .. package.path')
     lua.globals().MOCK_CORE = lambda: core_functions(lua)
     # (SCORE_LANES=1: ExtState ScoreEditor/notation_lanes on, the notation lanes read where a take
-    # has them: MIDI_PROFILES.md, phase 2)
+    # has them)
     if os.environ.get("SCORE_LANES") == "1":
         lua.globals().MOCK_LANES = True
     # (SCORE_LINK=off|push|pull: the project's Link mode where a test sets none; Bidirectional else)

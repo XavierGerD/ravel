@@ -1,5 +1,5 @@
 //! Instrument Setup and its MIDI Setup (Score tab): the two table dialogs drawn over the score
-//! (Score Editor.lua's PV.setup_draw and PV.midi_draw, HOSTS.md phase 5). Each is a panel in the
+//! (Score Editor.lua's PV.setup_draw and PV.midi_draw). Each is a panel in the
 //! middle of the score's area, the score dimmed behind it: a title, column titles, rows of cells
 //! (some a group's title), scrolled when they don't fit, a hint and Done at its foot; MIDI Setup
 //! has its profile's button under its title. Here: its layout, its drawing as shapes (colours by

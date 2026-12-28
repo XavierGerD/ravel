@@ -6,7 +6,7 @@ changes, velocity). The first DAW is REAPER, plus Standard MIDI Files, which wor
 Everything above the DAW adapter stays DAW-agnostic, and nothing reaches into MuseScore's
 internals.
 
-The REAPER Score Editor (`ReaperTools/ReaperScoreEditor`, its `MIDI_PROFILES.md`) is a reference
+The REAPER Score Editor (`ReaperTools/ReaperScoreEditor`) is a reference
 for the idea only: profiles, the Link mode, generated vs adjusted vs playback-only MIDI. No code is
 carried over.
 

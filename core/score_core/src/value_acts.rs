@@ -1,4 +1,4 @@
-//! How long the selected notes are (docs/HOSTS.md phase 7 step 3, the actions' fifth group; was
+//! How long the selected notes are (was
 //! Score Editor.lua's set_value and toggle_tie and its tuplet key, and edit.lua's E.set_duration,
 //! E.set_piece_duration, E.tie, E.untie, E.make_tuplet): their value (a tied note's piece's, when one
 //! is selected on its own) and its dots, tied to what follows or untied, made a tuplet. Through

@@ -1,5 +1,5 @@
--- MIDI profiles (MIDI_PROFILES.md) as the tests make and change them, through the core's calls (the
--- script has no use for these since MIDI Setup is the core's: docs/HOSTS.md phase 7; was
+-- MIDI profiles as the tests make and change them, through the core's calls (the
+-- script has no use for these since MIDI Setup is the core's; was
 -- score/profiles.lua): how an instrument's markings are written to MIDI, one rule per marking. JSON
 -- files, one per profile: the editor's own, read-only, and the user's (score_reads.lua has their folders).
 local P = {}
@@ -17,8 +17,8 @@ P.FACTORY_DIR = LN.FACTORY_DIR
 --   shorten { length } (staccato, staccatissimo: the notes played that percent of their written
 --   length; Sample's also keep their lane, cc and value, as its encoding)
 -- and on a dynamics row: velocity, cc_velocity (both); fp's cc also `after`, a hairpin's `ramp`.
--- What a profile's rules are, in Rust (core/score_core/src/midi_rules.rs; docs/HOSTS.md phase
--- 6 step 21, the Lua's own gone since 2026-12-11): the markings by group with their labels and
+-- What a profile's rules are, in Rust (core/score_core/src/midi_rules.rs,
+-- the Lua's own gone since 2026-12-11): the markings by group with their labels and
 -- types, a rule as shown, what a rule of a type asks for and what was typed read as one, the
 -- notes by name, MIDI Setup's rows and warnings. P.rules(of, args): its answer for `of` (args as
 -- midi_rules::run_lua takes them), e.g.
@@ -33,9 +33,9 @@ end
 
 -------------------------------------------------------------------------------- the files --
 -- The profiles' JSON and files in Rust (core/score_core/src/profiles.rs and profile_files.rs:
--- ScoreCore_ProfileFromJson, ScoreCore_ProfileToJson, ScoreCore_ProfileFiles; docs/HOSTS.md
--- phases 1 and 2): the files, names, order and messages the Lua's had (its own gone since
--- 2026-12-11, phase 6). A NUL byte can't cross into the core: text holding one isn't a profile,
+-- ScoreCore_ProfileFromJson, ScoreCore_ProfileToJson, ScoreCore_ProfileFiles):
+-- the files, names, order and messages the Lua's had (its own gone since
+-- 2026-12-11). A NUL byte can't cross into the core: text holding one isn't a profile,
 -- and a name holding one is refused.
 
 P.dir = LN.profile_dir

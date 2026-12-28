@@ -1,5 +1,5 @@
 //! The notes' selection set and read (score/edit.lua's E.selected, E.select, E.keep_chord_note,
-//! E.toggle_select, E.clear_selection), stage 3's selection step (docs/HOSTS.md): on a take's
+//! E.toggle_select, E.clear_selection): on a take's
 //! stage where an edit has one (notes.rs: the Lua makes it first, as its own calls would, its
 //! notation lanes' view touched), else on the take itself through the host, as edit.lua's
 //! `reaper` table does: its selected notes enumerated, each note read as it's asked for.

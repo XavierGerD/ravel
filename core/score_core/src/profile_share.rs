@@ -1,4 +1,4 @@
-//! MIDI profiles taken from one computer to another (docs/MIDI_PROFILES.md): one of them written to a file of its
+//! MIDI profiles taken from one computer to another: one of them written to a file of its
 //! own, or all the user's in one with the profile each of the project's instruments has; and such a file read in: its
 //! profiles added, those here already brought up to date (every instrument on one played by it again), the
 //! instruments of the same names given theirs.
