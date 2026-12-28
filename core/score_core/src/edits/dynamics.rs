@@ -219,6 +219,16 @@ fn apply_velocities(h: &dyn Host, env: &mut dyn Env, ctx: &Ctx, takes: &[Clip], 
     let pts: Vec<(f64, i32, i32)> = shaped(h, env, clip, cc, chan2).into_iter().map(|(_, ppq, v, s)| (ppq, v, s)).collect();
     let (p1, p2) = (ppq_of(h, clip, qn1)?, ppq_of(h, clip, qn2)?);
     let stop = pts.iter().find(|p| p.0 > p2 + 0.5).map_or(f64::INFINITY, |p| p.0);
+    velocities(h, env, clip, cc, p1, stop, chan2);
+    Ok(())
+}
+/// follow_all(): every note of a take whose notes follow the dynamics given the level in force where it starts, as
+/// apply_velocities does (its MIDI rendered again through such a profile: take_acts.rs's render_tracks)
+pub fn follow_all(h: &dyn Host, env: &mut dyn Env, clip: Clip) { velocities(h, env, clip, CC_DYNAMICS, f64::NEG_INFINITY, f64::INFINITY, false) }
+/// the notes of take clip starting from ppq p1 to before stop given the level of the dynamics lane `cc` in force there
+/// (chan2: voice 2's lane, its notes only), as apply_velocities says
+fn velocities(h: &dyn Host, env: &mut dyn Env, clip: Clip, cc: i32, p1: f64, stop: f64, chan2: bool) {
+    let pts: Vec<(f64, i32, i32)> = shaped(h, env, clip, cc, chan2).into_iter().map(|(_, ppq, v, s)| (ppq, v, s)).collect();
     let other: Vec<(f64, i32, i32)> = shaped(h, env, clip, cc, !chan2).into_iter().map(|(_, ppq, v, s)| (ppq, v, s)).collect();
     let (one, two) = if chan2 { (&other, &pts) } else { (&pts, &other) };
     let v2 = voice2_of(h, clip);
@@ -236,7 +246,6 @@ fn apply_velocities(h: &dyn Host, env: &mut dyn Env, ctx: &Ctx, takes: &[Clip], 
             }
         }
     }
-    Ok(())
 }
 /// apply_all(): the velocities of take t and of the hands' takes written (mirror's)
 #[allow(clippy::too_many_arguments)]

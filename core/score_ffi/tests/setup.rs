@@ -118,6 +118,7 @@ fn a_profile_of_the_user_s() {
     assert!(file("My Strings").is_file());
     assert_eq!((shown(&s).as_str(), profile_of(&s, 2).as_str()), ("My Strings", "My Strings"), "shown, the instrument's");
     assert!(strings(&s).iter().filter(|x| *x == "None").count() >= 10, "every rule none");
+    s.keys(&[ESC, ESC, ENTER]);                              // (closed: what it asks, OK)
     drop(s);
 
     // read back from its file; a rule's type picked asks for what it needs
@@ -149,6 +150,7 @@ fn a_profile_of_the_user_s() {
     let t = strings(&s);
     assert!(t.contains(&"My Strings *".to_string()) && t.iter().filter(|x| *x == "None").count() == 3, "the instrument's, no other's: {t:?}");
     assert_eq!([1, 3, 4].map(|t| profile_of(&s, t)), ["", "", ""]);
+    s.keys(&[ESC, ENTER]);
     drop(s);
 
     // found by its name, case aside
@@ -215,4 +217,67 @@ fn nothing_of_it_is_drawn_when_closed() {
     let _one = alone();
     let s = Session::new(orchestra());
     assert!(!s.ops().iter().any(|o| o.is(Kind::Text) && o.s == "Instrument Setup"));
+}
+
+/// what's changed in the Setups reaches the MIDI only as Instrument Setup closes, asked first: OK rewrites the instruments
+/// it reaches (a profile playing the dynamics by velocity: each note's velocity the dynamic in force); Cancel puts the
+/// profiles and the instruments' choices back as they were. Nothing that reaches no MIDI asks
+#[test]
+fn the_midi_rewritten_as_it_closes_asked_first() {
+    let _one = alone();
+    let (res, dir) = resources("rewrite");
+    std::fs::create_dir_all(&dir).unwrap();
+    let profile = |name: &str, source: Value| std::fs::write(dir.join(format!("{name}.json")), json!({ "format": "ScoreEditor MIDI profile",
+        "name": name, "version": 1, "rules": { "dyn_source": source, "pp": { "type": "cc", "cc": 11, "value": 33 } } }).to_string()).unwrap();
+    profile("Bowed", json!({ "type": "cc", "cc": 11 }));
+    profile("Struck", json!({ "type": "cc_velocity", "cc": 11 }));
+    let mut p = on_profile("Bowed");
+    for n in p.tracks.iter_mut().flat_map(|t| &mut t.items).flat_map(|i| &mut i.notes) { n.sel = false }   // (a dynamic on the row, not on notes)
+    let s = Session::with(p, |w, _| w.resources = res.to_str().unwrap().into());
+    s.idle(3);
+    s.sel(json!({ "op": "dyn_span", "staff": 2, "t1": 0, "t2": 0, "voice": 1 }));
+    s.act("dynamic", json!({ "name": "pp" }));
+    s.idle(1);
+    let vels = |s: &Session| s.notes_of(2).iter().map(|n| n.vel).collect::<Vec<_>>();
+    assert!(s.ccs_of(2, 11).iter().any(|c| c.v == 33) && vels(&s) == [96; 4], "the dynamics by CC: the violas' pp a CC, their velocities as they were");
+
+    open(&s);
+    s.keys(&[ESC]);
+    assert!(s.st()["setup"].is_null() && s.said().is_none(), "nothing changed: closed, nothing asked");
+
+    open(&s);
+    midi_setup(&s);
+    profile_menu(&s, "Struck", "");
+    assert_eq!((profile_of(&s, 2).as_str(), vels(&s)), ("Struck", vec![96; 4]), "picked (the dynamics by velocity too): the instrument's, its MIDI not yet");
+    s.keys(&[ESC]);
+    press(&s, &modal(&s).into_iter().find(|o| o.s == "Done").expect("Done"));
+    let asked = s.said().unwrap_or_default();
+    assert!(asked.starts_with("Ravel is about to rewrite the MIDI of 1 instrument (Violas)") && !s.st()["setup"].is_null(), "Done: asked, still open: {asked}");
+    assert_eq!(vels(&s), [96; 4]);
+    s.keys(&[ENTER]);
+    assert!(s.st()["setup"].is_null() && s.said().is_none(), "OK: closed");
+    assert_eq!((profile_of(&s, 2).as_str(), vels(&s)), ("Struck", vec![33; 4]), "...the violas' MIDI rewritten: pp's velocity on every note");
+
+    open(&s);
+    midi_setup(&s);
+    profile_menu(&s, "New profile...", "Mine");
+    assert!(dir.join("Mine.json").is_file() && profile_of(&s, 2) == "Mine");
+    s.keys(&[ESC, ESC]);
+    assert!(s.said().is_some_and(|t| t.contains("(Violas)")) && !s.st()["setup"].is_null(), "Esc: asked too");
+    s.keys(&[ESC]);
+    assert!(s.st()["setup"].is_null() && s.said().is_none(), "Cancel: closed");
+    assert_eq!((files(&dir), profile_of(&s, 2), vels(&s)), (vec!["Bowed.json".to_string(), "Struck.json".to_string()], "Struck".to_string(), vec![33; 4]),
+               "...the profile made gone, the violas' back on theirs, their MIDI as it was");
+
+    // the editor's window closed with it open: as Cancel (nothing rewritten that wasn't OK'd, nothing left that would be), but
+    // the profile made kept: only Cancel takes one away
+    open(&s);
+    midi_setup(&s);
+    profile_menu(&s, "New profile...", "Left");
+    assert!(dir.join("Left.json").is_file());
+    let violas = s.track(2);
+    let h = s.h;
+    drop(s);
+    assert_eq!((files(&dir), h.track_get(violas, &format!("{EXT}midi_profile")).unwrap_or_default()),
+               (vec!["Bowed.json".to_string(), "Left.json".to_string(), "Struck.json".to_string()], "Struck".to_string()));
 }

@@ -153,7 +153,7 @@ impl Edits<'_> {
         on.sort_by_key(|t| t.0 as usize);
         on.dedup();
         self.desk.act().ed.midi_setup_top();
-        self.render_tracks(&on)?;
+        self.rewrite(&on)?;
         Ok(true)
     }
     fn said(&mut self, what: &str) -> Result<bool, String> { let a = self.desk.act(); a.ed.notice(what, 6.0, a.h.now()); Ok(false) }

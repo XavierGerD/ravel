@@ -26,6 +26,7 @@ use crate::radial_view;
 use crate::scrollbars;
 use crate::select_acts;
 use crate::setup_view;
+use crate::setup_acts;
 use crate::export_panel;
 
 /// whether an act's answer has something for the window's side to do: the score read again or laid out,
@@ -145,9 +146,12 @@ impl Mouse<'_> {
     /// Instrument Setup, MIDI Setup over it: a cell, a button of the banner over them
     fn setup(&mut self) -> Result<(), String> {
         let (x, y, left, wheel) = (self.x, self.y, self.left(), self.num("wheel"));
+        let was = self.ed().setup.clone();
         match self.ed().setup_mouse(x, y, left, wheel) {
             setup_view::Act::Banner(id) => self.banner(&id),
             setup_view::Act::Cell(which, row, col) => self.act("setup_cell", json!({ "which": which, "row": row, "col": col })),
+            // (Done: what was changed in it may ask first)
+            setup_view::Act::Closed("setup") => setup_acts::closed(self.desk, was).map(|_| ()),
             _ => Ok(()),
         }
     }

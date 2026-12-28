@@ -14,13 +14,14 @@ use score_host::{Host, Track};
 use serde_json::{json, Value};
 
 use crate::actions::{int, text};
+use crate::asks::Asked;
 use crate::bar_acts::typed;
 use crate::desk::{Desk, Edits};
 use crate::menu_acts::field;
 use crate::menus::{CLEF_CHOICES, STAFF_CLEFS};
 use crate::profile_files::{self, Listed};
 use crate::profiles::{self, Profile};
-use crate::setup_view::Warned;
+use crate::setup_view::{Base, Setup, Warned};
 use crate::undo::TRACKS;
 use crate::drums::{self, Drum, DrumMap};
 use crate::{keyswitch, midi_rules, codes, theory, track, tracks};
@@ -320,12 +321,96 @@ impl Edits<'_> {
         (0..h.track_count().unwrap_or(0)).filter_map(|i| h.track_at(i))
             .filter(|&t| kept(h, t, "midi_profile").is_some_and(|n| n.eq_ignore_ascii_case(name))).collect()
     }
-    /// the instrument given a profile (empty: none), its MIDI rendered again through it
+    /// the instrument given a profile (empty: none), its MIDI rendered again through it (rewrite)
     fn play_by(&mut self, t: Track, name: &[u8]) -> Result<bool, String> {
         self.desk.act().ed.midi_setup_top();
         let all = self.instrument(t);
         self.keep(&all, "midi_profile", name);
-        self.render_tracks(&all)?;
+        self.rewrite(&all)?;
+        Ok(true)
+    }
+
+    // ---- what reaches the MIDI: once Instrument Setup closes ----
+
+    /// these instruments' MIDI rendered again through their profiles: now, or, while Instrument Setup is open with
+    /// what it found as it opened, once it closes (closed). Whether the score is to be read again
+    pub(crate) fn rewrite(&mut self, tracks: &[Track]) -> Result<bool, String> {
+        if self.desk.act().ed.setup.as_ref().is_some_and(|s| s.base.is_some()) { return Ok(!tracks.is_empty()) }
+        self.render_tracks(tracks)
+    }
+    /// what Instrument Setup finds as it opens: each track's profile and how it renders, the user's profile files
+    fn base(&mut self) -> Base {
+        let h = self.desk.act().h;
+        let named: Vec<(String, Option<String>)> = (0..h.track_count().unwrap_or(0)).filter_map(|i| h.track_at(i))
+            .filter_map(|t| Some((h.track_guid(t)?, kept(h, t, "midi_profile")))).collect();
+        let (_, dir) = self.desk.profile_dirs();
+        let profiles = self.desk.profiles();
+        let tracks = named.into_iter().map(|(g, name)| { let r = profiles.rendering(name.as_deref()); (g, name, r) }).collect();
+        Base { tracks, files: profile_files::snapshot(&dir), dir }
+    }
+    /// the tracks with MIDI whose markings render otherwise than they did as Instrument Setup opened (none with
+    /// the notation lanes off: their MIDI isn't written from them)
+    fn reached(&mut self, base: &Base) -> Vec<Track> {
+        if !self.desk.lanes_on() { return Vec::new() }
+        let h = self.desk.act().h;
+        let now: Vec<(Track, String, Option<String>)> = (0..h.track_count().unwrap_or(0)).filter_map(|i| h.track_at(i))
+            .filter(|&t| !h.track_clips(t).is_empty())
+            .filter_map(|t| Some((t, h.track_guid(t)?, kept(h, t, "midi_profile")))).collect();
+        let profiles = self.desk.profiles();
+        now.into_iter().filter(|(_, g, name)| base.tracks.iter().find(|b| &b.0 == g).is_some_and(|b| b.2 != profiles.rendering(name.as_deref())))
+            .map(|e| e.0).collect()
+    }
+    /// Instrument Setup closed (`was`: it as it was open): when what was changed in it renders some instruments'
+    /// markings otherwise, it's open again and asks first: OK rewrites their MIDI (setup_apply), Cancel puts the
+    /// profiles and the instruments' choices back as they were (setup_discard). Whether it asks
+    fn closed(&mut self, was: Option<Setup>) -> Result<bool, String> {
+        let Some(base) = was.as_ref().and_then(|s| s.base.clone()) else { return Ok(false) };
+        let tracks = self.reached(&base);
+        if tracks.is_empty() { return Ok(false) }
+        let h = self.desk.act().h;
+        let names: Vec<String> = tracks.iter().map(|&t| titled(&name_of(h, t)).to_string()).collect();
+        let which = if names.len() == 1 { format!("1 instrument ({})", names[0]) } else { format!("{} instruments ({})", names.len(), names.join(", ")) };
+        let ed = self.desk.act().ed;
+        let mut again = was.unwrap_or_default();
+        again.table.down = true;                     // (the press on Done that closed it, if it's held: not one again)
+        ed.reopen_setup(again);
+        let asked = |act: &str| Some(Asked { act: act.into(), facts: json!({}) });
+        ed.ask_or(&format!("Ravel is about to rewrite the MIDI of {which} through the MIDI profiles changed. OK applies the changes; Cancel discards them."),
+                  "OK", asked("setup_apply"), asked("setup_discard"));
+        Ok(true)
+    }
+    /// OK to that: the instruments reached rendered again through their profiles, Instrument Setup closed
+    fn setup_apply(&mut self) -> Result<bool, String> {
+        let base = self.desk.act().ed.setup.as_ref().and_then(|s| s.base.clone());
+        let tracks = base.map(|b| self.reached(&b)).unwrap_or_default();
+        self.desk.act().ed.close_setup();
+        if tracks.is_empty() { return Ok(false) }
+        self.render_tracks(&tracks)
+    }
+    /// the editor's window closed with Instrument Setup open: as if it were closed and what it asks were cancelled
+    /// (no OK: nothing rewritten, nor anything left changed that would be), but the profiles made in it kept: only
+    /// Cancel takes them away
+    pub(crate) fn setup_left(&mut self) -> Result<(), String> {
+        let Some(base) = self.desk.act().ed.setup.as_ref().and_then(|s| s.base.clone()) else { return Ok(()) };
+        if self.reached(&base).is_empty() { self.desk.act().ed.close_setup() } else { self.discard(false)?; }
+        Ok(())
+    }
+    /// Cancel: the user's profile files and each track's profile as Instrument Setup found them, Instrument Setup closed
+    fn setup_discard(&mut self) -> Result<bool, String> { self.discard(true) }
+    /// ...the profiles made in it taken away too, or not (made)
+    fn discard(&mut self, made: bool) -> Result<bool, String> {
+        let base = self.desk.act().ed.setup.as_ref().and_then(|s| s.base.clone());
+        self.desk.act().ed.close_setup();
+        let Some(base) = base else { return Ok(false) };
+        let restored = profile_files::restore(&base.dir, &base.files, made);
+        self.desk.profiles_changed();
+        let h = self.desk.act().h;
+        let back: Vec<(Track, Option<String>)> = (0..h.track_count().unwrap_or(0)).filter_map(|i| h.track_at(i)).filter_map(|t| {
+            let was = &base.tracks.iter().find(|b| Some(&b.0) == h.track_guid(t).as_ref())?.1;
+            (kept(h, t, "midi_profile") != *was).then(|| (t, was.clone()))
+        }).collect();
+        for (t, name) in back { self.keep(&[t], "midi_profile", name.as_deref().unwrap_or("").as_bytes()) }
+        if let Err(e) = restored { return self.say_box(&e) }
         Ok(true)
     }
 
@@ -522,7 +607,7 @@ impl Edits<'_> {
         let users = self.on_profile(name);
         if self.midi_track().is_some_and(|t| users.contains(&t)) { self.desk.act().ed.midi_setup_top() }
         self.keep(&users, "midi_profile", b"");
-        if !users.is_empty() { self.render_tracks(&users)?; }
+        if !users.is_empty() { self.rewrite(&users)?; }
         Ok(!users.is_empty())
     }
     /// what went wrong, said in the banner
@@ -577,7 +662,7 @@ impl Edits<'_> {
         match set {
             Ok(()) => {
                 let users = self.on_profile(&String::from_utf8_lossy(&l.profile.name));
-                self.render_tracks(&users)
+                self.rewrite(&users)
             }
             Err(e) if op.get("typed").is_some() => self.problem(&e),
             Err(e) => self.say_box(&e),
@@ -723,6 +808,8 @@ impl Edits<'_> {
             "drum_notes" => self.drum_notes(op),
             "drum_add" => self.drum_add(op),
             "drum_look" => self.drum_look(op),
+            "setup_apply" => self.setup_apply(),
+            "setup_discard" => self.setup_discard(),
             _ => return self.share_act(act, op),
         })
     }
@@ -754,14 +841,26 @@ pub fn tables(desk: &mut dyn Desk, op: &Value) -> Result<Vec<(&'static str, Valu
 }
 
 /// a call that draws nothing (setup_view.rs's setup_call): opened, the profiles' files are read again
-/// (changed elsewhere?)
+/// (changed elsewhere?) and what it finds kept; closed by a key, it may ask first (closed)
 pub fn call(desk: &mut dyn Desk, op: &Value) -> Result<Value, String> {
-    if text(op, "op") == Some("open") {
+    let open = text(op, "op") == Some("open");
+    if open {
         desk.profiles_changed();
         desk.act().ed.begin_press(None);             // (the toolbar press that opened it is over)
     }
-    desk.act().ed.setup_call(op)
+    let was = desk.act().ed.setup.clone();
+    let r = desk.act().ed.setup_call(op)?;
+    if open {
+        let b = Edits::new(desk).base();
+        desk.act().ed.setup_base(b);
+    }
+    if r["act"] == "closed" && r["which"] == "setup" && closed(desk, was)? { return Ok(json!({})) }
+    Ok(r)
 }
+
+/// Instrument Setup closed by a key or the mouse (`was`: it as it was open): whether it's open again, asking first
+/// (Edits' closed)
+pub fn closed(desk: &mut dyn Desk, was: Option<Setup>) -> Result<bool, String> { Edits::new(desk).closed(was) }
 
 #[cfg(test)]
 mod tests {
