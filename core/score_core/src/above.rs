@@ -82,23 +82,37 @@ fn shapes(op: &Value, ed: &mut Editor, lay: &Layout, win: Option<&Window>, over:
     let (right, bottom) = win.map_or((0.0, 0.0), |w| scrollbars::edges(ed, w));
     if let Some(w) = win { take(json!({ "draw": scrollbars::draw(ed, w) })) }
     let banner = ed.rubato_banner(Some(lay));
-    let said = ed.said.as_ref();
-    take(dialogs::notices(&at(json!({
-        "hint": over["hint"], "updated": op["updated"], "banner": banner, "notice": ed.notice.as_ref().filter(|_| said.is_none()).map(|x| &x.text),
-        "message": ed.message.as_deref().or((shown && !fonts.has("Leland")).then_some("The Leland music font was not found.")),
-        "gutter": shown, "zoom": ed.sp / ui, "right": right, "bottom": bottom,
-    })), fonts));
+    // (the message or question shown: a card, a popup when it has a title)
+    let said = ed.said.as_ref().filter(|_| ed.recording.is_none() && ed.rubato_result.is_none()).map(|s| {
+        let mut c = json!({ "text": s.text, "buttons": s.buttons() });
+        if let Some(t) = &s.title { c["title"] = json!(t) }
+        c
+    });
+    let message = ed.message.as_deref().or((shown && !fonts.has("Leland")).then_some("The Leland music font was not found.")).filter(|_| !ed.message_seen);
+    // (the notices, the message and the one said, one over another in the middle of the score's room; with a
+    // table open, it over them on its own, and theirs under it not to be pressed)
+    let open = !tables.is_empty();
+    let spec = at(json!({
+        "hint": over["hint"], "updated": op["updated"] == true && !ed.updated_seen, "banner": banner,
+        "notice": ed.notice.as_ref().filter(|_| ed.said.is_none()).map(|x| &x.text), "said": if open { None } else { said.clone() },
+        "message": message, "gutter": shown, "zoom": ed.sp / ui, "right": right, "bottom": bottom,
+    }));
+    let room = dialogs::room(&spec);
+    let mut notices = dialogs::notices(&spec, fonts);
+    let said = match said {
+        Some(mut c) if open => {
+            if let (Value::Object(c), Value::Object(r)) = (&mut c, &room) { c.extend(r.clone()) }
+            Some(dialogs::popup(&c, fonts))
+        }
+        _ => Some(notices["said"].take()).filter(Value::is_object),
+    };
+    if open { notices["buttons"] = json!([]) }
+    take(notices);
     if ed.radial.is_some() { take(json!({ "draw": ed.draw_radial(fonts) })) }
     for (which, t) in &tables { take(if *which == "export" { ed.draw_export(t, fonts)? } else { ed.draw_setup(which, t, fonts)? }) }
     // (over them: a message can be said while one is open)
-    if let Some(s) = ed.said.as_ref().filter(|_| ed.recording.is_none() && ed.rubato_result.is_none()) {
-        match &s.title {
-            // (a popup: in the middle of the score's room, past the scrollbars)
-            Some(t) => take(dialogs::popup(&at(json!({ "title": t, "text": s.text, "buttons": s.buttons(), "w": n("w")? - right, "h": n("h")? - bottom })), fonts)),
-            None => take(dialogs::banner(&at(json!({ "text": s.text, "bg": "accent_900", "fg": "accent_100", "buttons": s.buttons() })), fonts)),
-        }
-    }
-    if ed.dialog.is_some() { take(ed.draw_dialog(&place, fonts)) }
+    if let Some(r) = said { take(r) }
+    if ed.dialog.is_some() { take(ed.draw_dialog(&room, fonts)) }
     take(json!({ "draw": over["drag"].take() }));
     ed.banner = buttons;
     Ok(out)
@@ -138,18 +152,43 @@ mod tests {
         e.sp = 9.0;
         e.set_message(Some("No score."));
         e.notice("Copied.", 4.0, None);
-        assert_eq!(over(&ask(&mut e, json!({}))), ["Copied.", "No score.", "Zoom: 9.00"]);
-        assert!(e.banner.is_empty());
+        assert_eq!(over(&ask(&mut e, json!({}))), ["Copied.", "OK", "No score.", "OK", "Zoom: 9.00"], "each with its OK");
+        let ids = |e: &Editor| e.banner.iter().map(|b| b.0.as_str()).collect::<Vec<_>>().join(" ");
+        assert_eq!(ids(&e), "notice_ok message_ok");
+        // (in the middle of the window, no score shown: 0 to 900 across, the toolbar's 94 to 600 down)
+        assert!(e.banner.iter().all(|(_, b)| b.x > 450.0 && b.x + b.w < 700.0 && b.y > 94.0 + 150.0 && b.y + b.h < 600.0 - 150.0), "{:?}", e.banner);
         e.ask("Replace it?", "Replace", None);
-        assert_eq!(over(&ask(&mut e, json!({ "updated": true }))),
-                   ["The Score Editor was updated: close it and open it again to use the new version.", "No score.", "Zoom: 9.00",
-                    "Replace it?", "Replace (Enter)", "Cancel (Esc)"], "a message in the notice's place, over the rest");
-        assert_eq!(e.banner.iter().map(|b| b.0.as_str()).collect::<Vec<_>>(), ["said_yes", "said_no"]);
-        assert!(e.banner[0].1.y == 97.0 && e.banner[0].1.x > 80.0);
+        let t = over(&ask(&mut e, json!({ "updated": true })));
+        assert_eq!(t.join(" "), format!("{} OK No score. OK Zoom: 9.00 Replace it? Replace (Enter) Cancel (Esc)", dialogs::UPDATED),
+                   "a message in the notice's place, over the rest");
+        assert_eq!(ids(&e), "updated_ok message_ok said_yes said_no");
+        let y = |id: &str| e.banner.iter().find(|b| b.0 == id).unwrap().1.y;
+        assert!(y("updated_ok") < y("said_yes") && y("said_yes") < y("message_ok") && y("said_yes") == y("said_no"), "one over another: {:?}", e.banner);
         e.answer(false);
         let v = e.version;
         ask(&mut e, json!({}));
-        assert!(e.banner.is_empty() && e.version == v, "gone; drawing it changes nothing to draw again");
+        assert!(ids(&e) == "notice_ok message_ok" && e.version == v, "gone, the notice back; drawing it changes nothing to draw again");
+        // their OKs (mouse_acts.rs's): let go; the same message said again stays gone, another shows
+        e.clear_notice();
+        e.dismiss_message();
+        e.dismiss_updated();
+        assert_eq!(over(&ask(&mut e, json!({ "updated": true }))), ["Zoom: 9.00"]);
+        assert!(e.banner.is_empty());
+        e.set_message(Some("No score."));
+        assert_eq!(over(&ask(&mut e, json!({}))), ["Zoom: 9.00"]);
+        e.set_message(Some("Error: x"));
+        assert_eq!(over(&ask(&mut e, json!({}))), ["Error: x", "OK", "Zoom: 9.00"]);
+    }
+
+    #[test]
+    fn the_dialog_in_the_middle() {
+        let mut e = Editor::default();
+        e.open_dialog("Tempo", vec![("BPM".into(), "120".into(), 0.0)], false, None);
+        ask(&mut e, json!({ "view": { "layout": true, "w": 900, "h": 600, "gutter": 80, "toolbar": 94, "ui": 1 } }));
+        let hits = &e.dialog.as_ref().unwrap().hits;
+        let (ok, field) = (hits.iter().find(|h| h.id == "ok").unwrap(), hits.iter().find(|h| h.id == "field").unwrap());
+        // (past the gutter, 80, under the toolbar, 94)
+        assert!(field.x > 80.0 + 200.0 && ok.x + ok.w < 900.0 - 200.0 && ok.y > 94.0 + 150.0 && field.y + field.h < 600.0 - 150.0, "{hits:?}");
     }
 
     #[test]
@@ -174,8 +213,8 @@ mod tests {
         let mut e = Editor::default();
         e.set_message(Some("No score."));
         let t = ask(&mut e, json!({}));
-        assert!(t.starts_with("W\nC 1.000 1.000 1.000 1.000\nR 0.000 0.000 900.000 600.000\nC 0.300 0.300 0.300 1.000\nT Arial 15.000 0 0 20.000 114.000 "),
-                "no pages: the message on the paper, no palette: {t}");
+        assert!(t.starts_with("W\nC 1.000 1.000 1.000 1.000\nR 0.000 0.000 900.000 600.000\n") && over(&t)[..2] == ["No score.", "OK"],
+                "no pages: the message on the paper, in its card, no palette: {t}");
         assert!(t.ends_with("U\n") && texts(&t).iter().any(|t| t == "Layout"), "the toolbar last");
         // a score shown: the palette under what goes over the score, its paper the pages'
         e.set_message(None);

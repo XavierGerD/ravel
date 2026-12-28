@@ -1,5 +1,5 @@
-//! Messages in a banner under the toolbar (messages.rs, above.rs) until its OK, Enter or Esc (or the next message), the
-//! score usable meanwhile; the text wrapped to the window, its own line breaks kept. What a dialog's entry can't be is
+//! Messages in a card in the middle of the score (messages.rs, above.rs) until its OK, Enter or Esc (or the next message),
+//! the score usable meanwhile; the text wrapped in it, its own line breaks kept. What a dialog's entry can't be is
 //! said in the dialog itself, kept open to fix (the time signature's, the tempo's and the rit.'s: tempo_edits.rs); the
 //! exports' in the banner; a question's yes (Enter) and Cancel (Esc), clicked or typed (a MIDI profile deleted:
 //! asks.rs, setup.rs); the banner over Instrument Setup, its OK clicked there, not what's under it.
@@ -13,6 +13,8 @@ fn session() -> Session { session_with(two()) }
 fn say(s: &Session, op: Value) { let mut op = op; op["id"] = json!(s.id); call!(ScoreCore_EditorSay, op); s.idle(1) }
 fn said(s: &Session) -> Option<String> { s.st()["said"]["text"].as_str().map(String::from) }
 fn drawn(s: &Session) -> Vec<String> { s.idle(1); s.texts().into_iter().map(|o| o.s).collect() }
+/// whether a message is drawn, its lines as wrapped one after another
+fn says(d: &[String], text: &str) -> bool { d.join(" ").contains(text) }
 fn buttons(s: &Session) -> Vec<Value> { s.idle(1); list(&call!(ScoreCore_EditorSay, json!({ "id": s.id, "op": "buttons" }))["buttons"]) }
 fn press(s: &Session, id: &str) -> bool {
     let Some(b) = buttons(s).into_iter().find(|b| b["id"] == id) else { return false };
@@ -49,16 +51,16 @@ fn a_message_and_its_ok() {
     let s = session();
     say(&s, json!({ "op": "say", "text": TIME_SIG }));
     let d = drawn(&s);
-    assert!(d.iter().any(|t| t == TIME_SIG) && d.iter().any(|t| t == "OK"), "the message and its OK drawn");
+    assert!(says(&d, TIME_SIG) && d.iter().any(|t| t == "OK"), "the message and its OK drawn: {d:?}");
     assert!(press(&s, "said_ok"), "its OK, the banner's button");
     let d = drawn(&s);
-    assert!(said(&s).is_none() && !d.iter().any(|t| t == TIME_SIG || t == "OK"), "OK clicked: gone");
+    assert!(said(&s).is_none() && !says(&d, TIME_SIG) && !d.iter().any(|t| t == "OK"), "OK clicked: gone");
     s.type_in("7/8");
     bar_item(&s, "Time signature at bar 1>Other...");
     assert!(s.h.tempo_marker(0).is_some_and(|m| (m.num, m.den) == (7, 8)) && said(&s).is_none(), "the score's clicks as before");
     say(&s, json!({ "op": "say", "text": TIME_SIG }));
     s.keys(&[ENTER]);
-    assert!(said(&s).is_none() && !drawn(&s).iter().any(|t| t == TIME_SIG), "Enter: gone");
+    assert!(said(&s).is_none() && !says(&drawn(&s), TIME_SIG), "Enter: gone");
 }
 
 #[test]
@@ -88,10 +90,13 @@ fn a_long_message_wrapped() {
     say(&s, json!({ "op": "say", "text": long }));
     s.idle(1);
     let ops = s.texts();
-    let lines: Vec<&Op> = ops.iter().filter(|o| !o.s.is_empty() && o.s != "OK" && long.contains(&o.s) && (94.0..200.0).contains(&o.y)).collect();
+    // (its lines: under the toolbar, a few words each)
+    let lines: Vec<&Op> = ops.iter().filter(|o| o.y > 94.0 && o.s.contains(' ') && long.contains(&o.s)).collect();
     let ok = ops.iter().find(|o| o.s == "OK").expect("its OK");
-    assert!(lines.len() >= 2 && lines.iter().map(|o| o.s.as_str()).collect::<Vec<_>>().join(" ") == long && lines.iter().all(|o| o.x + o.w <= 560.0)
-            && ok.x < 560.0 && ok.y <= lines[0].y + 2.0, "every word drawn, within the window: {:?}", lines.iter().map(|o| (&o.s, o.x, o.y)).collect::<Vec<_>>());
+    let last = lines.last().expect("its lines");
+    assert!(lines.len() >= 2 && lines.iter().map(|o| o.s.as_str()).collect::<Vec<_>>().join(" ") == long && lines.iter().all(|o| o.x == lines[0].x && o.x + o.w <= 560.0)
+            && ok.x + ok.w <= 560.0 && ok.y > last.y, "every word drawn, within the window, its OK at its foot: {:?}", lines.iter().map(|o| (&o.s, o.x, o.y)).collect::<Vec<_>>());
+    assert!(lines[0].x > 80.0 && lines[0].y > 94.0 + 100.0 && ok.y < 700.0 - 100.0, "in the middle, not under the toolbar's left: {} {} {}", lines[0].x, lines[0].y, ok.y);
     say(&s, json!({ "op": "say", "text": "A path\n\nThis file already exists." }));
     let d = drawn(&s);
     let at = |t: &str| d.iter().position(|x| x == t);
@@ -157,12 +162,16 @@ fn over_instrument_setup() {
     assert_eq!(problem(&s).as_deref(), Some(TRANS), "a transposition of 2.5: said in its dialog");
     assert!(s.track_data(0, "transposition").is_empty() && s.undo().len() == steps && said(&s).is_none(), "nothing set");
     say(&s, json!({ "op": "say", "text": TRANS }));
-    let order: Vec<String> = drawn(&s).into_iter().filter(|t| t == TRANS || t == "Instrument Setup" || t == "OK").collect();
+    let order: Vec<String> = drawn(&s).into_iter().filter_map(|t| match t.as_str() {
+        "Instrument Setup" | "OK" => Some(t),
+        _ if t.contains(' ') && TRANS.contains(t.as_str()) => Some(TRANS.to_string()),
+        _ => None,
+    }).collect();
     let at = |t: &str| order.iter().position(|x| x == t);
     assert!(at("Instrument Setup").is_some() && at(TRANS) > at("Instrument Setup") && order.last().map(String::as_str) == Some("OK"), "the banner over the setup, with its OK: {order:?}");
     s.win(|w| { w.last_menu.clear(); w.last_input = None });
     assert!(press(&s, "said_ok"));
-    assert!(said(&s).is_none() && !s.st()["setup"].is_null() && s.win(|w| w.last_menu.is_empty() && w.last_input.is_none()) && !drawn(&s).iter().any(|t| t == TRANS),
+    assert!(said(&s).is_none() && !s.st()["setup"].is_null() && s.win(|w| w.last_menu.is_empty() && w.last_input.is_none()) && !says(&drawn(&s), TRANS),
             "its OK clicked: gone, the setup still open, nothing under it clicked");
     say(&s, json!({ "op": "say", "text": "Kept." }));
     let cell = list(&s.st()["setup"]["cells"]).into_iter().find(|c| c["col"] == "clef").expect("a clef cell");

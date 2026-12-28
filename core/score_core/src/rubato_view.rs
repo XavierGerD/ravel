@@ -79,7 +79,7 @@ impl Editor {
                 let bar = lay.map_or(1, |l| l.mticks.iter().rposition(|m| (m.0 as f64) <= at).map_or(1, |i| i + 1));
                 format!("\u{25CF} Record rubato: {} note{}, at bar {}.", r.count, if r.count == 1 { "" } else { "s" }, bar)
             };
-            return Some(json!({ "text": text, "bg": "red_900", "fg": "red",
+            return Some(json!({ "text": text, "bg": "red_900", "fg": "red", "edge": "mix:red_900:red:0.5",
                                 "buttons": [["rb_retry", "Retry"], ["rb_done", "Done (Enter)"], ["rb_cancel", "Cancel (Esc)"]] }));
         }
         self.rubato_result.as_ref().map(|r| {

@@ -39,6 +39,10 @@ macro_rules! editor {
             pub said: Option<crate::messages::Said>,
             pub notice: Option<crate::messages::Notice>,
             pub message: Option<String>,
+            /// the message where the score would be let go by its OK (until another is said), and the notice that a
+            /// newer version was installed by its own (for as long as the editor is open)
+            pub message_seen: bool,
+            pub updated_seen: bool,
             /// Instrument Setup's and MIDI Setup's view (setup_view.rs), the script's PV.setup's
             pub setup: Option<crate::setup_view::Setup>,
             /// the Export panel while it's open (export_panel.rs), and what it said last (opened with next)
@@ -97,7 +101,7 @@ macro_rules! editor {
             pub frame: crate::frame::Frame,
         }
         impl Default for Editor {
-            fn default() -> Self { Editor { $( $name: $default, )* version: 0, passage: None, mark: None, dialog: None, last_dialog: None, said: None, notice: None, message: None, setup: None, export: None, export_choice: Default::default(), video: None, banner: vec![], recording: None, rubato_result: None, others: Default::default(), radial: None, menu: vec![],
+            fn default() -> Self { Editor { $( $name: $default, )* version: 0, passage: None, mark: None, dialog: None, last_dialog: None, said: None, notice: None, message: None, message_seen: false, updated_seen: false, setup: None, export: None, export_choice: Default::default(), video: None, banner: vec![], recording: None, rubato_result: None, others: Default::default(), radial: None, menu: vec![],
                                  ribbon_tab: "layout".into(), ribbon: Default::default(), palette_drawn: None, lyric: None, press: None, hand: None, held: None, lift: None, room: None, clip: None, score_key: None, drag: None, staff_extents: Default::default(), focus: None, playing: Default::default(), frame: Default::default() } }
         }
         impl Editor {

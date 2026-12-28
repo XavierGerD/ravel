@@ -1,12 +1,13 @@
-//! What the editor shows under its toolbar, over the score (Score Editor.lua, HOSTS.md phase 5): a
-//! banner (a message with its OK, a question with its yes and Cancel, recording rubato's) and a
-//! dialog in the view (PV.input: its title with OK and Cancel, a row to each field, the problem its
-//! OK answered). Here their layout and drawing as shapes (colours by name: paint.rs's; "mix:a:b:t"
-//! a colour between two of the theme's, t of the way, "divider" the theme's divider amount), what
-//! can be clicked, and the character a press in a field puts the caret before. Typing into a field
-//! is field.rs's. And the notices over the score (PV.notices, phase 6 step 16): the note input's
-//! hint at the mouse, that a newer version was installed, recording rubato's banners or a short
-//! notice, a message where the score would be, the zoom.
+//! What the editor shows over the score (Score Editor.lua, HOSTS.md phase 5): cards in the middle of
+//! the score's room (a message with its OK, a question with its yes and Cancel, recording rubato's, a
+//! popup with its title) and a dialog in the view, there too (PV.input: its title with OK and Cancel,
+//! a row to each field, the problem its OK answered). Here their layout and drawing as shapes (colours
+//! by name: paint.rs's; "mix:a:b:t" a colour between two of the theme's, t of the way, "divider" the
+//! theme's divider amount), what can be clicked, and the character a press in a field puts the caret
+//! before. Typing into a field is field.rs's. And the notices over the score (PV.notices, phase 6 step
+//! 16): the note input's hint at the mouse, that a newer version was installed, recording rubato's
+//! banners or a short notice, a message where the score would be (each a card in the middle, with its
+//! OK or its own buttons), the zoom. (banner(): a banner under the toolbar, the tests' still.)
 
 use serde_json::{json, Value};
 
@@ -105,64 +106,119 @@ pub fn banner(v: &Value, fonts: &dyn Fonts) -> Value {
     json!({ "draw": pen.out, "buttons": hits })
 }
 
-/// a popup in the middle of the room (JSON: scale, x, y: the room's corner, w, h: its far edges, mouse, title,
-/// text, buttons = { { id, label } }): its title, its text wrapped under it, its buttons at its foot, on the
-/// right. { draw, buttons = { { id, x, y, w, h } } }
-pub fn popup(v: &Value, fonts: &dyn Fonts) -> Value {
-    let mut pen = Pen { out: Vec::new(), fonts, scale: num(v, "scale", 1.0).max(0.01) };
-    let (x0, y0, x1, y1) = (num(v, "x", 0.0), num(v, "y", 0.0), num(v, "w", 800.0), num(v, "h", 600.0));
-    let (mx, my) = mouse(v);
-    let (bg, fg) = ("accent_900", "accent_100");
-    let list: Vec<(String, String)> = v.get("buttons").and_then(Value::as_array).map_or(vec![], |a| a.iter().map(|b| {
-        (b.get(0).and_then(Value::as_str).unwrap_or("").to_owned(), b.get(1).and_then(Value::as_str).unwrap_or("").to_owned())
-    }).collect());
-    let (widths, bw) = buttons(&pen, &list);
-    let bw = bw - pen.p(6.0);                                     // (no room after the last)
-    let (pad, size, tsize) = (pen.p(18.0), pen.p(14.0), pen.p(16.0));
-    let title = text(v, "title");
-    let (tw, th) = fonts.measure("Arial", tsize, true, false, title);
-    // (no wider than 420 points, nor than the room less a margin each side)
-    let most = pen.p(420.0).min(x1 - x0 - 2.0 * pen.p(24.0) - 2.0 * pad).max(pen.p(160.0));
-    let (lines, widest) = pen.wrap(text(v, "text"), most, size);
-    let lh = pen.measure("Ag", size).1;
-    let bh = pen.p(26.0);
-    // (a progress bar under the text: how far, 0 to 1)
-    let progress = v.get("progress").and_then(Value::as_f64).map(|f| f.clamp(0.0, 1.0));
-    let bar = if progress.is_some() { pen.p(8.0) + pen.p(14.0) } else { 0.0 };
-    let inner = widest.max(tw).max(bw).max(pen.p(if progress.is_some() { 360.0 } else { 240.0 }));
-    let (w, h) = (inner + 2.0 * pad, pad + th + pen.p(10.0) + lines.len() as f64 * lh + bar + pen.p(18.0) + bh + pad);
-    let x = (x0 + (x1 - x0 - w) / 2.0).max(x0).floor();
-    let y = (y0 + (y1 - y0 - h) / 2.0).max(y0 + pen.p(8.0)).floor();
-    let r = pen.p(8.0);
-    pen.rrect(x, y, w, h, r, bg, true);
-    pen.rrect(x, y, w, h, r, "accent_700", false);
-    pen.out.push(json!(["text", x + pad, y + pad, title, tsize, "text", "Arial", b'b']));
-    for (i, line) in lines.iter().enumerate() {
-        pen.text(x + pad, y + pad + th + pen.p(10.0) + i as f64 * lh, line, size, fg);
-    }
-    if let Some(f) = progress {
-        let (by, bh) = (y + pad + th + pen.p(10.0) + lines.len() as f64 * lh + pen.p(14.0), pen.p(8.0));
-        pen.rrect(x + pad, by, inner, bh, bh / 2.0, "accent_700", true);
-        if f > 0.0 { pen.rrect(x + pad, by, (inner * f).max(bh), bh, bh / 2.0, "accent_300", true) }
-    }
-    let (mut bx, by) = (x + w - pad - bw, y + h - pad - bh);
-    let mut hits = Vec::new();
-    for (b, bw) in list.iter().zip(widths) {
-        pen.button(&b.1, bx, by, bw, bh, mx >= bx && mx < bx + bw && my >= by && my < by + bh, bg);
-        hits.push(json!({ "id": b.0, "x": bx, "y": by, "w": bw, "h": bh }));
-        bx += bw + pen.p(6.0);
-    }
-    json!({ "draw": pen.out, "buttons": hits })
+/// a card (a popup, a notice, a message...) laid out for a room so wide: its title (empty: no title row), its
+/// text in lines, its buttons and their widths (bw: theirs together), a progress bar (how far, 0 to 1), how
+/// wide inside its padding and its size, its colours; inline: one line with its buttons beside it
+struct Card {
+    title: String, th: f64, lines: Vec<String>, lh: f64,
+    list: Vec<(String, String)>, widths: Vec<f64>, bw: f64,
+    progress: Option<f64>, inline: bool, pad: f64, inner: f64, w: f64, h: f64,
+    bg: String, fg: String, edge: String,
 }
 
-/// a dialog in the view (JSON: scale, x, y: its corner, w: the window's width, mouse, title,
-/// fields = { { label, text, caret, anchor, extra } } (caret, anchor: characters), focus, error):
-/// its title with OK and Cancel beside it, a row to each field (its label, its box: the focused
-/// one's selection and caret), the problem under them. { draw, hits = { { id = "ok" / "cancel" /
+impl Pen<'_> {
+    /// a card's spec (title, text, buttons = { { id, label } }, progress, bg, fg, edge: colours' names; the
+    /// accent's dark ground, its light text, a lighter outline when none) laid out for a room `room` wide: no
+    /// wider than 420 points nor than the room less a margin each side; a short line with no title its buttons
+    /// beside it, else its title, its text wrapped under it, its buttons at its foot
+    fn card(&self, v: &Value, room: f64) -> Card {
+        let colour = |k: &str, d: &str| v.get(k).and_then(Value::as_str).unwrap_or(d).to_owned();
+        let list: Vec<(String, String)> = v.get("buttons").and_then(Value::as_array).map_or(vec![], |a| a.iter().map(|b| {
+            (b.get(0).and_then(Value::as_str).unwrap_or("").to_owned(), b.get(1).and_then(Value::as_str).unwrap_or("").to_owned())
+        }).collect());
+        let (widths, bw) = buttons(self, &list);
+        let bw = (bw - self.p(6.0)).max(0.0);                          // (no room after the last)
+        let (size, tsize, bh) = (self.p(14.0), self.p(16.0), self.p(26.0));
+        let title = text(v, "title").to_owned();
+        let (tw, th) = if title.is_empty() { (0.0, 0.0) } else { self.fonts.measure("Arial", tsize, true, false, &title) };
+        let progress = v.get("progress").and_then(Value::as_f64).map(|f| f.clamp(0.0, 1.0));
+        let said = text(v, "text");
+        let lh = self.measure("Ag", size).1;
+        let pad = self.p(18.0);
+        let most = self.p(420.0).min(room - 2.0 * self.p(24.0) - 2.0 * pad).max(self.p(160.0));
+        let (bg, fg, edge) = (colour("bg", "accent_900"), colour("fg", "accent_100"), colour("edge", "accent_700"));
+        let one = self.measure(said, size).0;
+        let beside = if list.is_empty() { 0.0 } else { self.p(16.0) + bw };
+        if title.is_empty() && progress.is_none() && !said.contains('\n') && one + beside <= most {
+            let pad = self.p(12.0);
+            let inner = one + beside;
+            return Card { title, th, lines: vec![said.to_owned()], lh, list, widths, bw, progress, inline: true, pad, inner,
+                          w: inner + 2.0 * pad, h: 2.0 * pad + lh.max(if bw > 0.0 { bh } else { 0.0 }), bg, fg, edge };
+        }
+        let (lines, widest) = self.wrap(said, most, size);
+        let bar = if progress.is_some() { self.p(8.0) + self.p(14.0) } else { 0.0 };
+        let inner = widest.max(tw).max(bw).max(self.p(if progress.is_some() { 360.0 } else { 240.0 }));
+        let head = if title.is_empty() { 0.0 } else { th + self.p(10.0) };
+        let foot = if list.is_empty() { 0.0 } else { self.p(18.0) + bh };
+        let h = pad + head + lines.len() as f64 * lh + bar + foot + pad;
+        Card { title, th, lines, lh, list, widths, bw, progress, inline: false, pad, inner, w: inner + 2.0 * pad, h, bg, fg, edge }
+    }
+
+    /// a card drawn with its corner at (x, y), the mouse at m: its buttons as hits ({ id, x, y, w, h })
+    fn draw_card(&mut self, c: &Card, x: f64, y: f64, (mx, my): (f64, f64)) -> Vec<Value> {
+        let (r, size, bh) = (self.p(8.0), self.p(14.0), self.p(26.0));
+        self.rrect(x, y, c.w, c.h, r, &c.bg, true);
+        self.rrect(x, y, c.w, c.h, r, &c.edge, false);
+        let (mut bx, by) = if c.inline {
+            self.text(x + c.pad, y + ((c.h - c.lh) / 2.0).floor(), &c.lines[0], size, &c.fg);
+            (x + c.w - c.pad - c.bw, y + ((c.h - bh) / 2.0).floor())
+        } else {
+            let mut ty = y + c.pad;
+            if !c.title.is_empty() {
+                self.out.push(json!(["text", x + c.pad, ty, c.title, self.p(16.0), "text", "Arial", b'b']));
+                ty += c.th + self.p(10.0);
+            }
+            for (i, line) in c.lines.iter().enumerate() { self.text(x + c.pad, ty + i as f64 * c.lh, line, size, &c.fg) }
+            if let Some(f) = c.progress {
+                let (by, bh) = (ty + c.lines.len() as f64 * c.lh + self.p(14.0), self.p(8.0));
+                self.rrect(x + c.pad, by, c.inner, bh, bh / 2.0, "accent_700", true);
+                if f > 0.0 { self.rrect(x + c.pad, by, (c.inner * f).max(bh), bh, bh / 2.0, "accent_300", true) }
+            }
+            (x + c.w - c.pad - c.bw, y + c.h - c.pad - bh)
+        };
+        let mut hits = Vec::new();
+        for (b, &bw) in c.list.iter().zip(&c.widths) {
+            self.button(&b.1, bx, by, bw, bh, mx >= bx && mx < bx + bw && my >= by && my < by + bh, &c.bg);
+            hits.push(json!({ "id": b.0, "x": bx, "y": by, "w": bw, "h": bh }));
+            bx += bw + self.p(6.0);
+        }
+        hits
+    }
+}
+
+/// cards one over another in the middle of the room (JSON: scale, x, y: the room's corner, w, h: its far edges,
+/// mouse), 12 points apart, each by its spec (Pen::card's): each one's { draw, buttons = { { id, x, y, w, h } } }
+pub fn column(v: &Value, cards: &[Value], fonts: &dyn Fonts) -> Vec<Value> {
+    let mut pen = Pen { out: Vec::new(), fonts, scale: num(v, "scale", 1.0).max(0.01) };
+    let (x0, y0, x1, y1) = (num(v, "x", 0.0), num(v, "y", 0.0), num(v, "w", 800.0), num(v, "h", 600.0));
+    let m = mouse(v);
+    let laid: Vec<Card> = cards.iter().map(|c| pen.card(c, x1 - x0)).collect();
+    let gap = pen.p(12.0);
+    let total = laid.iter().map(|c| c.h).sum::<f64>() + gap * laid.len().saturating_sub(1) as f64;
+    let mut y = (y0 + (y1 - y0 - total) / 2.0).max(y0 + pen.p(8.0)).floor();
+    let mut out = Vec::new();
+    for c in &laid {
+        let x = (x0 + (x1 - x0 - c.w) / 2.0).max(x0).floor();
+        let hits = pen.draw_card(c, x, y, m);
+        out.push(json!({ "draw": std::mem::take(&mut pen.out), "buttons": hits }));
+        y = (y + c.h + gap).floor();
+    }
+    out
+}
+
+/// a popup in the middle of the room (JSON: scale, x, y: the room's corner, w, h: its far edges, mouse, title,
+/// text, buttons = { { id, label } }, progress): its title, its text wrapped under it, its buttons at its foot, on
+/// the right (a card: Pen::card's). { draw, buttons = { { id, x, y, w, h } } }
+pub fn popup(v: &Value, fonts: &dyn Fonts) -> Value { column(v, std::slice::from_ref(v), fonts).remove(0) }
+
+/// a dialog in the middle of the room (JSON: scale, x, y: the room's corner, w, h: its far edges (no h: at
+/// its top), mouse, title, fields = { { label, text, caret, anchor, extra } } (caret, anchor: characters),
+/// focus, error): its title with OK and Cancel beside it, a row to each field (its label, its box: the
+/// focused one's selection and caret), the problem under them. { draw, hits = { { id = "ok" / "cancel" /
 /// "field", k, x, y, w, h, tx } } } (tx: where a field's text starts)
 pub fn dialog(v: &Value, fonts: &dyn Fonts) -> Value {
     let mut pen = Pen { out: Vec::new(), fonts, scale: num(v, "scale", 1.0).max(0.01) };
-    let (x0, y0, ww) = (num(v, "x", 0.0), num(v, "y", 0.0), num(v, "w", 800.0));
+    let (left, top, ww) = (num(v, "x", 0.0), num(v, "y", 0.0), num(v, "w", 800.0));
     let (mx, my) = mouse(v);
     let (bg, fg) = ("accent_900", "accent_100");
     let (pad, gap) = (pen.p(12.0), pen.p(10.0));
@@ -178,13 +234,16 @@ pub fn dialog(v: &Value, fonts: &dyn Fonts) -> Value {
         lw = lw.max(pen.measure(text(f, "label"), size).0);
         fw = fw.max(pen.p(220.0 + num(f, "extra", 0.0))).max(pen.measure(text(f, "text"), size).0 + pen.p(16.0));
     }
-    fw = fw.min(pen.p(120.0).max(ww - x0 - 2.0 * pad - lw - gap));
+    fw = fw.min(pen.p(120.0).max(ww - left - 2.0 * pad - lw - gap));
     let title = text(v, "title");
     let inner = (lw + gap + fw).max(pen.measure(title, size).0 + pen.p(20.0) + bw);
     let problem = match v.get("error").and_then(Value::as_str) { Some(e) => pen.wrap(e, inner, size).0, None => vec![] };
     let w = inner + 2.0 * pad;
     let h = row + fields.len() as f64 * row + problem.len() as f64 * th + pen.p(8.0);
+    let x0 = (left + (ww - left - w) / 2.0).max(left).floor();
+    let y0 = (top + (num(v, "h", top + h) - top - h) / 2.0).max(top).floor();
     pen.rect(x0, y0, w, h, bg);
+    pen.frame(x0, y0, w, h, "accent_700");
     pen.text(x0 + pad, y0 + (row - th) / 2.0, title, size, fg);
     let mut hits = Vec::new();
     let mut bx = x0 + w - pad - bw + pen.p(6.0);
@@ -236,20 +295,26 @@ pub fn caret_at(v: &Value, fonts: &dyn Fonts) -> usize {
     best
 }
 
-/// a short notice under the toolbar at y (its text at 14 points, on bg): its height
-fn notice(pen: &mut Pen, x0: f64, y: f64, msg: &str, bg: &str, fg: &str) -> f64 {
-    let size = pen.p(14.0);
-    let (w, h) = pen.measure(msg, size);
-    pen.rect(x0, y, w + pen.p(24.0), h + pen.p(10.0), bg);
-    pen.text(x0 + pen.p(12.0), y + pen.p(5.0), msg, size, fg);
-    h
+/// what the notice that a newer version was installed says
+pub const UPDATED: &str = "The Score Editor was updated: close it and open it again to use the new version.";
+
+/// the room the cards take the middle of (notices()'s JSON, Pen::card's): past the gutter when the score
+/// shows, under the toolbar, short of the scrollbars
+pub fn room(v: &Value) -> Value {
+    let left = if v.get("gutter").and_then(Value::as_bool).unwrap_or(false) { num(v, "x", 0.0) } else { 0.0 };
+    json!({ "scale": num(v, "scale", 1.0), "x": left, "y": num(v, "y", 0.0), "w": num(v, "w", 800.0) - num(v, "right", 0.0),
+            "h": num(v, "h", 600.0) - num(v, "bottom", 0.0), "mouse": v.get("mouse").cloned().unwrap_or(Value::Null) })
 }
 
 /// the notices over the score (JSON: scale, x, y: the score's corner (the gutter's width, the
 /// toolbar's height), w, h: the window's size, mouse; hint: the note input's (its name at the
-/// mouse); updated: a newer version installed; banner: { text, bg, fg, buttons } (recording
-/// rubato's: banner()'s), else notice: a short one's text; message: one where the score would be
-/// (gutter: past the gutter), zoom: the staff space's zoom, right and bottom: the scrollbars' room by it). { draw, buttons } (the banner's)
+/// mouse); updated: a newer version installed; banner: { text, bg, fg, edge, buttons } (recording
+/// rubato's), else notice: a short one's text; said: the message or question shown (a card's spec, drawn
+/// by the caller over what's open over these, its place kept among them); message: one where the score
+/// would be; gutter: the score shown (the room past the gutter), zoom: the staff space's zoom, right and
+/// bottom: the scrollbars' room by it). The notices, the message and the said one are cards one over another
+/// in the middle of the room (column()'s), each with its buttons: the notices and the message an OK
+/// (updated_ok, notice_ok, message_ok). { draw, buttons, said: its { draw, buttons } }
 pub fn notices(v: &Value, fonts: &dyn Fonts) -> Value {
     let mut pen = Pen { out: Vec::new(), fonts, scale: num(v, "scale", 1.0).max(0.01) };
     let (x0, y0, ww, wh) = (num(v, "x", 0.0), num(v, "y", 0.0), num(v, "w", 800.0), num(v, "h", 600.0));
@@ -259,27 +324,21 @@ pub fn notices(v: &Value, fonts: &dyn Fonts) -> Value {
         let (x, y) = (mx + pen.p(14.0), my - pen.p(18.0));
         pen.text(x, y, hint, size, "accent_700");
     }
-    let updated = v.get("updated").and_then(Value::as_bool).unwrap_or(false);
-    let mut top = y0;
-    if updated {
-        let h = notice(&mut pen, x0, y0, "The Score Editor was updated: close it and open it again to use the new version.",
-                       "accent_900", "accent_100");
-        top = y0 + h + pen.p(14.0);
-    }
-    let mut hits = json!([]);
+    let ok = |text: &str, id: &str| json!({ "text": text, "buttons": [[id, "OK"]] });
+    let mut cards = Vec::new();
+    if v.get("updated").and_then(Value::as_bool).unwrap_or(false) { cards.push(ok(UPDATED, "updated_ok")) }
     if let Some(b) = v.get("banner").filter(|b| b.is_object()) {
-        let mut spec = b.clone();
-        for k in ["scale", "x", "y", "w", "mouse"] { spec[k] = v.get(k).cloned().unwrap_or(Value::Null) }
-        let r = banner(&spec, fonts);
-        if let Some(d) = r["draw"].as_array() { pen.out.extend(d.iter().cloned()) }
-        hits = r["buttons"].clone();
+        cards.push(b.clone());
     } else if let Some(n) = v.get("notice").and_then(Value::as_str) {
-        notice(&mut pen, x0, top, n, "accent_900", "accent_100");
+        cards.push(ok(n, "notice_ok"));
     }
-    if let Some(m) = v.get("message").and_then(Value::as_str) {
-        let x = if v.get("gutter").and_then(Value::as_bool).unwrap_or(false) { x0 } else { 0.0 };
-        let size = pen.p(15.0);
-        pen.text(x + pen.p(20.0), y0 + pen.p(20.0), m, size, "grey_30");
+    let said = v.get("said").filter(|s| s.is_object()).map(|s| { cards.push(s.clone()); cards.len() - 1 });
+    if let Some(m) = v.get("message").and_then(Value::as_str) { cards.push(ok(m, "message_ok")) }
+    let (mut hits, mut said_r) = (Vec::new(), Value::Null);
+    for (i, mut r) in column(&room(v), &cards, fonts).into_iter().enumerate() {
+        if Some(i) == said { said_r = r; continue }
+        if let Value::Array(d) = r["draw"].take() { pen.out.extend(d) }
+        if let Value::Array(b) = r["buttons"].take() { hits.extend(b) }
     }
     if let Some(z) = v.get("zoom").and_then(Value::as_f64) {
         let size = pen.p(13.0);
@@ -295,7 +354,7 @@ pub fn notices(v: &Value, fonts: &dyn Fonts) -> Value {
         }
         pen.text(x + pad_x, y + ((h - th) / 2.0).floor(), &label, size, "neutral_300");
     }
-    json!({ "draw": pen.out, "buttons": hits })
+    json!({ "draw": pen.out, "buttons": hits, "said": said_r })
 }
 
 /// the tests' (ScoreCore_Dialogs), by its op, as a Lua chunk: a banner; MIDI Setup's rules
@@ -357,26 +416,54 @@ mod tests {
         assert_eq!(b["y"].as_f64(), Some(33.0));
     }
 
+    /// the cards drawn (their grounds: a card's corners round by 8, a button's by 4): x, y, w, h
+    fn cards(r: &Value) -> Vec<[f64; 4]> {
+        r["draw"].as_array().unwrap().iter().filter(|o| o[0] == "rrect" && o[7] == true && o[5] == 8.0).map(|o| [1, 2, 3, 4].map(|i| o[i].as_f64().unwrap())).collect()
+    }
+    fn button<'a>(r: &'a Value, id: &str) -> &'a Value { r["buttons"].as_array().unwrap().iter().find(|b| b["id"] == id).unwrap() }
+
     #[test]
     fn the_notices() {
         let v = json!({ "scale": 1, "x": 120, "y": 30, "w": 800, "h": 600, "mouse": { "x": 400, "y": 300 }, "hint": "C4",
                         "updated": true, "notice": "Copied.", "message": "No score.", "gutter": true, "zoom": 9 });
         let r = notices(&v, &MockFonts);
-        assert_eq!(texts(&r), ["C4", "The Score Editor was updated: close it and open it again to use the new version.",
-                               "Copied.", "No score.", "Zoom: 9.00"]);
+        let t = texts(&r);
+        assert_eq!(t[1..].join(" "), format!("{UPDATED} OK Copied. OK No score. OK Zoom: 9.00"), "each with its OK: {t:?}");
+        assert_eq!(r["buttons"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap()).collect::<Vec<_>>(), ["updated_ok", "notice_ok", "message_ok"]);
         let d = r["draw"].as_array().unwrap();
         let at = |s: &str| d.iter().find(|o| o[0] == "text" && o[3] == s).map(|o| (o[1].as_f64().unwrap(), o[2].as_f64().unwrap())).unwrap();
-        assert_eq!(at("C4"), (414.0, 282.0));
-        assert_eq!(at("Copied."), (132.0, 30.0 + 14.0 + 14.0 + 5.0), "under the updated notice");
-        assert_eq!(at("No score."), (140.0, 50.0));
+        assert_eq!(at("C4"), (414.0, 282.0), "the hint at the mouse");
+        // the cards one under another in the middle of the room past the gutter: 120 to 800 across, 30 to 600 down
+        let c = cards(&r);
+        assert_eq!(c.len(), 3);
+        assert!(c.iter().all(|c| (c[0] + c[2] / 2.0 - 460.0).abs() <= 1.0), "each centred across: {c:?}");
+        assert!(c.windows(2).all(|p| p[0][1] + p[0][3] + 11.0 <= p[1][1]), "one under another, apart: {c:?}");
+        assert!(((c[0][1] + c[2][1] + c[2][3]) / 2.0 - 315.0).abs() <= 2.0, "the column centred down: {c:?}");
+        for (b, c) in r["buttons"].as_array().unwrap().iter().zip(&c) {
+            let n = |k: &str| b[k].as_f64().unwrap();
+            assert!(n("x") > c[0] + c[2] / 2.0 && n("x") + n("w") <= c[0] + c[2] && n("y") >= c[1] && n("y") + n("h") <= c[1] + c[3], "its OK in it, on its right: {b} {c:?}");
+        }
+        assert!((at("Copied.").1 + 7.0 - (button(&r, "notice_ok")["y"].as_f64().unwrap() + 13.0)).abs() <= 1.0, "a short one: its OK beside it");
         // the zoom: "Zoom: 9.00" at 13 px is 65 x 13 (MockFonts), 81 x 23 with its padding, in the corner
         assert_eq!(at("Zoom: 9.00"), (800.0 - 81.0 - 10.0 + 8.0, 600.0 - 23.0 - 10.0 + 5.0));
         assert!(d.iter().any(|o| o[0] == "rect" && o[5] == "surface" && o[6].as_f64() == Some(0.94)));
+        // the one said: its place kept among them (under the notices, over the message), drawn by the caller
+        let mut with = v.clone();
+        with["said"] = json!({ "text": "Replace it?", "buttons": [["said_yes", "Replace (Enter)"], ["said_no", "Cancel (Esc)"]] });
+        let w = notices(&with, &MockFonts);
+        assert_eq!((texts(&w), texts(&w["said"])), (t, vec!["Replace it?".into(), "Replace (Enter)".into(), "Cancel (Esc)".into()]));
+        let y = |r: &Value, id: &str| button(r, id)["y"].as_f64().unwrap();
+        assert!(y(&w, "notice_ok") < y(&w["said"], "said_yes") && y(&w["said"], "said_yes") < y(&w, "message_ok"), "{w}");
+        // recording rubato's in the notice's place, with its own buttons, its own colours
         let r = notices(&json!({ "scale": 1, "x": 120, "y": 30, "w": 800, "h": 600, "notice": "Not shown.",
-                                 "banner": { "text": "Recording.", "bg": "red_900", "fg": "red", "buttons": [["rb_done", "Done"]] } }), &MockFonts);
+                                 "banner": { "text": "Recording.", "bg": "red_900", "fg": "red", "edge": "mix:red_900:red:0.5", "buttons": [["rb_done", "Done"]] } }), &MockFonts);
         assert_eq!(texts(&r), ["Recording.", "Done"], "a banner in the notice's place");
         assert_eq!(r["buttons"][0]["id"], "rb_done");
-        assert_eq!(texts(&notices(&json!({ "message": "No score." }), &MockFonts)), ["No score."]);
+        assert!(r["draw"].as_array().unwrap().iter().any(|o| o[0] == "rrect" && o[6] == "mix:red_900:red:0.5" && o[7] == false));
+        // no score shown: the middle of the window, not past the gutter
+        let r = notices(&json!({ "message": "No score.", "x": 120 }), &MockFonts);
+        assert_eq!(texts(&r), ["No score.", "OK"]);
+        assert!((cards(&r)[0][0] + cards(&r)[0][2] / 2.0 - 400.0).abs() <= 1.0, "{:?}", cards(&r));
     }
 
     #[test]
@@ -390,6 +477,14 @@ mod tests {
         assert!(draw.iter().any(|o| o[0] == "rect" && o[5] == "mix:surface:accent:0.45" && o[3].as_f64() == Some(14.0)), "the selection: 2 characters");
         assert!(draw.iter().any(|o| o[0] == "frame" && o[5] == "accent"), "the focused field outlined");
         assert!(texts(&r).contains(&"Give it a name.".to_owned()));
+        // in the middle of its room (none down: at its top)
+        let b = |r: &Value| [1, 2, 3, 4].map(|i| r["draw"][0][i].as_f64().unwrap());
+        let at_top = b(&r);
+        assert!(r["draw"][0][0] == "rect" && (at_top[0] + at_top[2] / 2.0 - 450.0).abs() <= 1.0 && at_top[1] == 30.0, "{at_top:?}");
+        let mut room = v.clone();
+        room["h"] = json!(600);
+        let mid = b(&dialog(&room, &MockFonts));
+        assert!(mid[0] == at_top[0] && (mid[1] + mid[3] / 2.0 - 315.0).abs() <= 1.0, "{mid:?}");
         let tx = r["hits"][2]["tx"].as_f64().unwrap();
         assert_eq!(caret_at(&json!({ "scale": 1, "text": "abcd", "tx": tx, "at": tx + 15.0 }), &MockFonts), 2);
         assert_eq!(caret_at(&json!({ "scale": 1, "text": "abcd", "tx": tx, "at": tx - 50.0 }), &MockFonts), 0);
