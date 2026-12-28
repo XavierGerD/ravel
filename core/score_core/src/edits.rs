@@ -1273,10 +1273,14 @@ pub fn fit_items(h: &dyn Host, takes: &[Clip], fits: &[Fit]) -> Result<(), Strin
 /// E.insert_rest (edit.lua's clear_span): a rest from QN qs to qe on the takes given (a track's MIDI
 /// takes, in its items' order): the notes starting inside it go, and a note sounding into it is
 /// cut where it starts (a staccato note keeps its share of the shorter value); keep: the notes it
-/// may take
+/// may take. A note is where the score has it: its written start, snapped as the score snaps it, so
+/// one played a little early or late (humanized) goes or stays with the beat it's written on
 pub fn clear_span(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], qs: f64, qe: f64, keep: &Keep) -> Result<Out, String> {
+    let tick = |q: f64| round(q * theory::TPQ as f64);
+    let (t1, t2) = (tick(qs), tick(qe));
+    let mut out = Out::default();
     for (t, &clip) in takes.iter().enumerate() {
-        let (rs, re) = (ppq_of(h, clip, qs)?, ppq_of(h, clip, qe)?);
+        let rs = ppq_of(h, clip, qs)?;
         let mut map = written_map(h, env, clip);
         let count = env.stage(clip).notes.len();
         for k in (0..count).rev() {
@@ -1285,16 +1289,23 @@ pub fn clear_span(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], qs: f64, qe: 
             if !keeps(keep, p, c) { continue }
             let n = found(t, k, &x, c);
             let written = written_of(&map, &n);
-            if s >= rs - 0.5 && s < re - 0.5 {
+            let ws = map.lay.as_ref().and_then(|l| l.get(&note_key(s, p, c))).map_or(s, |r| r.s);
+            let (a, b) = (tick(qn_of(h, clip, ws)?), tick(qn_of(h, clip, ws + written)?));
+            let at = crate::model::snap_auto(a, (b - a).max(1));
+            let (held, w) = (at < t1 && ws + written > rs + 0.5, (rs - ws + 0.5).floor());
+            if (at >= t1 && at < t2) || (held && w < 1.0) {
                 env.stage(clip).delete(k);
-            } else if s < rs - 0.5 && s + written > rs + 0.5 {
-                set_played(env, &mut map, clip, &n, rs - s, (written > e - s).then(|| (e - s) / written));
+            } else if held {
+                // (written to end where the span starts; played no further, a note played late too)
+                let share = if written > e - s { (e - s) / written } else { 1.0 };
+                set_played(env, &mut map, clip, &n, w, Some(share.min((rs - s) / w)));
+                if map.lay.is_some() { out.intends.push(Intend::len(t, note_key(s, p, c), w)) }
             }
         }
         env.sort(clip);
         written_save(h, env, clip, &map)?;
     }
-    Ok(Out::default())
+    Ok(out)
 }
 
 /// E.insert_note's note: the takes given unselected (the editor's, then the one it goes in: the
