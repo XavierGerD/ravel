@@ -21,6 +21,10 @@ A marking sends nothing until its instrument has a MIDI profile. The profile say
 program change, velocity. The settings a sample library needs beyond that are in
 [core/score_core/profiles/SETTINGS.md](core/score_core/profiles/SETTINGS.md).
 
+Several markings can share one CC with different values, such as legato 1 and staccato 2. Wherever a marking starts or
+ends, that CC gets the value of the first marking still in force, in the profile's order, else ord.'s value, else 0.
+Techniques, mutes and slurs carry on into the next item. A note's own articulations end after an item's last note.
+
 ## Install
 
 From the [releases](https://github.com/XavierGerD/ravel/releases):

@@ -8,10 +8,20 @@
 //! - None, or a profile not found: nothing;
 //! - a profile of the user's: each event read as its marking through the lanes' own codes (profiles/codes.json)
 //!   (CC15 = 3: staccato), written as the profile's rule for it (a CC rule: its controller and
-//!   value; the other kinds, keyswitches and the rest, come with phase 3). A marking's lane going
-//!   back to its rest (CC15 = 0) sets the controller the marking had to 0. Dynamics go to the
+//!   value; the other kinds, keyswitches and the rest, come with phase 3). Dynamics go to the
 //!   profile's *Dynamics from* controller, each value mapped between the levels (ppp to fff) the
 //!   two profiles give, so a hairpin's ramp stays a ramp.
+//!
+//! A controller can be more than one marking's (a library's articulation controller: legato 1,
+//! staccato 2...), so it isn't a lane's own: wherever a marking begins or ends, each controller it
+//! moves gets what the markings in force there give it, the first of them in the profile's order
+//! (MARKINGS', as keyswitches go; a lane's own rest, arco or open, only where no other is), else
+//! ord.'s value on it, else 0. A staccato under a slur sharing its controller: legato, staccato,
+//! legato again, then 0 where the slur ends. In force are the clip's markings and those that carry
+//! on (techniques, mutes, vibrato, a slur...) the track's clips before it leave on. A note's own
+//! markings (staccato, tenuto, accents, tremolos) end where the clip's notes do: the score starts
+//! each clip with them at rest, and a staccato left on would otherwise reach the next clip, the
+//! host carrying a controller's last value on.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -42,6 +52,11 @@ impl Mode {
 /// the CC lanes the lanes' own encoding uses for markings (N.READ_CCS): the dynamics lane is the
 /// store's other one
 pub const READ_CCS: [i64; 11] = [15, 16, 18, 19, 20, 24, 25, 64, 102, 103, 111];
+/// the lanes of a note's own markings (staccato, tenuto, accents, tremolos: source.rs's ARTIC_LANES): each clip
+/// starts them at rest; the others carry on from clip to clip
+pub const NOTE_LANES: [i64; 4] = [15, 24, 25, 102];
+/// a lane of markings that carry on from clip to clip (techniques, mutes, vibrato, a slur, the pedal...)
+pub fn carries_on(lane: i64) -> bool { READ_CCS.contains(&lane) && !NOTE_LANES.contains(&lane) }
 
 /// the lanes' levels, ppp to fff (N.DYNAMICS), and their ids
 const LEVELS: [&str; 8] = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"];
@@ -69,8 +84,12 @@ pub struct Rules {
     cc: HashMap<&'static str, (i64, i64)>,
     /// the way back: a profile rule's (cc, value) as the lanes' own (lane, value)
     back: HashMap<(i64, i64), (i64, i64)>,
-    /// a controller a profile's marking goes to, and the lane it belongs to (its 0: the lane at rest)
+    /// a controller the markings of one lane go to, and that lane (its 0: the lane at rest; a controller of more
+    /// than one lane's says nothing of which)
     rest: HashMap<i64, i64>,
+    /// what's in force where a clip starts matters to its rendering: a controller a carrying-on marking and another
+    /// lane's (or ord.) go to, or a carrying-on marking with a keyswitch
+    entering_matters: bool,
     /// where the dynamics go (None: not to a controller: velocity, or nothing)
     dyn_cc: Option<i64>,
     /// the dynamics written as the notes' velocities too (Dynamics from: velocity, CC and velocity)
@@ -97,7 +116,26 @@ pub struct Rules {
     /// where the clip's sfz markings are (their notes' ppq; set per clip, `with_sfz`): an accent's
     /// value (the lanes have sfz as an accent) there is the profile's sfz rule, when it has one
     pub sfz_at: Vec<i64>,
+    /// where the clip is (set per clip, `placed`)
+    pub place: Place,
 }
+
+/// where a clip is, as its rendering needs it
+#[derive(Clone, Debug, Default)]
+pub struct Place {
+    /// where its notes end: a note's markings still on there end then
+    pub tail: Option<Tail>,
+    /// the markings that carry on (not a note's own) the track's clips before it leave on: each lane's last event,
+    /// each channel's, in the lanes' encoding
+    pub entering: Vec<Event>,
+}
+/// (a clip's place doesn't make two renderings of a profile differ: a clip's view is made again when its own MIDI or
+/// store changes, and its MIDI written again when what the clips before it leave on does)
+impl PartialEq for Place { fn eq(&self, _: &Place) -> bool { true } }
+
+/// where a clip's notes end, in its ticks: its last note's end, and its own
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tail { pub notes: i64, pub end: i64 }
 
 /// a keyswitch rule: the note it plays, its velocity, its channel (0-15)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -233,7 +271,7 @@ impl Rules {
         }).collect();
         // (the way back: each marking's rule as the lanes have it; the editor's tremolo values)
         let mut back = HashMap::new();
-        let mut rest = HashMap::new();
+        let mut lanes_on: HashMap<i64, Vec<i64>> = HashMap::new();     // (each controller's lanes)
         for (&id, &(pcc, pv)) in &cc {
             let own_rule = rule(own, id).and_then(code_of);
             let own_val = own_rule.or(match id {
@@ -245,8 +283,10 @@ impl Rules {
             let Some((lane, v)) = own_val else { continue };
             if LEVELS.contains(&id) || id == "dyn_source" || id == "hairpin" || id == "fp" { continue; }
             back.entry((pcc, pv)).or_insert((lane, v));
-            rest.entry(pcc).or_insert(lane);
+            let on = lanes_on.entry(pcc).or_default();
+            if !on.contains(&lane) { on.push(lane) }
         }
+        let rest: HashMap<i64, i64> = lanes_on.iter().filter(|(_, l)| l.len() == 1).map(|(&c, l)| (c, l[0])).collect();
         let ks_order: Vec<(&'static str, Keyswitch)> = profile.rules.iter().filter(|r| used(r.0)).filter_map(|&(id, ref r)| ks_rule(r).map(|k| (id, k))).collect();
         let ks = ks_order.iter().copied().collect();
         // (each marking as the lanes hold it: the lanes' code; a one-marking lane's on as 1,
@@ -259,8 +299,11 @@ impl Rules {
         let fp = rule(profile, "fp").filter(|r| r.get("type").is_some_and(|t| t.str_is("cc"))).and_then(|r| {
             Some((r.get("cc")?.int()?, r.get("value").and_then(Value::int).unwrap_or(127), r.get("after").and_then(Value::int).unwrap_or(49)))
         });
-        Rules { inverse, single, cc, back, rest, dyn_cc, dyn_velocity, levels, ks, ks_order, codes_of, fp, note_timing: profile.note_timing(), other_values: profile.other_values(),
-                tremolo_switch: profile.tremolo_switch(), sfz_at: Vec::new() }
+        let ord_cc = cc.get("ord").map(|o| o.0);
+        let entering_matters = lanes_on.iter().any(|(&c, l)| l.iter().any(|&x| carries_on(x)) && (l.len() > 1 || Some(c) == ord_cc))
+            || ks_order.iter().any(|(id, _)| codes_of.get(id).is_some_and(|c| carries_on(c.0)));
+        Rules { inverse, single, cc, back, rest, entering_matters, dyn_cc, dyn_velocity, levels, ks, ks_order, codes_of, fp, note_timing: profile.note_timing(),
+                other_values: profile.other_values(), tremolo_switch: profile.tremolo_switch(), sfz_at: Vec::new(), place: Place::default() }
     }
 
     /// a dynamics value of the lanes' as the profile's: between the levels both give, in
@@ -297,6 +340,15 @@ impl Rendering {
             other => other.clone(),
         }
     }
+    /// ...told where the clip is
+    pub fn placed(&self, place: Place) -> Rendering {
+        match self {
+            Rendering::Rules(r) => Rendering::Rules(Rules { place, ..r.clone() }),
+            other => other.clone(),
+        }
+    }
+    /// whether what the clips before a clip leave on changes how it renders (Place's `entering`)
+    pub fn needs_entering(&self) -> bool { matches!(self, Rendering::Rules(r) if r.entering_matters) }
 }
 
 /// the controller the dynamics go to in the MIDI (adjusted ones there are scaled, not replaced)
@@ -331,16 +383,18 @@ pub fn render_tagged(r: &Rendering, store: &Store) -> Vec<Rendered> {
         Rendering::Rules(rules) => {
             let dyn_lane = store.lanes.iter().copied().find(|c| !READ_CCS.contains(c));
             let mut out = Vec::new();
-            // (per lane and channel: the controller the marking in force went to)
-            let mut on: HashMap<(i64, i64), i64> = HashMap::new();
-            let mut order: Vec<usize> = (0..store.events.len()).collect();
-            order.sort_by_key(|&i| { let e = &store.events[i]; (e.ppq, e.cc, e.chan, i) });
+            // (the store's events, then the note markings' ends where the clip's notes end, by place)
+            let n = store.events.len();
+            let closes = rules.closes(store);
+            let at = |k: usize| if k < n { &store.events[k] } else { &closes[k - n].0 };
+            let mut order: Vec<usize> = (0..n + closes.len()).collect();
+            order.sort_by_key(|&k| { let e = at(k); (e.ppq, e.cc, e.chan, k) });
             // (the editor's fp in the dynamics lane, per channel: 127, held at 127 (a ramp), then
             // the next value; by their events: 0 its start, 1 its hold, 2 after)
             let mut fp_role: HashMap<usize, u8> = HashMap::new();
             if rules.fp.is_some() {
                 let mut by_chan: HashMap<i64, Vec<usize>> = HashMap::new();
-                for &i in &order { if Some(store.events[i].cc) == dyn_lane { by_chan.entry(store.events[i].chan).or_default().push(i); } }
+                for &i in order.iter().filter(|&&k| k < n) { if Some(store.events[i].cc) == dyn_lane { by_chan.entry(store.events[i].chan).or_default().push(i); } }
                 for list in by_chan.values() {
                     for w in list.windows(3) {
                         let (a, b) = (&store.events[w[0]], &store.events[w[1]]);
@@ -351,8 +405,12 @@ pub fn render_tagged(r: &Rendering, store: &Store) -> Vec<Rendered> {
                     }
                 }
             }
-            for i in order {
-                let e = &store.events[i];
+            let mut held = Held::new(rules);
+            for e in &rules.place.entering { held.enter(e) }
+            held.entered();
+            for k in order {
+                // (a note marking's end: from the event that left it on, the controller going back)
+                let (e, i, closing) = if k < n { (&store.events[k], k, false) } else { (&closes[k - n].0, closes[k - n].1, true) };
                 if Some(e.cc) == dyn_lane {
                     if let (Some(&role), Some((cc, v, after))) = (fp_role.get(&i), rules.fp) {
                         out.push(Rendered { e: Event { cc, chan: e.chan, ppq: e.ppq, v: if role == 2 { after } else { v }, shape: e.shape }, origin: i, reset: false });
@@ -363,40 +421,83 @@ pub fn render_tagged(r: &Rendering, store: &Store) -> Vec<Rendered> {
                 }
                 // (the editor's tremolo switch, for a plugin that plays it: as it is)
                 if rules.tremolo_switch && e.cc == crate::codes::CC_TREMOLO {
-                    out.push(Rendered { e: e.clone(), origin: i, reset: false });
+                    out.push(Rendered { e: e.clone(), origin: i, reset: closing });
                     continue;
                 }
-                let key = (e.cc, e.chan);
-                let id = rules.marking_of(e);
-                if rules.passes(e, id) && on.get(&key).is_none_or(|&cc| cc == e.cc) {
-                    out.push(Rendered { e: e.clone(), origin: i, reset: false });
-                    if e.v != 0 { on.insert(key, e.cc); } else { on.remove(&key); }
-                    continue;
-                }
-                let target = id.and_then(|id| rules.cc.get(id));
-                // (the marking before: its controller back to 0 when this one goes elsewhere, or
-                // when the lane rests)
-                if let Some(&prev) = on.get(&key) {
-                    if target.is_none_or(|&(cc, _)| cc != prev) {
-                        // (the marking ends: ord.'s CC rule, when the profile has one and nothing
-                        // else follows on this lane; on the controller the marking had, in place of
-                        // its 0)
-                        let ord = rules.cc.get("ord").copied().filter(|_| target.is_none());
-                        if ord.is_none_or(|(cc, _)| cc != prev) {
-                            out.push(Rendered { e: Event { cc: prev, chan: e.chan, ppq: e.ppq, v: 0, shape: 0 }, origin: i, reset: true });
-                        }
-                        if let Some((cc, v)) = ord {
-                            out.push(Rendered { e: Event { cc, chan: e.chan, ppq: e.ppq, v, shape: 0 }, origin: i, reset: true });
-                        }
-                        on.remove(&key);
-                    }
-                }
-                if let Some(&(cc, v)) = target {
-                    out.push(Rendered { e: Event { cc, chan: e.chan, ppq: e.ppq, v, shape: 0 }, origin: i, reset: false });
-                    if v != 0 { on.insert(key, cc); }
-                }
+                held.event(e, i, closing, &mut out);
             }
             out
+        }
+    }
+}
+
+/// what a lane's marking in force gives a controller: its value there, and its rank among the markings in force on it
+#[derive(Clone, Copy, Debug)]
+struct Part { cc: i64, v: i64, rank: usize }
+/// the rank of a value no marking has, written as it is (other_values): under every marking on its controller
+const RAW: usize = usize::MAX;
+
+/// the markings in force as a clip renders (each lane's, by lane and channel), and what each controller (by
+/// controller and channel) was last given
+struct Held<'a> {
+    rules: &'a Rules,
+    parts: HashMap<(i64, i64), Part>,
+    sent: HashMap<(i64, i64), i64>,
+}
+
+impl<'a> Held<'a> {
+    fn new(rules: &'a Rules) -> Held<'a> { Held { rules, parts: HashMap::new(), sent: HashMap::new() } }
+
+    /// a lane's event as the part it puts in force (None: its lane at rest, or a marking the profile doesn't write
+    /// to a controller), and whether it is written as it is (a value no marking has, with other_values)
+    fn part(&self, e: &Event) -> (Option<Part>, bool) {
+        let id = self.rules.marking_of(e);
+        if self.rules.passes(e, id) { return ((e.v != 0).then_some(Part { cc: e.cc, v: e.v, rank: RAW }), true) }
+        (id.and_then(|id| self.rules.cc.get(id).map(|&(cc, v)| Part { cc, v, rank: self.rules.rank(id) })), false)
+    }
+    /// a controller's value with nothing in force on it: ord.'s where ord. goes to it, else 0
+    fn rest(&self, cc: i64) -> i64 { self.rules.cc.get("ord").filter(|o| o.0 == cc).map_or(0, |o| o.1) }
+    /// the marking in force that a controller has (the first by rank), with its lane
+    fn best(&self, cc: i64, chan: i64) -> Option<(i64, Part)> {
+        self.parts.iter().filter(|(k, p)| k.1 == chan && p.cc == cc).map(|(k, p)| (k.0, *p)).min_by_key(|(lane, p)| (p.rank, *lane))
+    }
+
+    /// a marking the clips before leave on, in force from the clip's start
+    fn enter(&mut self, e: &Event) {
+        if let (Some(p), _) = self.part(e) { self.parts.insert((e.cc, e.chan), p); }
+    }
+    /// ...and the controllers as those markings left them
+    fn entered(&mut self) {
+        let on: Vec<(i64, i64)> = self.parts.iter().map(|(k, p)| (p.cc, k.1)).collect();
+        for (cc, chan) in on {
+            let v = self.best(cc, chan).map_or_else(|| self.rest(cc), |b| b.1.v);
+            self.sent.insert((cc, chan), v);
+        }
+    }
+
+    /// A lane's event (`origin`: the store's event it comes from; `closing`: a note marking's end, where the
+    /// clip's notes end), each controller it moves written as the markings in force then give it: the one the
+    /// marking before had, ord.'s where a marking ends with its lane at rest (ord. said), its own (said again: a
+    /// staccato after a staccato). One that doesn't change (another marking in force over it) isn't written.
+    fn event(&mut self, e: &Event, origin: usize, closing: bool, out: &mut Vec<Rendered>) {
+        let key = (e.cc, e.chan);
+        let (new, pass) = self.part(e);
+        let old = match new { Some(p) => self.parts.insert(key, p), None => self.parts.remove(&key) };
+        let ord = self.rules.cc.get("ord").map(|o| o.0).filter(|_| !pass && new.is_none() && old.is_some());
+        let own = if pass { Some(e.cc) } else { new.map(|p| p.cc) };
+        let mut moved: Vec<i64> = Vec::new();
+        for cc in [old.map(|p| p.cc), ord, own].into_iter().flatten() { if !moved.contains(&cc) { moved.push(cc) } }
+        for cc in moved {
+            let best = self.best(cc, e.chan);
+            let v = best.map_or_else(|| self.rest(cc), |b| b.1.v);
+            // (its own marking's value, or its own value as it is; else the controller back to what else is in
+            // force, or to its rest)
+            let mine = (pass && cc == e.cc) || (Some(cc) == own && best.is_some_and(|(lane, _)| lane == e.cc));
+            let was = self.sent.get(&(cc, e.chan)).copied().unwrap_or_else(|| self.rest(cc));
+            if v == was && !mine && Some(cc) != ord { continue }
+            let shape = if pass && cc == e.cc && v == e.v { e.shape } else { 0 };
+            out.push(Rendered { e: Event { cc, chan: e.chan, ppq: e.ppq, v, shape }, origin, reset: closing || !mine });
+            self.sent.insert((cc, e.chan), v);
         }
     }
 }
@@ -404,7 +505,8 @@ pub fn render_tagged(r: &Rendering, store: &Store) -> Vec<Rendered> {
 /// The keyswitch notes a store's markings make through a profile (MIDI_PROFILES.md, phase 3), for
 /// the clip's notes (`notes`: each one the score plays, (ppq, channel)). Each note, in time order,
 /// needs the keyswitch of its articulation: the first of the profile's markings with a keyswitch
-/// in force there (the lanes' values at the note, voice 2's own on its channel), else ord.'s. A
+/// in force there (the lanes' values at the note, voice 2's own on its channel; before a lane's
+/// first event, what the clips before leave on; arco and open last: Rules::rank), else ord.'s. A
 /// keyswitch is written before a note only when it isn't the one in force already (a staccato
 /// after a staccato: none; an ordinary note after one: ord.), and before the first note always, so
 /// the library starts where the score does. A chord (notes at one place) needs one. Written a tick
@@ -428,9 +530,12 @@ pub fn keyswitches_tagged(r: &Rendering, store: &Store, notes: &[(i64, i64)]) ->
         lanes.entry((e.cc, side(e.cc, e.chan))).or_default().push(i);
     }
     for v in lanes.values_mut() { v.sort_by_key(|&i| (store.events[i].ppq, i)); }
-    let mut keys: Vec<(i64, bool)> = lanes.keys().copied().collect();
+    // (what the clips before leave on: a lane's marking before its first event in the clip)
+    let entering: HashMap<(i64, bool), &Event> = rules.place.entering.iter().filter(|e| Some(e.cc) != dyn_lane)
+        .map(|e| ((e.cc, side(e.cc, e.chan)), e)).collect();
+    let mut keys: Vec<(i64, bool)> = lanes.keys().chain(entering.keys()).copied().collect();
     keys.sort_unstable();
-    let rank = |id: &str| rules.ks_order.iter().position(|(m, _)| *m == id).unwrap_or(usize::MAX);
+    keys.dedup();
     let mut order: Vec<(i64, i64)> = notes.to_vec();
     order.sort_by_key(|&(p, c)| (p, c == 1));                // (at one place, voice 1's first)
     let mut out: Vec<(KsNote, usize, bool)> = Vec::new();
@@ -444,11 +549,14 @@ pub fn keyswitches_tagged(r: &Rendering, store: &Store, notes: &[(i64, i64)]) ->
         for &(cc, two) in &keys {
             let mine = if cc == crate::codes::CC_LEGATO { !two } else { two == (chan == 1) };
             if !mine { continue; }
-            let list = &lanes[&(cc, two)];
+            let list = lanes.get(&(cc, two)).map_or(&[][..], Vec::as_slice);
             let n = list.partition_point(|&i| store.events[i].ppq <= ppq);
-            let Some(&i) = n.checked_sub(1).and_then(|k| list.get(k)) else { continue };
-            let Some(id) = rules.marking_of(&store.events[i]).filter(|id| rules.ks.contains_key(id)) else { continue };
-            let k = rank(id);
+            let (e, i) = match n.checked_sub(1).and_then(|k| list.get(k)) {
+                Some(&i) => (&store.events[i], i),
+                None => match entering.get(&(cc, two)) { Some(&e) => (e, usize::MAX), None => continue },
+            };
+            let Some(id) = rules.marking_of(e).filter(|id| rules.ks.contains_key(id)) else { continue };
+            let k = rules.rank(id);
             if best.is_none_or(|b| k < b.0) { best = Some((k, id, i)); }
         }
         let need = match best {
@@ -464,6 +572,33 @@ pub fn keyswitches_tagged(r: &Rendering, store: &Store, notes: &[(i64, i64)]) ->
 }
 
 impl Rules {
+    /// A marking's rank among those in force on one controller, or with a keyswitch: the first in the profile's
+    /// order (MARKINGS': a note's own markings, then techniques, mutes, vibrato, a slur...), but a lane's own rest
+    /// (arco, open: its lane's 0) only where no other is in force, as ord. is.
+    fn rank(&self, id: &str) -> usize {
+        let at = crate::profiles::MARKINGS.iter().position(|m| *m == id).unwrap_or(crate::profiles::MARKINGS.len());
+        if self.codes_of.get(id).is_some_and(|c| c.1 == 0) { at + crate::profiles::MARKINGS.len() + 1 } else { at }
+    }
+
+    /// Where a note's markings end (the clip's place's tail), as lane events at rest, each with the store's event
+    /// that left its lane on: each note lane's on each channel, still on after its last event in the clip, ends
+    /// where the clip's last note does (after that event, when later), before the clip's end.
+    fn closes(&self, store: &Store) -> Vec<(Event, usize)> {
+        let Some(t) = self.place.tail.filter(|t| t.end > 0) else { return Vec::new() };
+        let mut last: HashMap<(i64, i64), usize> = HashMap::new();
+        for (i, e) in store.events.iter().enumerate() {
+            if !NOTE_LANES.contains(&e.cc) || e.ppq >= t.end { continue }
+            // (the store is in place order; a lane's later event at one place after)
+            if last.get(&(e.cc, e.chan)).is_none_or(|&j| store.events[j].ppq <= e.ppq) { last.insert((e.cc, e.chan), i); }
+        }
+        let mut out: Vec<(Event, usize)> = last.into_iter().filter(|(_, i)| store.events[*i].v != 0).map(|((cc, chan), i)| {
+            let at = t.notes.max(store.events[i].ppq + 1).min(t.end - 1).max(store.events[i].ppq);
+            (Event { cc, chan, ppq: at, v: 0, shape: 0 }, i)
+        }).collect();
+        out.sort_by_key(|(e, _)| (e.ppq, e.cc, e.chan));
+        out
+    }
+
     /// whether a lane's event is written as it is: no marking's, or a one-marking lane's other value (a half pedal).
     /// Never the tremolos' lane: the editor's own
     fn passes(&self, e: &Event, id: Option<&'static str>) -> bool {
@@ -638,8 +773,22 @@ pub fn pull_in(r: &Rendering, store: &Store, gen: &[Event], midi: &[Event], with
             claimed[m] = true;
             if !t.reset && within(t.e.ppq) {
                 if let (Some(back), Some(Some(se))) = (read_back(r, &store.lanes, &midi[m]), events.get(t.origin)) {
-                    let new = Event { cc: se.cc, chan: se.chan, ppq: se.ppq, v: back.v, shape: if back.cc == se.cc { midi[m].shape } else { se.shape } };
-                    if new != *se { events[t.origin] = Some(new); changed = true; }
+                    if back.cc == se.cc {
+                        let new = Event { cc: se.cc, chan: se.chan, ppq: se.ppq, v: back.v, shape: midi[m].shape };
+                        if new != *se { events[t.origin] = Some(new); changed = true; }
+                    } else {
+                        // (another lane's marking, on a controller the two share: this one's not there, that one's in
+                        // force from there, when not already)
+                        let new = Event { v: 0, shape: 0, ..se.clone() };
+                        let at = se.ppq;
+                        if new != *se { events[t.origin] = Some(new); changed = true; }
+                        let before = store.events.iter().filter(|e| e.cc == back.cc && e.chan == back.chan && e.ppq <= at).last();
+                        let same = match (r, before) {
+                            (Rendering::Rules(rules), Some(b)) => rules.marking_of(b).is_some() && rules.marking_of(b) == rules.marking_of(&back),
+                            _ => false,
+                        };
+                        if !same { events.push(Some(Event { ppq: at, ..back })); changed = true; }
+                    }
                 }
             }
             continue;
@@ -1178,5 +1327,122 @@ mod tests {
             .iter().map(|e| e.v).collect::<Vec<_>>();
         assert_eq!(of(480, 49), [96, 96, 40]);
         assert_eq!((of(480, 33), of(3840, 49)), (vec![127, 127, 33], vec![127, 127, 49]));
+    }
+
+    fn lanes() -> Vec<i64> { let mut l = READ_CCS.to_vec(); l.push(11); l }
+    /// a library's articulation controller (CC32), shared: ord. 0, staccato 1, legato 2, pizz. 3, arco 4
+    fn switch() -> Rendering {
+        Rendering::Rules(Rules::of(&profiles::from_json(br#"{"format":"ScoreEditor MIDI profile","name":"Switch","version":1,"rules":{
+            "ord":{"type":"cc","cc":32,"value":0},"staccato":{"type":"cc","cc":32,"value":1},"slur":{"type":"cc","cc":32,"value":2},
+            "pizzicato":{"type":"cc","cc":32,"value":3},"arco":{"type":"cc","cc":32,"value":4}}}"#).unwrap(), &own()))
+    }
+    fn placed(r: &Rendering, notes: i64, end: i64, entering: Vec<Event>) -> Rendering { r.placed(Place { tail: Some(Tail { notes, end }), entering }) }
+
+    /// two lanes' markings on one controller: each place a marking begins or ends, what those in force give it
+    #[test]
+    fn markings_sharing_a_controller() {
+        let r = Rendering::Rules(Rules::of(&profiles::from_json(br#"{"format":"ScoreEditor MIDI profile","name":"Legato","version":1,"rules":{
+            "slur":{"type":"cc","cc":58,"value":1},"staccato":{"type":"cc","cc":58,"value":2}}}"#).unwrap(), &own()));
+        // (a slur over four quarters, a staccato on the 2nd: legato, staccato, legato again, then 0)
+        let st = Store { lanes: lanes(), events: vec![ev(19, 0, 0, 1, 0), ev(15, 0, 959, 3, 0), ev(15, 0, 1919, 0, 0), ev(19, 0, 3839, 0, 0)] };
+        assert_eq!(render(&r, &st), vec![ev(58, 0, 0, 1, 0), ev(58, 0, 959, 2, 0), ev(58, 0, 1919, 1, 0), ev(58, 0, 3839, 0, 0)]);
+        // (the slur's own value back where the staccato ends: not the staccato's own, read back)
+        let tagged = render_tagged(&r, &st);
+        assert!(tagged[2].reset && !tagged[1].reset, "{tagged:?}");
+        // (a slur beginning under a staccato: staccato still; legato after it)
+        let st = Store { lanes: lanes(), events: vec![ev(15, 0, 0, 3, 0), ev(19, 0, 0, 1, 0), ev(15, 0, 959, 0, 0), ev(19, 0, 1919, 0, 0)] };
+        assert_eq!(render(&r, &st), vec![ev(58, 0, 0, 2, 0), ev(58, 0, 959, 1, 0), ev(58, 0, 1919, 0, 0)]);
+        // (arco, its lane's rest, under the slur: the slur's; and the staccato's own first, over both)
+        let r = switch();
+        let st = Store { lanes: lanes(), events: vec![ev(18, 0, 0, 12, 0), ev(18, 0, 959, 0, 0), ev(19, 0, 1919, 1, 0), ev(15, 0, 2879, 3, 0),
+                                                       ev(15, 0, 3839, 0, 0), ev(19, 0, 4799, 0, 0)] };
+        assert_eq!(render(&r, &st), vec![ev(32, 0, 0, 3, 0), ev(32, 0, 959, 4, 0), ev(32, 0, 1919, 2, 0), ev(32, 0, 2879, 1, 0),
+                                         ev(32, 0, 3839, 2, 0), ev(32, 0, 4799, 4, 0)]);
+        // (a drawn 0 on it says nothing of which lane rests: the MIDI's own)
+        assert_eq!(read_back(&r, &st.lanes, &ev(32, 0, 0, 0, 0)), None);
+    }
+
+    /// a note's markings still on where the clip's notes end end there, as the score starts each clip with them at rest
+    #[test]
+    fn a_note_marking_ends_with_the_clip_s_notes() {
+        let r = Rendering::Rules(Rules::of(&user(), &own()));
+        // (staccato from the 3rd quarter on, voice 2's too, its notes ending at 3840, the clip at 7680)
+        let st = Store { lanes: lanes(), events: vec![ev(15, 0, 1919, 3, 0), ev(15, 1, 1919, 3, 0)] };
+        assert_eq!(render(&r, &st), vec![ev(32, 0, 1919, 1, 0), ev(32, 1, 1919, 1, 0)], "not told where it ends: left as it is");
+        let out = render_tagged(&placed(&r, 3840, 7680, Vec::new()), &st);
+        assert_eq!(out.iter().map(|t| t.e.clone()).collect::<Vec<_>>(), vec![ev(32, 0, 1919, 1, 0), ev(32, 1, 1919, 1, 0), ev(32, 0, 3840, 0, 0), ev(32, 1, 3840, 0, 0)]);
+        assert!(out[2].reset && out[2].origin == 0 && out[3].origin == 1, "from the event that left it on: {out:?}");
+        // (at rest already: nothing more; set after the last note: ended after it, inside the clip)
+        let rested = Store { lanes: lanes(), events: vec![ev(15, 0, 1919, 3, 0), ev(15, 0, 2879, 0, 0)] };
+        assert_eq!(render(&placed(&r, 3840, 7680, Vec::new()), &rested), render(&r, &rested));
+        let late = Store { lanes: lanes(), events: vec![ev(15, 0, 5000, 3, 0)] };
+        assert_eq!(render(&placed(&r, 3840, 7680, Vec::new()), &late), vec![ev(32, 0, 5000, 1, 0), ev(32, 0, 5001, 0, 0)]);
+        let last = Store { lanes: lanes(), events: vec![ev(15, 0, 7679, 3, 0)] };
+        assert_eq!(render(&placed(&r, 3840, 7680, Vec::new()), &last), vec![ev(32, 0, 7679, 1, 0), ev(32, 0, 7679, 0, 0)]);
+        // (outside the clip: not played, nothing to end)
+        let out_of = Store { lanes: lanes(), events: vec![ev(15, 0, 7680, 3, 0)] };
+        assert_eq!(render(&placed(&r, 3840, 7680, Vec::new()), &out_of), vec![ev(32, 0, 7680, 1, 0)]);
+        // (what carries on, a slur, a pizz., doesn't end there)
+        let on = Store { lanes: lanes(), events: vec![ev(18, 0, 0, 12, 0), ev(19, 0, 0, 1, 0)] };
+        assert_eq!(render(&placed(&r, 3840, 7680, Vec::new()), &on), render(&r, &on));
+        // (a profile of the lanes' own, the tremolos' switch as it is: their own 0s)
+        let p = profiles::from_json(br#"{"format":"ScoreEditor MIDI profile","name":"Lanes","version":1,"settings":{"other_values":true,"tremolo_switch":true},
+            "rules":{"staccato":{"cc":15,"length":50,"type":"shorten","value":3},"tenuto":{"cc":24,"type":"cc","value":1}}}"#).unwrap();
+        let r = Rendering::Rules(Rules::of(&p, &own()));
+        let st = Store { lanes: lanes(), events: vec![ev(15, 0, 959, 3, 0), ev(24, 0, 959, 1, 0), ev(102, 0, 959, 2, 0)] };
+        let mut got = render(&placed(&r, 1920, 3840, Vec::new()), &st);
+        got.sort_by_key(|e| (e.ppq, e.cc));
+        assert_eq!(got, vec![ev(15, 0, 959, 3, 0), ev(24, 0, 959, 1, 0), ev(102, 0, 959, 2, 0), ev(15, 0, 1920, 0, 0), ev(24, 0, 1920, 0, 0), ev(102, 0, 1920, 0, 0)]);
+    }
+
+    /// what the clips before leave on: in force from the clip's start, where a controller goes back to
+    #[test]
+    fn markings_the_clips_before_leave_on() {
+        let r = switch();
+        assert!(r.needs_entering() && !Rendering::Rules(Rules::of(&user(), &own())).needs_entering(), "only a profile it changes");
+        // (pizz. from the clip before: a staccato note, then back to pizz., not ord.; and where the notes end)
+        let st = Store { lanes: lanes(), events: vec![ev(15, 0, 959, 3, 0), ev(15, 0, 1919, 0, 0), ev(15, 0, 2879, 3, 0)] };
+        let r = placed(&r, 3840, 7680, vec![ev(18, 0, 0, 12, 0)]);
+        assert_eq!(render(&r, &st), vec![ev(32, 0, 959, 1, 0), ev(32, 0, 1919, 3, 0), ev(32, 0, 2879, 1, 0), ev(32, 0, 3840, 3, 0)]);
+        // (none: ord.'s)
+        let r = placed(&switch(), 3840, 7680, Vec::new());
+        assert_eq!(render(&r, &st), vec![ev(32, 0, 959, 1, 0), ev(32, 0, 1919, 0, 0), ev(32, 0, 2879, 1, 0), ev(32, 0, 3840, 0, 0)]);
+        // (the clip's own technique over it)
+        let own_arco = Store { lanes: lanes(), events: vec![ev(18, 0, 0, 0, 0), ev(15, 0, 959, 3, 0), ev(15, 0, 1919, 0, 0)] };
+        let r = placed(&switch(), 3840, 7680, vec![ev(18, 0, 0, 12, 0)]);
+        assert_eq!(render(&r, &own_arco), vec![ev(32, 0, 0, 4, 0), ev(32, 0, 959, 1, 0), ev(32, 0, 1919, 4, 0)]);
+
+        // keyswitches: a pizz. left on is the first note's, not ord.; arco under a slur, the slur's
+        let ks = profiles::from_json(br#"{"format":"ScoreEditor MIDI profile","name":"K","version":1,"rules":{
+            "ord":{"type":"keyswitch","note":23},"slur":{"type":"keyswitch","note":26},"pizzicato":{"type":"keyswitch","note":28},
+            "arco":{"type":"keyswitch","note":29}}}"#).unwrap();
+        let r = Rendering::Rules(Rules::of(&ks, &own()));
+        assert!(r.needs_entering());
+        let none = Store { lanes: lanes(), events: Vec::new() };
+        let at = |r: &Rendering, st: &Store, notes: &[(i64, i64)]| keyswitches(r, st, notes).iter().map(|n| (n.ppq, n.ks.pitch)).collect::<Vec<_>>();
+        assert_eq!(at(&r, &none, &[(0, 0), (960, 0)]), vec![(0, 23)]);
+        assert_eq!(at(&r.placed(Place { tail: None, entering: vec![ev(18, 0, 0, 12, 0)] }), &none, &[(0, 0), (960, 0)]), vec![(0, 28)]);
+        let slurred = Store { lanes: lanes(), events: vec![ev(18, 0, 0, 0, 0), ev(19, 0, 959, 1, 0), ev(19, 0, 1919, 0, 0)] };
+        assert_eq!(at(&r, &slurred, &[(0, 0), (960, 0), (1920, 0)]), vec![(0, 29), (959, 26), (1919, 29)]);
+    }
+
+    /// Pull: a value changed by hand on a shared controller to another lane's marking: this one's not there
+    #[test]
+    fn a_shared_controller_changed_by_hand() {
+        let r = Rendering::Rules(Rules::of(&profiles::from_json(br#"{"format":"ScoreEditor MIDI profile","name":"Legato","version":1,"rules":{
+            "slur":{"type":"cc","cc":58,"value":1},"staccato":{"type":"cc","cc":58,"value":2}}}"#).unwrap(), &own()));
+        let st = Store { lanes: lanes(), events: vec![ev(19, 0, 0, 1, 0), ev(15, 0, 959, 3, 0), ev(15, 0, 1919, 0, 0), ev(19, 0, 3839, 0, 0)] };
+        let gen = render(&r, &st);
+        // (the staccato's 2 made the slur's 1: no staccato there, the slur in force already)
+        let midi: Vec<Event> = gen.iter().map(|e| if e.ppq == 959 { ev(58, 0, 959, 1, 0) } else { e.clone() }).collect();
+        let (got, changed) = pull(&r, &st, &gen, &midi);
+        assert!(changed);
+        assert_eq!(got.events, vec![ev(19, 0, 0, 1, 0), ev(15, 0, 959, 0, 0), ev(15, 0, 1919, 0, 0), ev(19, 0, 3839, 0, 0)]);
+        // (with no slur: the slur in force from there)
+        let st = Store { lanes: lanes(), events: vec![ev(15, 0, 959, 3, 0), ev(15, 0, 1919, 0, 0)] };
+        let gen = render(&r, &st);
+        let midi: Vec<Event> = gen.iter().map(|e| if e.ppq == 959 { ev(58, 0, 959, 1, 0) } else { e.clone() }).collect();
+        let (got, _) = pull(&r, &st, &gen, &midi);
+        assert!(got.events.contains(&ev(15, 0, 959, 0, 0)) && got.events.iter().any(|e| e.cc == 19 && e.ppq == 959 && e.v != 0), "{:?}", got.events);
     }
 }
