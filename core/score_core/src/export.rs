@@ -140,8 +140,9 @@ pub fn svg(paper: &Paper, ops: &str) -> String {
     out
 }
 
-/// the export written: fmt "svg" (path.svg for one page, else path-1.svg, path-2.svg...) or "list"
-/// (the drawing list at path, for the macOS extension). Answers the files written.
+/// the export written: fmt "svg" (path.svg for one page, else path-1.svg, path-2.svg...), "list" (the drawing
+/// list at path, for the macOS extension) or "video" (a video's drawing list at path: the pages, then each line
+/// alone, as render.rs's export_lines draws it, for video.rs's Film). Answers the files written.
 pub fn write(lay: &Layout, pg: &Pages, fonts: &dyn Fonts, path: &str, fmt: &str) -> Result<Vec<String>, String> {
     let pages = render::export_pages(lay, pg, fonts);
     if pages.is_empty() { return Err("no pages".into()) }
@@ -158,6 +159,7 @@ pub fn write(lay: &Layout, pg: &Pages, fonts: &dyn Fonts, path: &str, fmt: &str)
             Ok(files)
         }
         "list" => { put(path, &list(&pg.paper, &pages))?; Ok(vec![path.to_string()]) }
+        "video" => { put(path, &list(&pg.paper, &[pages, render::export_lines(lay, pg, fonts)].concat()))?; Ok(vec![path.to_string()]) }
         _ => Err(format!("no such format: {fmt}")),
     }
 }

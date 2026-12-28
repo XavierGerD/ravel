@@ -22,18 +22,17 @@ fn a_line_at_a_time() {
     // (the paper: A4's, its margins 12 mm)
     let (space, margin) = (num(&pages["space"]), 12.0);
     assert_eq!((num(&tl["paper"]["w"]), num(&tl["paper"]["h"])), (210.0, 297.0));
-    let (mut t, mut before) = (0.0, None);
+    assert_eq!(tl["pages"], pages["count"], "its pages: where its lines' own drawings start");
+    let mut t = 0.0;
     for (sg, sy) in segs.iter().zip(&systems) {
         assert_eq!(sg["page"], sy["page"]);
         let t0 = (num(&sy["m1"]) - 1.0) * bar;
         assert!((num(&sg["t0"]) - t0).abs() < 1e-6 && (num(&sg["t0"]) - t).abs() < 1e-6, "each line from where the last ended, at its first bar's time");
         assert!((num(&sg["t1"]) - num(&sy["m2"]) * bar).abs() < 1e-6, "to its last bar's end");
         t = num(&sg["t1"]);
-        // (its box: over the line's top, with room for what's above it, but under the line before it)
+        // (its box: 5 spaces over the line's top, room for what's above it, whatever is over it: the line's drawn alone)
         let (top, ly) = (margin + num(&sy["y"]) * space, num(&sg["line"]["y"]));
-        assert!(ly <= top + 1e-6 && ly >= top - 5.0 * space - 1e-6, "its box where the page puts the line: {ly} {top}");
-        if let Some(b) = before.filter(|b: &(Value, f64)| b.0 == sg["page"]) { assert!(ly > b.1, "under the line before") }
-        before = Some((sg["page"].clone(), num(&sg["y2"])));
+        assert!((ly - (top - 5.0 * space)).abs() < 1e-6, "its box where the page puts the line: {ly} {top}");
         let right = num(&sg["line"]["x"]) + num(&sg["line"]["w"]);
         let knots: Vec<(f64, f64)> = list(&sg["knots"]).iter().map(|k| (num(&k[0]), num(&k[1]))).collect();
         let bars = num(&sy["m2"]) - num(&sy["m1"]) + 1.0;
@@ -74,6 +73,51 @@ fn where_the_page_draws_the_notes() {
         }
     }
     assert!(checked >= 16, "{checked}");
+}
+
+/// a drawing list's drawings, each its lines after its "P w h"
+fn drawings(list: &str) -> Vec<Vec<&str>> {
+    let mut out: Vec<Vec<&str>> = vec![];
+    for l in list.lines() { if l.starts_with("P ") { out.push(vec![]) } else if let Some(d) = out.last_mut() { d.push(l) } }
+    out
+}
+
+/// a video following the lines draws each one alone: its drawing list has the pages, then each line on its own (the
+/// pages' music shared out among them, a line's own notes and none of the lines above and below it), and its shots
+/// show those, the whole picture white around them
+#[test]
+fn each_line_drawn_alone() {
+    use serde_json::json;
+    let _one = alone();
+    let notes: Vec<N> = (0..48).map(|i| n(i * Q, (i + 1) * Q, 60 + (i % 12) as i32)).collect();
+    let s = Session::with(flute(32.0, &notes).markers(&[mk(0.0, 90.0, 4, 4)]).setting("page", "1"), |w, h| {
+        w.exports = Some(vec![]);
+        w.videos = Some(vec![]);
+        h.keep_renders();
+    });
+    s.idle(3);
+    let dir = folder("video-lines");
+    s.type_in(dir.join("lines").to_str().unwrap());
+    s.act("export", json!({ "pdf": true, "video": true, "dir": dir.to_str().unwrap() }));
+    s.act("export_go", json!({ "fmt": "video", "subset": "score", "follow": "system", "cursor": false }));
+    for _ in 0..20 { if !s.win(|w| w.videos.clone().unwrap()).is_empty() { break } s.idle(1) }
+    let v = s.win(|w| w.videos.clone().unwrap()).remove(0);
+    let pages = s.pages();
+    let (count, systems) = (num(&pages["count"]) as usize, list(&pages["systems"]));
+    let d = drawings(&v.list);
+    assert!(systems.len() >= 2 && d.len() == count + systems.len(), "{count} pages and {} lines: {} drawings", systems.len(), d.len());
+    // ("T Leland ..." the music; " ee82a4" a black notehead, its glyph as UTF-8 in hex)
+    let music = |d: &[Vec<&str>]| { let mut m: Vec<String> = d.iter().flatten().filter(|l| l.starts_with("T Leland ")).map(|l| l.to_string()).collect(); m.sort(); m };
+    assert_eq!(music(&d[..count]), music(&d[count..]), "the pages' music, each of it in one line's drawing");
+    for (k, sy) in systems.iter().enumerate() {
+        let heads = d[count + k].iter().filter(|l| l.starts_with("T Leland ") && l.ends_with(" ee82a4")).count();
+        assert_eq!(heads as f64, (num(&sy["m2"]) - num(&sy["m1"]) + 1.0) * 4.0, "line {}: its own quarters alone", k + 1);
+    }
+    // ("S page scale dx dy clipx clipy clipw cliph r g b")
+    let shots: Vec<Vec<f64>> = v.film.lines().filter(|l| l.starts_with("S ")).map(|l| l.split(' ').skip(1).filter_map(|t| t.parse().ok()).collect()).collect();
+    let shown: Vec<usize> = shots.iter().map(|s| s[0] as usize).collect();
+    assert_eq!(shown, (count + 1..=count + systems.len()).collect::<Vec<_>>(), "a shot a line, each its own drawing");
+    assert!(shots.iter().all(|s| s[4..] == [0.0, 0.0, 3840.0, 2160.0, 1.0, 1.0, 1.0]), "on white, the whole picture: {shots:?}");
 }
 
 /// the banner's buttons as drawn last (above.rs's)
