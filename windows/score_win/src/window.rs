@@ -63,6 +63,8 @@ struct State {
     view: View,
     changed: bool,
     pan: Option<Pan>,
+    /// a modal over the score (a video being exported): its scrolling, zooming and panning ignored
+    locked: bool,
     factories: Option<Factories>,
     fonts: Option<Fonts>,
     surface: Option<Surface>,
@@ -107,6 +109,7 @@ pub fn init(hinst: HINSTANCE) {
             view: View::default(),
             changed: false,
             pan: None,
+            locked: false,
             factories: None,
             fonts: None,
             surface: None,
@@ -122,6 +125,20 @@ pub fn init(hinst: HINSTANCE) {
 /// doesn't see those buttons (the view takes them), and doesn't follow playback meanwhile
 pub fn panning() -> bool {
     with(|s| s.pan.is_some()).unwrap_or(false)
+}
+
+/// locked (a modal over the score: a video being exported) or not: meanwhile the wheel, the middle button and Alt +
+/// the left over the view are taken and ignored, neither scrolling, zooming nor panning it (nor passed on)
+pub fn set_locked(on: bool) {
+    let held = with(|s| {
+        s.locked = on;
+        on && s.pan.take().is_some()
+    });
+    if held == Some(true) {
+        unsafe {
+            let _ = ReleaseCapture();
+        }
+    }
 }
 
 /// The view put in the editor's window (editor_window.rs; it's made again when it's docked or floated), or in
@@ -406,6 +423,9 @@ fn on_parent(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<(LRESULT, H
                     let _ = ScreenToClient(hwnd, &mut p);
                 }
                 let (mx, my) = in_view(s, p.x, p.y)?;
+                if s.locked {
+                    return Some((LRESULT(0), HWND::default()));
+                }
                 let steps = ((wp.0 >> 16) & 0xFFFF) as i16 as f64 / 120.0;
                 if msg == WM_MOUSEWHEEL {
                     geometry::wheel(&s.scene, &mut s.view, steps, key_down(VK_CONTROL), key_down(VK_SHIFT), mx, my, vw, vh);
@@ -420,6 +440,9 @@ fn on_parent(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<(LRESULT, H
                     return None;
                 }
                 in_view(s, lo(lp), hi(lp))?;
+                if s.locked {
+                    return Some((LRESULT(0), HWND::default()));
+                }
                 s.pan = Some(Pan { x: lo(lp), y: hi(lp), sx: s.view.scroll_x, sy: s.view.scroll_y });
                 unsafe {
                     SetCapture(hwnd);

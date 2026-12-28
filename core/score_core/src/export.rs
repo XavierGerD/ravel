@@ -22,8 +22,8 @@ const PT_MM: f64 = 72.0 / 25.4;
 
 /// a face's ascent and descent per em (CoreText's), as REAPER sizes a gfx font (its ascent plus
 /// descent the size asked for) and draws a text (its cell's top at y): for a glyph written as text
-/// and for SVG (vector.lua's V.METRICS)
-fn metrics(face: &str) -> (f64, f64) {
+/// and for SVG (vector.lua's V.METRICS); Windows's video draws the list's music text by it (score_win's video.rs)
+pub fn metrics(face: &str) -> (f64, f64) {
     match face {
         "Leland" => (2.012, 2.012),
         "Leland Text" => (0.8, 0.381),

@@ -36,7 +36,7 @@ impl Default for Choice {
 pub struct Progress { pub title: String, pub text: String, pub done: Option<f64>, pub left: bool }
 
 /// what can be written besides SVG and MusicXML: PDF and PNG (the macOS extension), a video (the extension in
-/// REAPER, whose render gives its sound)
+/// REAPER, on macOS or Windows, whose render gives its sound)
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Can { pub pdf: bool, pub video: bool }
 
@@ -284,7 +284,7 @@ fn hint(c: &Choice, can: Can, part: bool, name: &str) -> String {
     }
     if fmt == "video" { return "A 4K video of the pages as the music plays, its sound rendered by REAPER.".into() }
     if !can.pdf { return "PDF and PNG need the macOS extension.".into() }
-    if !can.video { return "Video needs REAPER and the macOS extension.".into() }
+    if !can.video { return "Video needs REAPER's extension, on macOS or Windows.".into() }
     "Export... asks where the file goes.".into()
 }
 
