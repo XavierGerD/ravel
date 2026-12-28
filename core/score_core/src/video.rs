@@ -36,14 +36,15 @@ pub struct Cursor { pub x: f64, pub y1: f64, pub y2: f64 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Segment { pub system: usize, pub page: usize, pub t0: f64, pub t1: f64, pub knots: Vec<(f64, f64)>, pub line: Rect, pub y1: f64, pub y2: f64 }
 
-/// what a frame shows: its page (1-based), the part of the page in view, the cursor (none: hidden)
+/// what a frame shows: its drawing in the video's list (1-based: `Timeline::drawing`), the part of the page in
+/// view, the cursor (none: hidden)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame { pub page: usize, pub view: Rect, pub cursor: Option<Cursor> }
 
-/// the video's timeline: its lines in order, the paper, when it starts and ends (seconds, the project's: the
-/// first bar's start, the last's end and the tail)
+/// the video's timeline: its lines in order, the paper, how many pages, when it starts and ends (seconds, the
+/// project's: the first bar's start, the last's end and the tail)
 #[derive(Clone, Debug, PartialEq)]
-pub struct Timeline { pub segments: Vec<Segment>, pub paper: (f64, f64), pub start: f64, pub end: f64 }
+pub struct Timeline { pub segments: Vec<Segment>, pub paper: (f64, f64), pub pages: usize, pub start: f64, pub end: f64 }
 
 /// where a line's bars start on its page (mm), less its first x: as render.rs's geo places it, past its names, the
 /// indent and its header as drawn (the clefs and key at a line's start but the first's; not pages' estimate of it)
@@ -70,12 +71,12 @@ fn cursor_span(lay: &Layout, sy: &System) -> (f64, f64) {
 /// the room kept over a line's first staff for what's written above it (staff spaces: a tempo mark, a bar number)
 const ABOVE: f64 = 5.0;
 
-/// a line's box on its page (mm), what system mode shows of it: from the margin (its names) to its last barline
-/// (`end`), from above its layout's top (`ABOVE`: a tempo mark there reaches into the page's margin; never over
-/// `over`, what's above it) to its layout's bottom
-fn line_box(pg: &Pages, sy: &System, height: f64, end: f64, over: f64) -> Rect {
+/// a line's box on its page (mm), what system mode frames: from the margin (its names) to its last barline
+/// (`end`), from above its layout's top (`ABOVE`: a tempo mark there may reach into the page's margin, or toward the
+/// line before, which isn't drawn: the line is drawn alone) to its layout's bottom
+fn line_box(pg: &Pages, sy: &System, height: f64, end: f64) -> Rect {
     let (top, bottom) = (page_y(pg, sy, 0.0), page_y(pg, sy, sy.h.unwrap_or(height)));
-    let above = (top - ABOVE * pg.space).max(over).min(top);
+    let above = top - ABOVE * pg.space;
     let (left, right) = (pg.paper.margin, (end + pg.space).min(pg.paper.w - pg.paper.margin).max(pg.paper.margin + 1.0));
     Rect { x: left, y: above, w: right - left, h: bottom - above }
 }
@@ -99,19 +100,12 @@ pub fn timeline(lay: &Layout, pg: &Pages, secs: &dyn Fn(f64) -> f64) -> Option<T
         // (time and place both forward: a point out of order, as a grace note's, left out)
         knots.dedup_by(|b, a| b.0 <= a.0 || b.1 < a.1);
         let (y1, y2) = cursor_span(lay, sy);
-        // (what's over it: the line before on its page, under its cursor's bottom; the first page's credits, under their
-        // last line; else the page's top)
-        let over = match segments.last().filter(|s: &&Segment| s.page == sy.page) {
-            Some(s) => s.y2 + pg.space,
-            None if sy.page == 1 => pg.credit_lines.iter().map(|c| pg.paper.margin + (c.2 + 0.5) * pg.space).fold(0.0, f64::max),
-            None => 0.0,
-        };
-        let line = line_box(pg, sy, lay.height, knots[knots.len() - 1].1, over);
+        let line = line_box(pg, sy, lay.height, knots[knots.len() - 1].1);
         segments.push(Segment { system: k, page: sy.page, t0: knots[0].0, t1: knots[knots.len() - 1].0, knots, line,
                                 y1: page_y(pg, sy, y1), y2: page_y(pg, sy, y2) });
     }
     let (start, end) = (segments.first()?.t0, segments.last()?.t1 + TAIL);
-    Some(Timeline { segments, paper: (pg.paper.w, pg.paper.h), start, end })
+    Some(Timeline { segments, paper: (pg.paper.w, pg.paper.h), pages: pg.count, start, end })
 }
 
 /// ...with the project's tempo (a project whose tempo can't be read: 120 a quarter)
@@ -125,14 +119,14 @@ impl Rect {
 }
 
 impl Timeline {
-    /// as JSON: { start, end, paper = { w, h }, segments = { { system (1-based), page, t0, t1, knots = { { t, x } }, line,
-    /// y1, y2 } } }
+    /// as JSON: { start, end, paper = { w, h }, pages, segments = { { system (1-based), page, t0, t1, knots = { { t, x } },
+    /// line, y1, y2 } } }
     pub fn value(&self) -> Value {
         let segments: Vec<Value> = self.segments.iter().map(|s| json!({
             "system": s.system + 1, "page": s.page, "t0": s.t0, "t1": s.t1, "knots": s.knots.iter().map(|k| json!([k.0, k.1])).collect::<Vec<_>>(),
             "line": s.line.value(), "y1": s.y1, "y2": s.y2,
         })).collect();
-        json!({ "start": self.start, "end": self.end, "paper": { "w": self.paper.0, "h": self.paper.1 }, "segments": segments })
+        json!({ "start": self.start, "end": self.end, "paper": { "w": self.paper.0, "h": self.paper.1 }, "pages": self.pages, "segments": segments })
     }
 
     /// ...read back (value's)
@@ -145,11 +139,18 @@ impl Timeline {
             line: rect(&g["line"])?, y1: n(&g["y1"])?, y2: n(&g["y2"])?,
         })).collect::<Option<Vec<_>>>()?;
         if segments.is_empty() || segments.iter().any(|s| s.knots.is_empty()) { return None }
-        Some(Timeline { segments, paper: (n(&v["paper"]["w"])?, n(&v["paper"]["h"])?), start: n(&v["start"])?, end: n(&v["end"])? })
+        Some(Timeline { segments, paper: (n(&v["paper"]["w"])?, n(&v["paper"]["h"])?), pages: v["pages"].as_u64()? as usize, start: n(&v["start"])?,
+                        end: n(&v["end"])? })
     }
 
     /// how long the video is (seconds)
     pub fn duration(&self) -> f64 { self.end - self.start }
+
+    /// where segment s is drawn in the video's list (1-based; export.rs's write, "video": the pages, then each line
+    /// alone): a page at a time, its page; following the lines, its line alone, none of the lines above and below it
+    fn drawing(&self, s: &Segment, follow: Follow) -> usize {
+        match follow { Follow::Page => s.page, Follow::System => self.pages + s.system + 1 }
+    }
 
     /// the segment playing at t (seconds, the project's): the last one started; before the first, the first
     fn at(&self, t: f64) -> &Segment {
@@ -172,7 +173,7 @@ impl Timeline {
             Follow::Page => Rect { x: 0.0, y: 0.0, w: self.paper.0, h: self.paper.1 },
             Follow::System => s.line,
         };
-        Frame { page: s.page, view, cursor: cursor.then_some(Cursor { x, y1: s.y1, y2: s.y2 }) }
+        Frame { page: self.drawing(s, follow), view, cursor: cursor.then_some(Cursor { x, y1: s.y1, y2: s.y2 }) }
     }
 
     /// the moments the picture changes other than by the cursor: each segment's start (seconds into the video).
@@ -197,8 +198,9 @@ const CURSOR_PX: f64 = 6.0;
 const CURSOR_RGBA: [f64; 4] = [0x91 as f64 / 255.0, 0x84 as f64 / 255.0, 0xd9 as f64 / 255.0, 0.95];
 const SURROUND: [f64; 3] = [0.30, 0.31, 0.34];
 
-/// what one stretch of frames shows: a page placed in the frame (a page's mm to pixels: x · scale + dx, y down
-/// from the frame's top), drawn within `clip` (pixels: x, y, w, h) on white, `around` filling the rest
+/// what one stretch of frames shows: a drawing of the video's list (1-based: a page, or a line alone) placed in the
+/// frame (a page's mm to pixels: x · scale + dx, y down from the frame's top), drawn within `clip` (pixels: x, y,
+/// w, h) on white, `around` filling the rest
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot { pub page: usize, pub scale: f64, pub dx: f64, pub dy: f64, pub clip: Rect, pub around: [f64; 3] }
 
@@ -206,16 +208,19 @@ pub struct Shot { pub page: usize, pub scale: f64, pub dx: f64, pub dy: f64, pub
 #[derive(Clone, Debug, PartialEq)]
 pub struct Film { pub size: (u32, u32), pub fps: u32, pub shots: Vec<Shot>, pub frames: Vec<(usize, Option<Cursor>)> }
 
-/// a view (mm) placed in a frame w × h: page mode, the page as tall as the frame and centred; system mode, the
-/// line as big as fits within the room kept, centred
+/// a view (mm) placed in a frame w × h: page mode, the page as tall as the frame and centred, on the surround;
+/// system mode, the line as big as fits within the room kept, centred, on white: the whole frame, since its drawing
+/// is the line alone (what it draws past its box, as its lowest notes, there too)
 fn shot(page: usize, view: Rect, follow: Follow, (w, h): (f64, f64)) -> Shot {
     let (scale, around) = match follow {
         Follow::Page => (h / view.h, SURROUND),
         Follow::System => (((w * (1.0 - 2.0 * LINE_ROOM)) / view.w).min((h * (1.0 - 2.0 * LINE_ROOM)) / view.h), [1.0; 3]),
     };
     let (dx, dy) = ((w - view.w * scale) / 2.0 - view.x * scale, (h - view.h * scale) / 2.0 - view.y * scale);
-    // (a line: its box alone, on white, none of the lines above and below it)
-    let clip = Rect { x: dx + view.x * scale, y: dy + view.y * scale, w: view.w * scale, h: view.h * scale };
+    let clip = match follow {
+        Follow::Page => Rect { x: dx + view.x * scale, y: dy + view.y * scale, w: view.w * scale, h: view.h * scale },
+        Follow::System => Rect { x: 0.0, y: 0.0, w, h },
+    };
     Shot { page, scale, dx, dy, clip, around }
 }
 
@@ -310,10 +315,11 @@ mod tests {
         assert!(close(f.cursor.unwrap().x, px(12.0)));
         let f = tl.frame(0.25, Follow::Page, true);
         assert!(close(f.cursor.unwrap().x, px(14.5)), "halfway to the second beat: {:?}", f.cursor);
+        // (following the lines: each one's own drawing, after the two pages)
         let f = tl.frame(3.75, Follow::System, true);
-        assert!(close(f.cursor.unwrap().x, (px(47.0) + px(50.0)) / 2.0) && f.page == 1, "the last beat, toward the barline: {:?}", f.cursor);
+        assert!(close(f.cursor.unwrap().x, (px(47.0) + px(50.0)) / 2.0) && f.page == 3, "the last beat, toward the barline: {:?}", f.cursor);
         let f = tl.frame(4.0, Follow::System, false);
-        assert_eq!((f.page, f.view, f.cursor), (2, tl.segments[1].line, None), "the next line, on page 2; no cursor");
+        assert_eq!((f.page, f.view, f.cursor), (4, tl.segments[1].line, None), "the next line, drawn alone; no cursor");
         let f = tl.frame(9.5, Follow::Page, true);
         assert!(f.page == 2 && close(f.cursor.unwrap().x, tl.segments[1].knots.last().unwrap().1), "in the tail: held at the end");
         assert_eq!(tl.frame(-1.0, Follow::Page, true), tl.frame(0.0, Follow::Page, true), "before it: its first frame");
@@ -366,7 +372,8 @@ mod tests {
         assert!(close(w, 3840.0 * 0.92) || close(h, 2160.0 * 0.92), "as big as fits: {w} {h}");
         assert!(w <= 3840.0 * 0.92 + 1e-6 && h <= 2160.0 * 0.92 + 1e-6);
         assert!(close(v.x * l.scale + l.dx + w / 2.0, 1920.0) && close(v.y * l.scale + l.dy + h / 2.0, 1080.0), "centred");
-        assert!(close(l.clip.w, w) && close(l.clip.h, h) && l.around == [1.0; 3], "the line's box alone, on white");
+        assert_eq!((l.page, lines.shots[1].page), (3, 4), "each line's own drawing, after the pages: none of the lines above and below it");
+        assert!(l.clip == Rect { x: 0.0, y: 0.0, w: 3840.0, h: 2160.0 } && l.around == [1.0; 3], "on white, nothing of it cut: {:?}", l.clip);
         assert!(lines.frames.iter().all(|f| f.1.is_none()), "the cursor hidden");
 
         let t = pages.text();
@@ -379,13 +386,17 @@ mod tests {
     }
 
     #[test]
-    fn a_line_under_the_title() {
-        // (a title on page 1, its baseline 3 spaces under the margin; the first line 2 spaces under it)
-        let (lay, mut pg) = score(false);
+    fn a_line_framed_alone() {
+        // (a title on page 1, its baseline 3 spaces under the margin, the first line 2 spaces under it; the second
+        // line on page 1 too, its top 3 spaces under the first's cursor)
+        let (lay, mut pg) = score(true);
         pg.credit_lines = vec![("title", 3.0, 3.0, "center", true)];
+        pg.systems[1].y = 5.0 + 16.0 + 3.0;
         let tl = timeline(&lay, &pg, &secs).unwrap();
-        let (a, b) = (tl.segments[0].line, tl.segments[1].line);
-        assert!(close(a.y, 12.0 + 3.5 * 1.75), "under the title's line: {a:?}");
-        assert!(close(b.y, 12.0 - 5.0 * 1.75), "page 2: the room over it, into the margin: nothing over it");
+        let (a, b) = (&tl.segments[0], &tl.segments[1]);
+        // (each one 5 spaces over its top, whatever is over it: the title, the line before; neither drawn with it)
+        assert!(close(a.line.y, 12.0 + (5.0 - 5.0) * 1.75), "over the title's line: {:?}", a.line);
+        assert!(close(b.line.y, 12.0 + (24.0 - 5.0) * 1.75) && b.line.y < a.y2, "over the line before's cursor: {:?} {}", b.line, a.y2);
+        assert_eq!(Timeline::of_value(&tl.value()).map(|t| t.pages), Some(2), "its pages kept: where its lines' own drawings start");
     }
 }
