@@ -100,6 +100,26 @@ fn repeated() {
     assert_eq!(from_to(&s, 0, 2 * BAR, 9 * BAR), bar(2 * BAR, &[86, 86, 88]), "in note input: the caret after it");
 }
 
+fn repeated_over_notes_played_early() {
+    // (a right hand's bar, its first eighths on the lower staff, repeated over a bar played a little early, as
+    // humanized MIDI is: the bar it goes over gone whole, the bar after it kept)
+    const E: i64 = Q / 2;
+    let one: Vec<N> = [52, 55, 59, 62, 64, 67, 71, 74].iter().zip(0..).map(|(&p, i)| n(i * E, (i + 1) * E, p)).collect();
+    let (two, three) = (quarters(BAR, &[60, 62, 64, 65]), quarters(2 * BAR, &[67, 67, 67, 67]));
+    let early = |x: &N| if x.s >= BAR && x.s <= 2 * BAR { N { s: x.s - 30, e: x.e - 50, ..*x } } else { *x };
+    let written: Vec<N> = one.iter().chain(&two).chain(&three).copied().collect();
+    let layer = written.iter().map(|x| format!("{}:{}:{}:96", x.s, x.p, x.e - x.s)).collect::<Vec<_>>().join(" ");
+    let s = edit(project(vec![track("Piano", vec![]),
+        track("R.H.", vec![item(0.0, 12.0, &written.iter().map(early).collect::<Vec<_>>()).data("layer", &format!("v1 {layer}")).data("cross", "0:1 480:1 960:1")]).within(0),
+        track("L.H.", vec![item(0.0, 12.0, &[n(0, E, 52), n(0, E, 47), n(0, E, 40), n(BAR, 2 * BAR, 48), n(2 * BAR, 3 * BAR, 48)])]).within(0)]));
+    s.click(s.bar_point_at(1, 0.2, 1, 1.5));
+    s.typed("r");
+    let at = |v: &[N], by: i64| v.iter().map(|x| (x.s + by, x.e + by, x.p)).collect::<Vec<_>>();
+    assert_eq!(s.written(1), [at(&one, 0), at(&one, BAR), at(&three, 0)].concat(),
+               "bar 2 a copy of bar 1, nothing left of what it held; bar 3's first note, played before the barline, kept");
+    assert_eq!(s.clip_data(1, 0, "cross"), "0:1 3840:1 4320:1 4800:1 480:1 960:1", "crossed down there too");
+}
+
 fn notes_on_the_other_staff() {
     let s = edit(project(vec![track("Piano", vec![]),
         track("R.H.", vec![item(0.0, 8.0, &[n(0, 240, 55), n(240, 480, 60), n(480, 720, 64), n(720, 960, 67), n(960, 3840, 72)])]).within(0),
