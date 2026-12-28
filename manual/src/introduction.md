@@ -16,5 +16,6 @@ the MIDI, and the other way round, is up to the [Link mode](midi/link-mode.md).
 ## Using this manual
 
 Each entry is one thing Ravel does, in the order of the feature list on [the site](https://xaviergerd.github.io/ravel/).
+In the editor, *Manual* on the View tab opens it in your browser.
 Search with <kbd>S</kbd> or the magnifier at the top. The printer button puts the whole manual on one page, to print or
 save as a PDF. Entries shown greyed out in the sidebar are still to be written.
