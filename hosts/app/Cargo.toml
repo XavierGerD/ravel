@@ -1,6 +1,6 @@
 [package]
 name = "ravel_app"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Ravel on its own: the editor on a MIDI file, in an app of its own on macOS, Windows and Linux"
 publish = false
