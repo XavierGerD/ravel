@@ -1576,10 +1576,41 @@ fn staff_clef_at(st: &Staff, tick: i64) -> String {
     name
 }
 
-/// cross-staff chords: placed by the other staff's clef, its rests under them hidden, stems there
+/// a chord crossed to another staff, as that staff's rests see it: its ticks, its lowest and highest step there
+#[derive(Clone, Copy)]
+struct Visit { s: i64, e: i64, lo: i64, hi: i64 }
+
+/// the rests of a staff's bar under chords crossed to it from the staff above (or below). Where the staff's own
+/// notes sound with them, it holds two voices there: its rests stay, under them (or over them), as a second
+/// voice's would. Else the chords take the rests' place in its line, and those are hidden; a bar's whole rest
+/// too, as is a bar with two voices of its own.
+fn visited(m: &mut Bar, visits: &[Visit], from_above: bool) {
+    let under = |s: i64, e: i64| visits.iter().filter(move |v| s < v.e && e > v.s);
+    let span = |ev: &Event| (ev.tick, ev.tick + ev.dur.max(1));
+    let own = |ev: &Event| ev.chord && !ev.cue && ev.cross.is_none();
+    let shared = !m.events.iter().any(|e| e.voice.is_some())
+        && m.events.iter().any(|e| own(e) && { let (s, e) = span(e); under(s, e).next().is_some() });
+    for r in m.events.iter_mut().filter(|r| !r.chord) {
+        if r.whole_rest { r.hidden = true; continue }
+        let (s, e) = (r.tick, r.tick + r.dur);
+        if under(s, e).next().is_none() { continue }
+        if !shared { r.hidden = true; continue }
+        if from_above {
+            r.rest_pos = Some(0);
+            r.clear_below = under(s, e).map(|v| v.lo).min();
+        } else {
+            r.rest_pos = Some(8);
+            r.clear_above = under(s, e).map(|v| v.hi).max();
+        }
+    }
+}
+
+/// cross-staff chords: placed by the other staff's clef, its rests under them hidden (or, its notes with them,
+/// kept clear of them), stems there
 pub fn cross_staves(staves: &mut [Staff]) {
     for i in 0..staves.len() {
         for mi in 0..staves[i].measures.len() {
+            let mut visits: Vec<(usize, Visit)> = Vec::new();
             for ei in 0..staves[i].measures[mi].events.len() {
                 let Some(cross) = staves[i].measures[mi].events[ei].cross else { continue };
                 let oi = i as i64 + cross;
@@ -1593,22 +1624,20 @@ pub fn cross_staves(staves: &mut [Staff]) {
                     continue;
                 }
                 let oi = oi as usize;
-                let (tick, t0, dur) = { let ev = &staves[i].measures[mi].events[ei]; (ev.tick, ev.t, ev.dur) };
+                let (tick, dur) = { let ev = &staves[i].measures[mi].events[ei]; (ev.tick, ev.dur) };
                 let bottom = t::clef(&staff_clef_at(&staves[oi], tick)).bottom;
-                {
-                    let ev = &mut staves[i].measures[mi].events[ei];
-                    for n in ev.notes.iter_mut() { n.pos = n.dn - bottom }
-                    lua_sort(&mut ev.notes, |a, b| (a.pos, a.twin) < (b.pos, b.twin));
-                }
-                let (s2, e2) = (tick, tick + dur);
-                let start = tick - t0; // (m.start is not kept on a bar: the chord's bar starts there)
-                if let Some(om) = staves[oi].measures.get_mut(mi) {
-                    for r in om.events.iter_mut().filter(|r| !r.chord) {
-                        let rs = if r.whole_rest { start } else { r.tick };
-                        let re = if r.whole_rest { i64::MAX } else { r.tick + r.dur };
-                        if r.whole_rest || (rs < e2 && re > s2) { r.hidden = true }
-                    }
-                }
+                let ev = &mut staves[i].measures[mi].events[ei];
+                for n in ev.notes.iter_mut() { n.pos = n.dn - bottom }
+                lua_sort(&mut ev.notes, |a, b| (a.pos, a.twin) < (b.pos, b.twin));
+                let (lo, hi) = (ev.notes.first().map_or(4, |n| n.pos), ev.notes.last().map_or(4, |n| n.pos));
+                visits.push((oi, Visit { s: tick, e: tick + dur.max(1), lo, hi }));
+            }
+            let mut to: Vec<usize> = visits.iter().map(|v| v.0).collect();
+            to.sort_unstable();
+            to.dedup();
+            for oi in to {
+                let here: Vec<Visit> = visits.iter().filter(|v| v.0 == oi).map(|v| v.1).collect();
+                if let Some(om) = staves[oi].measures.get_mut(mi) { visited(om, &here, oi > i) }
             }
         }
         // stems: a chord, or a beam group (across the barlines it goes over), all on the other staff
@@ -2049,5 +2078,36 @@ mod tests {
         assert_eq!((chords[0].notes[0].pos, chords[0].stem), (1, Some("down")));
         assert_eq!((chords[1].notes[0].head, chords[1].notes[0].sign), (Some("drumCircleX"), Some("brassMuteClosed")));
         assert_eq!((chords[2].graces.as_ref().unwrap()[0].pos, chords[2].graces.as_ref().unwrap()[0].acc), (5, None));
+    }
+    /// a piano's bar of 6/8 (Concerto Test, bar 92): three 8ths of the right hand crossed down to the left's staff,
+    /// the left's own chord with the first
+    fn crossed_down(lh: Vec<InNote>) -> Vec<Staff> {
+        let n = |s: i64, p: i64| InNote { s, e: s + TPQ / 2, p, ..Default::default() };
+        let x = |s: i64, p: i64| InNote { cross: Some(1), look: Some("u".into()), ..n(s, p) };
+        let rh = Input { name: "R.H.".into(), group: Some("Piano".into()), key: Some(4),
+                         notes: vec![x(0, 52), x(480, 56), x(960, 59), n(1440, 64), n(1440, 71), n(1920, 59), n(2400, 56)], ..Default::default() };
+        let lh = Input { name: "L.H.".into(), group: Some("Piano".into()), key: Some(4), notes: lh, ..Default::default() };
+        build(&[rh, lh], &[Measure { start: 0, len: 3 * TPQ, num: 6, den: 8 }], &Opts::default())
+    }
+    fn rests(st: &Staff) -> Vec<(i64, bool, Option<i64>, Option<i64>)> {
+        st.measures[0].events.iter().filter(|e| !e.chord).map(|e| (e.t, e.hidden, e.rest_pos, e.clear_below)).collect()
+    }
+
+    #[test]
+    fn a_hands_rests_kept_under_notes_crossed_to_it_while_it_plays() {
+        let chord = |p: i64| InNote { s: 0, e: TPQ / 2, p, look: Some("d".into()), ..Default::default() };
+        let st = crossed_down(vec![chord(40), chord(47)]);
+        // (its two 8th rests under the G sharp and B crossed down, the dotted quarter's where it always is)
+        assert_eq!(rests(&st[1]), [(480, false, Some(0), Some(7)), (960, false, Some(0), Some(9)), (1440, false, None, None)]);
+    }
+
+    #[test]
+    fn a_hands_rests_hidden_where_notes_crossed_to_it_take_their_place() {
+        // (its chord on the second beat: the three 8ths crossed down fill the first)
+        let st = crossed_down(vec![InNote { s: 1440, e: 1920, p: 40, ..Default::default() }]);
+        assert!(rests(&st[1]).iter().filter(|r| r.0 < 1440).all(|r| r.1), "{:?}", rests(&st[1]));
+        // (and with no note of its own in the bar, its whole rest)
+        let st = crossed_down(vec![]);
+        assert!(st[1].measures[0].events.iter().filter(|e| !e.chord).all(|e| e.hidden));
     }
 }
