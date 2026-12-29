@@ -949,10 +949,12 @@ pub fn export_pages(lay: &Layout, pg: &Pages, fonts: &dyn Fonts) -> Vec<String> 
 }
 
 /// each line alone (pages' lines in order), in its place on its page as export_pages prints it: none of the lines
-/// above and below it, nor the page's credits or number (a video following the lines: video.rs's Film)
+/// above and below it, nor the page's number; the first with page 1's credits over it, as the page has them (a
+/// video following the lines: video.rs's Film)
 pub fn export_lines(lay: &Layout, pg: &Pages, fonts: &dyn Fonts) -> Vec<String> {
-    pg.systems.iter().map(|sy| {
+    pg.systems.iter().enumerate().map(|(k, sy)| {
         let mut rec = Rec::new(4.0);
+        if k == 0 && sy.page == 1 { credits(pg, &mut rec, fonts) }
         printed_line(&mut rec, lay, pg, sy, fonts);
         rec.out
     }).collect()
