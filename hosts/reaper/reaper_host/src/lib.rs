@@ -93,6 +93,8 @@ type ChangeCount = unsafe extern "C" fn(*mut c_void) -> c_int;
 pub use score_ffi::app::GetFunc;
 /// whether a newer Ravel is out: the extension's version given as it starts (its Cargo.toml's, the release's)
 pub use score_ffi::update;
+// (the editor's button on REAPER's main toolbar, for the extensions on Windows and Linux)
+pub mod toolbar;
 
 /// `Host` on REAPER's C API. A function REAPER doesn't have (an older version) leaves its part of
 /// the trait answering "nothing" (None, false, no events): the callers then do as before.

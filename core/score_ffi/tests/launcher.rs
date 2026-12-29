@@ -25,7 +25,8 @@ fn the_action_and_the_startup_block() {
 fn as_reaper_starts() {
     let _one = alone();
     let s = Session::with(project(vec![]), |w, _| w.toolbar = Some(String::new()));
-    for (off, open, button) in [(None, true, "41+ "), (Some("autostart"), false, "41+ "), (Some("toolbar_button"), true, "")] {
+    // (the button off: taken off, as a button Windows' setup wrote into reaper-menu.ini is there again as REAPER starts)
+    for (off, open, button) in [(None, true, "41+ "), (Some("autostart"), false, "41+ "), (Some("toolbar_button"), true, "41- ")] {
         for k in ["autostart", "toolbar_button"] { s.h.setting_set("ScoreEditor", k, if Some(k) == off { "0" } else { "1" }); }
         s.win(|w| w.toolbar = Some(String::new()));
         score_ffi::app::ScoreCore_Startup(41);

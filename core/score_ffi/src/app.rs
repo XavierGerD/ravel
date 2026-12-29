@@ -925,12 +925,13 @@ pub(crate) fn modal() -> bool { shell!(c"ScoreEditor_Modal", fn() -> bool,) == S
 pub fn running() -> bool { RUNNING.get() != 0 }
 /// the editor closed, if it's open (in the middle of something: once that's done)
 pub fn quit() { if running() { close() } }
-/// REAPER has started: the action's button put on the main toolbar (macOS: REAPER doesn't keep it), and the editor
-/// opened, unless the View tab has them switched off
+/// REAPER has started: the action's button put on the main toolbar (REAPER doesn't keep the one the extension puts there;
+/// Windows' setup writes one into reaper-menu.ini, which it keeps), and the editor opened, unless the View tab has them
+/// switched off (that button then taken off)
 pub(crate) fn started(cmd: c_int) {
     let off = |k: &str| host().is_some_and(|h| h.setting_get("ScoreEditor", k).as_deref() == Some("0"));
     if cmd == 0 { return }
-    if !off("toolbar_button") { toolbar_button(cmd, true) }
+    toolbar_button(cmd, !off("toolbar_button"));
     if !off("autostart") && RUNNING.get() == 0 { ScoreCore_Run(cmd, 0); }
 }
 /// the user told that the editor couldn't open, or stopped
