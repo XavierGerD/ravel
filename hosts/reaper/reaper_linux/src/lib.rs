@@ -94,11 +94,18 @@ mod toolbar {
             F.set(Some((std::mem::transmute::<*mut c_void, Get>(g), std::mem::transmute::<*mut c_void, Add>(a), std::mem::transmute::<*mut c_void, Delete>(d))));
         }
     }
-    unsafe fn find(g: Get, command: c_int) -> Option<c_int> {
+    /// the button: Ravel's icon (Data/toolbar_icons/ravel.png in REAPER's resource folder, which the editor writes before
+    /// it asks for the button), its name the tooltip. An older one was its name in text (OLD_ICON).
+    const BUTTON: &CStr = c"Ravel";
+    const ICON: &CStr = c"ravel.png";
+    const OLD_ICON: &CStr = c"text_wide";
+
+    /// the button's position on the main toolbar, and its icon
+    unsafe fn find(g: Get, command: c_int) -> Option<(c_int, *const c_char)> {
         for i in 0..1000 {
-            let mut c = 0;
-            if !g(TOOLBAR.as_ptr(), i, &mut c, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) { return None }
-            if c == command { return Some(i) }
+            let (mut c, mut icon) = (0, std::ptr::null());
+            if !g(TOOLBAR.as_ptr(), i, &mut c, std::ptr::null_mut(), std::ptr::null_mut(), &mut icon) { return None }
+            if c == command { return Some((i, icon)) }
         }
         None
     }
@@ -107,9 +114,17 @@ mod toolbar {
         if command <= 0 { return 0 }
         let at = find(g, command);
         if add && at.is_none() {
-            return a(TOOLBAR.as_ptr(), -1, command, 0, c"Score Editor".as_ptr(), c"text_wide".as_ptr(), 0) as c_int;
+            return a(TOOLBAR.as_ptr(), -1, command, 0, BUTTON.as_ptr(), ICON.as_ptr(), 0) as c_int;
         }
-        if let (false, Some(i)) = (add, at) { d(TOOLBAR.as_ptr(), i, 0); }
+        match (add, at) {
+            // (an older one: the icon in its place; one the user changed stays)
+            (true, Some((i, icon))) if !icon.is_null() && CStr::from_ptr(icon) == OLD_ICON => {
+                d(TOOLBAR.as_ptr(), i, 0);
+                a(TOOLBAR.as_ptr(), i, command, 0, BUTTON.as_ptr(), ICON.as_ptr(), 0);
+            }
+            (false, Some((i, _))) => { d(TOOLBAR.as_ptr(), i, 0); }
+            _ => {}
+        }
         find(g, command).is_some() as c_int
     }
     pub unsafe extern "C" fn button_v(a: *mut *mut c_void, n: c_int) -> *mut c_void {

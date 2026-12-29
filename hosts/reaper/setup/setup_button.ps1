@@ -1,6 +1,6 @@
-# Adds a "Score Editor" button at the end of REAPER's main toolbar and a keyboard shortcut that
-# opens/closes the Score Editor. REAPER must be closed (it rewrites reaper-menu.ini and
-# reaper-kb.ini when it exits).
+# Adds a button at the end of REAPER's main toolbar, Ravel's icon (Data\toolbar_icons\ravel.png, which the
+# editor writes as REAPER starts), and a keyboard shortcut that opens/closes the Score Editor.
+# REAPER must be closed (it rewrites reaper-menu.ini and reaper-kb.ini when it exits).
 #  1. A throwaway REAPER with default settings (-cfgfile, never the user's folder) lists the
 #     default shortcuts and exports the default main toolbar (Customize menus/toolbars > Export):
 #     a customized toolbar replaces the default one, so the button goes on a copy of it.
@@ -234,7 +234,7 @@ if ($base | Where-Object { $_ -like "*=$cmd*" }) {
     'The toolbar already has the Score Editor button.'
 } else {
     $max = ($base | Where-Object { $_ -match '^item_(\d+)=' } | ForEach-Object { [int]($_ -replace '^item_(\d+)=.*', '$1') } | Measure-Object -Maximum).Maximum
-    $section = @($base) + @("item_$($max + 1)=-1", "item_$($max + 2)=$cmd Score Editor", "icon_$($max + 2)=text_wide")
+    $section = @($base) + @("item_$($max + 1)=-1", "item_$($max + 2)=$cmd Ravel", "icon_$($max + 2)=ravel.png")
     if (Test-Path $menu) { Copy-Item $menu "$menu.before-scoreeditor" -Force }
     $new = @(); $in = $false; $done = $false
     foreach ($l in $userMenu) {
