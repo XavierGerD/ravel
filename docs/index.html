@@ -43,6 +43,13 @@ h1{font-size:clamp(84px,13vw,184px);line-height:.86;margin-left:-.04em;position:
 .sheet{--h:clamp(420px,76vh,780px);background:#fff;height:var(--h);margin-top:20px;overflow:hidden;box-shadow:-14px 18px 0 #d9432a}
 .sheet img{display:block;width:100%;height:auto}
 
+/* The demo, under the hero */
+.watch{background:var(--plum);color:#fff}
+.watch .in{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:32px clamp(28px,5vw,80px);align-items:center}
+.watch .lede{color:#e3d4e6}
+.film{position:relative;aspect-ratio:16/9;background:#140616;box-shadow:-14px 18px 0 var(--red)}
+.film iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+
 .close{margin-top:clamp(32px,5vw,60px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,5vw,72px)}
 .crop{position:relative;overflow:hidden;aspect-ratio:277/113;box-shadow:-10px 12px 0 var(--pink)}
 .crop img{position:absolute;width:calc(100%*595.276/277);height:auto;left:calc(-100%*var(--x)/277);top:calc(-100%*var(--y)/113)}
@@ -162,7 +169,7 @@ footer p{max-width:62ch}
 @keyframes up{from{opacity:0;transform:translateY(30px)}}
 @keyframes read{0%,10%{transform:none}90%,100%{transform:translateY(calc(var(--h) - 100%))}}
 @media(max-width:820px){
- .top,.link,.prof,.rel .grid,.solo{grid-template-columns:minmax(0,1fr)}
+ .top,.link,.prof,.rel .grid,.solo,.watch .in{grid-template-columns:minmax(0,1fr)}
  .files svg{margin:0;max-width:420px}.files figcaption{margin-left:0;max-width:380px}
  .say{padding-block:28px 12px}
  .sheet{height:auto;aspect-ratio:1/1.05}
@@ -181,7 +188,7 @@ footer p{max-width:62ch}
 </head>
 <body>
 <header class="hero"><div class="in">
-<nav aria-label="Page"><a href="#scores">Scores</a><a href="#midi">MIDI</a><a href="#standalone">Standalone</a><a href="#features">Features</a><a href="#next">Coming</a><a href="#releases">Releases</a><a href="manual/">Manual</a><a href="https://github.com/XavierGerD/ravel">GitHub</a></nav>
+<nav aria-label="Page"><a href="#demo">Demo</a><a href="#scores">Scores</a><a href="#midi">MIDI</a><a href="#standalone">Standalone</a><a href="#features">Features</a><a href="#next">Coming</a><a href="#releases">Releases</a><a href="manual/">Manual</a><a href="https://github.com/XavierGerD/ravel">GitHub</a></nav>
 <div class="top">
 <div class="say">
 <h1 class="staffed"><span>Ravel</span></h1>
@@ -193,6 +200,11 @@ footer p{max-width:62ch}
 </div></div></header>
 
 <main>
+<section class="band watch" id="demo"><div class="in">
+<div><h2>See it at work</h2><p class="lede">A demo of the notation editor.</p></div>
+<div class="film"><iframe src="https://www.youtube-nocookie.com/embed/X6DCVOZHbi8" title="Ravel notation demo" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+</div></section>
+
 <section class="band" id="scores"><div class="in">
 <p class="kick"><b>A</b>Scores</p>
 <h2>Scores fit for the music stand</h2>
@@ -512,7 +524,7 @@ footer p{max-width:62ch}
     const seen = new IntersectionObserver(es => es.forEach(e => {
       if (e.isIntersecting) { e.target.classList.add("seen"); seen.unobserve(e.target) }
     }), { rootMargin: "0px 0px -8% 0px" });
-    const groups = ["main .kick", "main h2", "main .lede", ".close>figure", ".cols>div", ".groups>div", ".score", ".play", ".link>div", ".prof>div", ".files", ".rel .grid>div"];
+    const groups = ["main .kick", "main h2", "main .lede", ".film", ".close>figure", ".cols>div", ".groups>div", ".score", ".play", ".link>div", ".prof>div", ".files", ".rel .grid>div"];
     for (const g of groups) document.querySelectorAll(g).forEach(e => {
       const i = [...e.parentElement.children].filter(c => c.matches(g)).indexOf(e);
       e.style.setProperty("--d", Math.min(i, 5) * 0.08 + "s");
