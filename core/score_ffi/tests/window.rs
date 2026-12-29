@@ -135,13 +135,13 @@ fn drawn_only_when_something_changes() {
 fn the_window_s_place() {
     let _one = alone();
     let h = Session::new(orchestra()).close();
-    assert_eq!(h.setting_get("ScoreEditor", "window").as_deref(), Some("1 120 120 1000 420"), "kept when it closes");
-    for (kept, what) in [("0 0 0 0 0", "an empty saved place: a usable size"), ("0 5000 3000 800 400", "off the screen: on it"), ("", "the first time: docked")] {
+    assert_eq!(h.setting_get("ScoreEditor", "window").as_deref(), Some("0 120 120 1000 420"), "kept when it closes");
+    for (kept, what) in [("0 0 0 0 0", "an empty saved place: a usable size"), ("0 5000 3000 800 400", "off the screen: on it"), ("", "the first time: floating")] {
         let s = Session::new(if kept.is_empty() { orchestra() } else { orchestra().setting("window", kept) });
         let o = s.win(|w| w.opened.clone());
         let v = |k: &str| num(&o[k]);
         assert!(v("w") >= 300.0 && v("h") >= 150.0 && (0.0..1820.0).contains(&v("x")) && (0.0..960.0).contains(&v("y")), "{what}: {o}");
-        if kept.is_empty() { assert_eq!(o["dock"], 1, "{what}") }
+        if kept.is_empty() { assert_eq!(o["dock"], 0, "{what}") }
     }
 }
 

@@ -812,10 +812,10 @@ impl App {
 }
 
 /// where to open the window: its saved place ("dock x y w h"), made visible: a sane size, at least partly on
-/// a screen; none: a tab in the bottom docker
+/// a screen; none: a floating window
 fn first_place(saved: Option<&str>) -> (i64, i64, i64, i64, i64) {
     let n: Vec<i64> = saved.unwrap_or("").split_whitespace().filter_map(|v| v.parse().ok()).collect();
-    let [d, mut x, mut y, mut w, mut h] = n[..] else { return (1, 120, 120, 1000, 420) };
+    let [d, mut x, mut y, mut w, mut h] = n[..] else { return (0, 120, 120, 1000, 420) };
     if w < 300 || h < 150 { (w, h) = (1000, 420) }
     if d & 1 == 0 {
         let (mut r, at) = ([0 as c_int; 4], [x, y, x + w, y + h].map(|v| v as c_int));
@@ -1006,10 +1006,10 @@ mod tests {
 
     #[test]
     fn where_it_opens() {
-        assert_eq!(first_place(None), (1, 120, 120, 1000, 420), "never opened: a docker's tab");
+        assert_eq!(first_place(None), (0, 120, 120, 1000, 420), "never opened: a floating window");
         assert_eq!(first_place(Some("1 10 20 640 480")), (1, 10, 20, 640, 480));
         assert_eq!(first_place(Some("0 10 20 200 480")), (0, 10, 20, 1000, 420), "too small to use");
-        assert_eq!(first_place(Some("0 10 20")), (1, 120, 120, 1000, 420));
+        assert_eq!(first_place(Some("0 10 20")), (0, 120, 120, 1000, 420));
     }
 
     #[test]
