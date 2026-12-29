@@ -370,7 +370,11 @@ unsafe fn writer(job: &Job, hardware: bool) -> windows::core::Result<(IMFSinkWri
     let vs = w.AddStream(&out)?;
     let input = picture(&MFVideoFormat_NV12, film)?;
     input.SetUINT32(&MF_MT_DEFAULT_STRIDE, film.w)?;
-    w.SetInputMediaType(vs, &input, None::<&IMFAttributes>)?;
+    // (no B-frames: Windows's own encoder puts them in at High, and the .mp4, with no edit list to take their delay
+    // back, then shows each picture a frame after its sound)
+    let enc = mf::attributes(1)?;
+    enc.SetUINT32(&CODECAPI_AVEncMPVDefaultBPictureCount, 0)?;
+    w.SetInputMediaType(vs, &input, &enc)?;
     let aus = match &job.wav {
         Some((_, wav)) => {
             let out = sound(&MFAudioFormat_AAC, wav)?;
