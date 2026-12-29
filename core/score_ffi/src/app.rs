@@ -21,7 +21,7 @@ use score_core::{asks, export_panel, frame, key_acts, mouse_acts, scroll, setup_
 use serde_json::{json, Value};
 
 use super::{bytes, desk, host, new_editor, overlays, page_drawing, platform, say, send_lines, with, State};
-use super::update;
+use super::{manual, update};
 
 const TITLE: &str = "Score Editor";
 /// the ribbon's height until it's drawn, the note palette's width (points)
@@ -64,6 +64,26 @@ fn filled(size: usize, first: &str, f: impl FnOnce(*mut c_char, c_int)) -> Strin
 fn console(text: &str) { shell!(c"ShowConsoleMsg", fn(Str) -> (), c(text).as_ptr()); }
 /// REAPER's resource folder
 fn resources() -> String { shell!(c"GetResourcePath", fn() -> Str,).map_or(String::new(), |p| unsafe { string(p) }) }
+/// the toolbar button's image (assets/toolbar_icons, drawn by tools/app_icon.py) where REAPER looks for it, Data/toolbar_icons
+/// in its resource folder, at each size it draws it: written before the button is put there, for REAPER to find it
+fn toolbar_icons() {
+    const ICONS: [(&str, &[u8]); 3] = [("", include_bytes!("../../../assets/toolbar_icons/ravel.png")),
+                                       ("150/", include_bytes!("../../../assets/toolbar_icons/150/ravel.png")),
+                                       ("200/", include_bytes!("../../../assets/toolbar_icons/200/ravel.png"))];
+    let at = resources();
+    if at.is_empty() || !std::path::Path::new(&at).is_dir() { return }
+    for (folder, image) in ICONS {
+        let dir = format!("{at}/Data/toolbar_icons/{folder}");
+        if std::fs::read(format!("{dir}ravel.png")).is_ok_and(|has| has == image) { continue }
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(format!("{dir}ravel.png"), image);
+    }
+}
+/// the button on REAPER's main toolbar (on), with its image, or taken off
+fn toolbar_button(cmd: c_int, on: bool) {
+    if on { toolbar_icons() }
+    shell!(c"ScoreEditor_ToolbarButton", fn(c_int, bool) -> c_int, cmd, on);
+}
 /// what went wrong, in REAPER's resource folder (ScoreEditor/port.log)
 fn note(what: &str) {
     let (at, dir) = (resources(), format!("{}/ScoreEditor", resources()));
@@ -441,9 +461,10 @@ impl App {
             },
             "zoom_in" | "zoom_out" => self.scroll("zoom", json!({ "dir": if name == "zoom_in" { 1 } else { -1 } }))?,
             "dock" => self.window(json!({ "op": "dock" })),
-            "open_releases" => update::open_releases(),
+            "open_releases" => update::open(update::RELEASES),
+            "manual" => manual::open(&resources(), self.given()["shortcut"].as_str()),
             "palette" => { self.palette(on(with)); self.scroll("clamp", json!({}))? }
-            "toolbar_button" => { shell!(c"ScoreEditor_ToolbarButton", fn(c_int, bool) -> c_int, self.cmd, on(with)); }
+            "toolbar_button" => toolbar_button(self.cmd, on(with)),
             "perf_log" => {
                 self.slow.on = on(with);
                 if self.slow.on { console("Score Editor: frames of 50 ms or more are listed here, with their parts.\n") }
@@ -791,10 +812,10 @@ impl App {
 }
 
 /// where to open the window: its saved place ("dock x y w h"), made visible: a sane size, at least partly on
-/// a screen; none: a tab in the bottom docker
+/// a screen; none: a floating window
 fn first_place(saved: Option<&str>) -> (i64, i64, i64, i64, i64) {
     let n: Vec<i64> = saved.unwrap_or("").split_whitespace().filter_map(|v| v.parse().ok()).collect();
-    let [d, mut x, mut y, mut w, mut h] = n[..] else { return (1, 120, 120, 1000, 420) };
+    let [d, mut x, mut y, mut w, mut h] = n[..] else { return (0, 120, 120, 1000, 420) };
     if w < 300 || h < 150 { (w, h) = (1000, 420) }
     if d & 1 == 0 {
         let (mut r, at) = ([0 as c_int; 4], [x, y, x + w, y + h].map(|v| v as c_int));
@@ -909,7 +930,7 @@ pub fn quit() { if running() { close() } }
 pub(crate) fn started(cmd: c_int) {
     let off = |k: &str| host().is_some_and(|h| h.setting_get("ScoreEditor", k).as_deref() == Some("0"));
     if cmd == 0 { return }
-    if !off("toolbar_button") { shell!(c"ScoreEditor_ToolbarButton", fn(c_int, bool) -> c_int, cmd, true); }
+    if !off("toolbar_button") { toolbar_button(cmd, true) }
     if !off("autostart") && RUNNING.get() == 0 { ScoreCore_Run(cmd, 0); }
 }
 /// the user told that the editor couldn't open, or stopped
@@ -985,10 +1006,10 @@ mod tests {
 
     #[test]
     fn where_it_opens() {
-        assert_eq!(first_place(None), (1, 120, 120, 1000, 420), "never opened: a docker's tab");
+        assert_eq!(first_place(None), (0, 120, 120, 1000, 420), "never opened: a floating window");
         assert_eq!(first_place(Some("1 10 20 640 480")), (1, 10, 20, 640, 480));
         assert_eq!(first_place(Some("0 10 20 200 480")), (0, 10, 20, 1000, 420), "too small to use");
-        assert_eq!(first_place(Some("0 10 20")), (1, 120, 120, 1000, 420));
+        assert_eq!(first_place(Some("0 10 20")), (0, 120, 120, 1000, 420));
     }
 
     #[test]

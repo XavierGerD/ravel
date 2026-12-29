@@ -444,7 +444,16 @@ impl Writer<'_> {
             let dur = if (next - ev.t - long).abs() <= 2 || ev.whole_rest { next - ev.t } else { long };
             while let Some((tick, x)) = here.next_if(|h| h.0 - bar.start < at + dur.max(1)) { self.direction(&x, tick - bar.start - at, number, &staff) }
             let level = |i: Option<&usize>| i.map(|&i| &events[i]).filter(|e| e.chord && e.beam_group.is_some() && e.beam_group == ev.beam_group).map_or(0, |e| e.beams.unwrap_or(0));
-            let (prev, next_beams) = (level(k.checked_sub(1).and_then(|k| order.get(k))), level(order.get(k + 1)));
+            let (mut prev, mut next_beams) = (level(k.checked_sub(1).and_then(|k| order.get(k))), level(order.get(k + 1)));
+            // (a beam across the barline: from the bar before's last chord, to the next bar's first)
+            let across = |bar: Option<usize>, g: Option<i64>, last: bool| -> i64 {
+                let Some(evs) = bar.and_then(|b| st.measures.get(b)).map(|b| &b.events) else { return 0 };
+                let o = voice(evs, v);
+                o.get(if last { o.len().wrapping_sub(1) } else { 0 }).map(|&i| &evs[i])
+                    .filter(|e| e.chord && e.beam_group.is_some() && e.beam_group == g).map_or(0, |e| e.beams.unwrap_or(0))
+            };
+            if ev.chord && k == 0 && ev.beam_prev.is_some() { prev = across(mi.checked_sub(1), ev.beam_prev, true) }
+            if ev.chord && k + 1 == order.len() && ev.beam_next.is_some() { next_beams = across(Some(mi + 1), ev.beam_next, false) }
             let mut beams = String::new();
             if prev + next_beams > 0 {
                 for l in 1..=ev.beams.unwrap_or(0) {
@@ -618,6 +627,21 @@ mod tests {
     #[test]
     fn lines_at_once_numbered_apart() {
         assert_eq!(numbered(&[(0, 10), (5, 8), (9, 12), (20, 30)]), [1, 2, 2, 1]);
+    }
+    #[test]
+    fn a_beam_across_the_barline_begun_in_one_bar_ended_in_the_next() {
+        use crate::model::{self, Input, InNote};
+        let bars: Vec<Measure> = (0..2).map(|i| Measure { start: i * 2 * TPQ, len: 2 * TPQ, num: 2, den: 4 }).collect();
+        let notes = (0..8).map(|i| InNote { s: i * TPQ / 2, e: (i + 1) * TPQ / 2, p: 72, look: (i == 4).then(|| "j".to_string()), ..Default::default() }).collect();
+        let staves = model::build(&[Input { name: "Flute".into(), key: Some(0), notes, ..Default::default() }], &bars, &model::Opts::default());
+        let (repeats, credits, breaks) = (Repeats::default(), Credits::default(), HashMap::new());
+        let xml = write(&staves, &Score { bars: &bars, unmeasured: &[], tempos: &[], repeats: &repeats, credits: &credits, breaks: &breaks,
+            folder: &|_| None, tempo_at: &|_| None, paper: Paper { w: 210.0, h: 297.0, margin: 15.0 }, staff_mm: 7.0 });
+        let beams: Vec<&str> = xml.lines().filter(|l| l.contains("<note>")).map(|l| {
+            let a = l.find("<beam number=\"1\">").map(|i| i + 17);
+            a.map_or("", |a| &l[a..a + l[a..].find('<').unwrap()])
+        }).collect();
+        assert_eq!(beams, ["begin", "end", "begin", "continue", "continue", "end", "begin", "end"], "{xml}");
     }
     #[test]
     fn numbers_without_what_they_dont_need() {

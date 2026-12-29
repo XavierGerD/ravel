@@ -17,3 +17,6 @@ hosts/reaper/dist/
 
 # the crates, built (Cargo.toml: one target for all of them)
 /target/
+
+# the manual, built (manual/book.toml)
+/manual/book/

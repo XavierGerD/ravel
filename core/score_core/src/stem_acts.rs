@@ -90,9 +90,28 @@ impl<'a> Drawn<'a> {
         if m.kind == "flag" { return at }
         let group = |i: usize| { let (si, r) = self.lay.hits[i].ev; self.staves[si].ev(r).beam_group };
         let Some(beam) = at.first().and_then(|&i| group(i)) else { return vec![] };
+        if let Some(t2) = m.t2 {
+            // (a beam across barlines: its chords drawn with it, to its last there)
+            let notes = query::notes(self.lay, self.staves, &json!({ "ids": true, "staff": staff, "voice": voice, "t1": tick, "t2": t2, "t2_in": true }));
+            return self.in_beam(at[0], notes)
+        }
         let Some(end) = self.lay.mticks.iter().find(|t| tick >= t.0 as f64 && tick < (t.0 + t.1) as f64).map(|t| t.0 + t.1) else { return vec![] };
         let mut notes = query::notes(self.lay, self.staves, &json!({ "ids": true, "staff": staff, "voice": voice, "t1": tick, "t2": end }));
         notes.retain(|&i| group(i) == Some(beam));
+        notes
+    }
+    /// a beam's notes, across every barline it goes over (on a page line after this one too); a flag's
+    pub fn beam_notes(&self, m: &MarkRec) -> Vec<usize> {
+        let notes = self.notes_of(m);
+        let (Some(&first), Some(_), Some(staff)) = (notes.first(), m.t2.filter(|_| m.kind == "beam"), m.staff) else { return notes };
+        let all = query::notes(self.lay, self.staves, &json!({ "ids": true, "staff": staff, "voice": m.voice.unwrap_or(1) }));
+        self.in_beam(first, all)
+    }
+    /// those of notes under the beam of hit i's chord
+    fn in_beam(&self, i: usize, mut notes: Vec<usize>) -> Vec<usize> {
+        let (si, r) = self.lay.hits[i].ev;
+        let chain: HashSet<crate::model::EvRef> = self.staves[si].beam_of(r).into_iter().collect();
+        notes.retain(|&j| { let (s, r) = self.lay.hits[j].ev; s == si && chain.contains(&r) });
         notes
     }
     /// the first and last ticks of notes
@@ -100,6 +119,47 @@ impl<'a> Drawn<'a> {
         notes.iter().map(|&i| self.tick(i)).fold((i64::MAX, i64::MIN), |(a, b), t| (a.min(t), b.max(t)))
     }
     pub fn chord(&self, i: usize) -> (i64, Option<&'static str>) { (self.tick(i), self.stem(i)) }
+}
+
+/// the beam flags that put the chords of the notes `picked` (hits) under one beam: each note of a chord
+/// its flag ("j" joined to the chord before, "b" broken from it, "" neither), but a note tied into
+/// (its flags are its first piece's); by staff and voice
+fn together(lay: &Layout, staves: &[Staff], picked: &HashSet<usize>) -> Vec<(usize, &'static str)> {
+    use crate::layout::Sel;
+    use crate::model::EvRef;
+    // (each chord's notes that take a flag)
+    let mut own: HashMap<(usize, EvRef), Vec<usize>> = HashMap::new();
+    for (i, h) in lay.hits.iter().enumerate() {
+        let Sel::Note(si, r, k) = h.note else { continue };
+        let n = &staves[si].ev(r).notes[k];
+        if !n.tie_end && n.id.is_some() && !staves[si].ev(r).cue { own.entry((si, r)).or_default().push(i) }
+    }
+    let mut voices: HashMap<(usize, i64), Vec<EvRef>> = HashMap::new();
+    for &i in picked {
+        let (si, r) = lay.hits[i].ev;
+        if !own.contains_key(&(si, r)) { continue }
+        let list = voices.entry((si, staves[si].ev(r).voice.unwrap_or(1))).or_default();
+        if !list.contains(&r) { list.push(r) }
+    }
+    let mut out = Vec::new();
+    let mut put = |si: usize, r: EvRef, flag: &'static str| { for &i in &own[&(si, r)] { out.push((i, flag)) } };
+    let mut keys: Vec<(usize, i64)> = voices.keys().copied().collect();
+    keys.sort();
+    for key in keys {
+        let si = key.0;
+        let mut list = voices.remove(&key).unwrap();
+        list.sort_by_key(|&r| (staves[si].ev(r).tick, r.mi, r.ei));
+        let (first, last) = (list[0], list[list.len() - 1]);
+        if list.len() == 1 { put(si, first, ""); continue }
+        // (where a chord is under its beam now: the beam's chords, its place among them)
+        let beam = |r: EvRef| { let b = staves[si].beam_of(r); let k = b.iter().position(|&c| c == r); (b, k) };
+        let (_, k) = beam(first);
+        put(si, first, if k.is_some_and(|k| k > 0) { "b" } else { "" });
+        for &r in &list[1..] { put(si, r, "j") }
+        let (b, k) = beam(last);
+        if let Some(&after) = k.and_then(|k| b.get(k + 1)).filter(|a| !list.contains(a) && own.contains_key(&(si, **a))) { put(si, after, "b") }
+    }
+    out
 }
 
 /// a beam or a flag, to be found again once the score is laid out again
@@ -194,10 +254,11 @@ impl Edits<'_> {
                 let (mut flips, mut beamed) = (Vec::new(), Vec::new());
                 for m in v.lay.marks.iter().filter(|m| m.kind == "beam" || m.kind == "flag") {
                     let notes = v.notes_of(m);
-                    if !notes.iter().any(|i| picked.contains(i)) { continue }
-                    // (a beam goes one way whole: its notes not selected turn too, or a stem of theirs
-                    // set by hand would hold it back)
-                    if m.kind == "beam" { beamed.extend(notes.iter().map(|&i| (i, if v.stem(i) == Some("up") { "d" } else { "u" }))) }
+                    let all = v.beam_notes(m);
+                    if !all.iter().any(|i| picked.contains(i)) { continue }
+                    // (a beam goes one way whole, across the barlines and page lines it goes over too: its
+                    // notes not selected turn too, or a stem of theirs set by hand would hold it back)
+                    if m.kind == "beam" { beamed.extend(all.iter().map(|&i| (i, if v.stem(i) == Some("up") { "d" } else { "u" }))) }
                     let (first, last) = v.span(&notes);
                     let mut f = Flip { which: Which::of(m), to: vec![], was: vec![], stems: vec![] };
                     for k in 0..m.anchors.as_ref().map_or(0, |a| a.len() / 2) {
@@ -235,6 +296,19 @@ impl Edits<'_> {
             })
         })
     }
+    /// The selected notes under one beam: each voice's chords joined to the one before, across the
+    /// barlines and the takes they're in too; a chord beamed before its first one broken from it, as is
+    /// the one beamed after its last (its beam goes on without them). One chord: its beam's flags taken
+    /// off, as the score would beam it
+    pub(crate) fn beam_together(&mut self) -> Result<bool, String> {
+        self.on_notes(|d, takes, notes| {
+            let picked: HashSet<usize> = d.heads(takes, notes).values().flatten().copied().collect();
+            let looks = { let v = d.drawn(); together(v.lay, v.staves, &picked) };
+            let (looks_takes, refs) = d.refs(&looks);
+            d.undo("beaming", |d| d.edit(&looks_takes, &[], |h, env, _| edits::set_beam_looks(h, env, &looks_takes, &refs)).map(|_| ()))
+        })
+    }
+
     /// a beam or a flag, its stems turned, put where it goes; whether it wasn't there yet
     fn turn_over(&mut self, f: &Flip) -> Result<bool, String> {
         let sp = self.desk.act().ed.sp;

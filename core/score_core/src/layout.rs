@@ -31,6 +31,8 @@ const SIGN_H: f64 = 2.1;
 pub const BEAM: f64 = 0.5;
 pub const BEAM_GAP: f64 = 0.75;
 pub const STEM_LEN: f64 = 3.5;
+/// a beam going on past a page line's start or end: how far it reaches past its stem there
+const STUB: f64 = 1.5;
 pub const FLAG_SCALE: f64 = 0.75;
 const PAREN_W: f64 = 0.56;
 /// a MIDI lane under a staff (spaces): how tall, how far below what the staff reaches, its values' room inside it,
@@ -947,9 +949,28 @@ fn staff_extent(st: &mut Staff) -> (f64, f64) {
     (above, below)
 }
 
-/// a rest's staff position: two voices' higher / lower, clear of the other voice's notes
+/// a rest's key among the markings moved up or down by hand: its tick (a bar's rest: the bar's start), its voice
+pub fn rest_key(tick: i64, voice: i64) -> String { format!("rest:{tick}:{voice}") }
+/// how many staff positions a rest is moved up by hand (its height kept in spaces down, by halves: a line or a space)
+fn rest_moved(dys: &HashMap<String, f64>, tick: i64, voice: i64) -> i64 {
+    dys.get(&rest_key(tick, voice)).map_or(0, |dy| -(dy * 2.0).round() as i64)
+}
+/// a whole or a half rest off the staff (at staff position p, x its left): the ledger lines a note
+/// there would have, the one it hangs from or sits on among them (a shorter rest takes none)
+fn rest_ledgers(d: &mut Draw, g: &str, x: f64, top: f64, p: i64) {
+    if !matches!(g, "restWhole" | "restHalf") { return }
+    let (xl, w) = (x - 0.4, width(g) + 0.8);
+    let mut at = |q: i64| d.add(Prim { ax: Some(x), ..rect_p(xl, staff_y(top, q) - LEDGER / 2.0, w, LEDGER) });
+    let mut q = 10;
+    while q <= p { at(q); q += 2 }
+    let mut q = -2;
+    while q >= p { at(q); q -= 2 }
+}
+
+/// a rest's staff position: the middle line (a whole rest hanging from the fourth line); two voices'
+/// higher / lower, clear of the other voice's notes
 pub fn rest_pos(ev: &Event, g: &str) -> i64 {
-    let mut pos = ev.rest_pos.unwrap_or(4);
+    let mut pos = ev.rest_pos.unwrap_or(if g == "restWhole" { 6 } else { 4 });
     let gg = glyph(g);
     if let Some(cb) = ev.clear_below {
         let top = cb as f64 - 2.0 - 2.0 * gg.y1;
@@ -1383,7 +1404,18 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
 
     let segs: Vec<(usize, usize)> = match &opts.segments {
         Some(s) => s.clone(),
-        None => (0..measures.len()).step_by(8).map(|m1| (m1 + 1, (m1 + 8).min(measures.len()))).collect(),
+        None => {
+            // (8 bars each, but for a beam across a barline: its bars drawn in one, as they're shown, on one line)
+            let across = |mi: usize| staves.iter().any(|st| st.measures.get(mi).is_some_and(|b| b.events.iter().any(|e| e.beam_next.is_some())));
+            let (mut out, mut m1) = (Vec::new(), 1);
+            while m1 <= measures.len() {
+                let mut m2 = (m1 + 7).min(measures.len());
+                while m2 < measures.len() && across(m2 - 1) { m2 += 1 }
+                out.push((m1, m2));
+                m1 = m2 + 1;
+            }
+            out
+        }
     };
     let events: usize = staves.iter().map(|st| st.measures.iter().map(|b| b.events.len()).sum::<usize>()).sum();
     let mut d = Draw { prims: Vec::with_capacity(4 * events + 1024), runs: Vec::new(), hits: Vec::new(), marks: Vec::new(), part_start: 0,
@@ -1849,21 +1881,32 @@ fn draw_bars(d: &mut Draw, staves: &mut [Staff], si: usize, m1: usize, m2: usize
                     nx += glyph(time_glyph(c)).adv;
                 }
             } else if ev.whole_rest {
-                let rw = width("restWhole");
+                let (g, voice, (start, end)) = ("restWhole", ev.voice.unwrap_or(1), (m.start, m.start + m.len));
+                let (rw, gg) = (width(g), glyph(g));
                 let cx = if !ml.slices.is_empty() { ml.x + ml.w / 2.0 } else { ml.first_x + 3.5 };
-                d.add(glyph_p("restWhole", cx - rw / 2.0, top + (8 - rest_pos(ev, "restWhole")) as f64 * 0.5));
+                let (sx, rp) = (cx - rw / 2.0, rest_pos(ev, g) + rest_moved(&staves[si].mark_dy, start, voice));
+                let ry = staff_y(top, rp);
+                d.add(glyph_p(g, sx, ry));
+                rest_ledgers(d, g, sx, top, rp);
+                d.mark(MarkRec { x1: sx + gg.x0 - 0.2, y1: ry - gg.y1 - 0.2, x2: sx + gg.x1 + 0.2, y2: ry - gg.y0 + 0.2, kind: "rest",
+                                 staff: Some(si + 1), label: Some("rest".into()), tick: Some(start as f64), t2: Some(end as f64),
+                                 bar_end: Some(end), voice: Some(voice), ..Default::default() });
             } else if !ev.chord {
                 let s = ml.by_t(ev.t).unwrap();
                 let g = rest_glyph(ev.base).unwrap_or("restQuarter");
                 let sx = s.x;
-                let rp = rest_pos(ev, g);
+                let (voice, moved) = (ev.voice.unwrap_or(1), rest_moved(&staves[si].mark_dy, ev.tick, ev.voice.unwrap_or(1)));
+                let rp = rest_pos(ev, g) + moved;
                 d.add(glyph_p(g, sx, staff_y(top, rp)));
-                for dot in 0..ev.dots { d.add(glyph_p("augDot", sx + width(g) + 0.35 + dot as f64 * 0.9, staff_y(top, 5))) }
+                rest_ledgers(d, g, sx, top, rp);
+                // (its dots in the space they were in, moved with it)
+                let dp = 5 + moved + if moved & 1 == 0 { 0 } else if moved > 0 { 1 } else { -1 };
+                for dot in 0..ev.dots { d.add(glyph_p("augDot", sx + width(g) + 0.35 + dot as f64 * 0.9, staff_y(top, dp))) }
                 let (gg, ry) = (glyph(g), staff_y(top, rp));
                 let t2 = ev.tick + match ev.tuplet { Some(tp) => crate::util::round((ev.dur * tp.normal) as f64 / tp.num as f64) as i64, None => ev.dur };
                 d.mark(MarkRec { x1: sx + gg.x0 - 0.2, y1: ry - gg.y1 - 0.2, x2: sx + gg.x1 + ev.dots as f64 * 0.9 + 0.2,
                                  y2: ry - gg.y0 + 0.2, kind: "rest", staff: Some(si + 1), label: Some("rest".into()), tick: Some(ev.tick as f64),
-                                 t2: Some(t2 as f64), bar_end: Some(measures[mi].start + measures[mi].len), ..Default::default() });
+                                 t2: Some(t2 as f64), bar_end: Some(measures[mi].start + measures[mi].len), voice: Some(voice), ..Default::default() });
                 staves[si].measures[mi].events[ei].x = Some(sx);
             } else {
                 let x = ml.by_t(ev.t).unwrap().x + ev.xoff.unwrap_or(0.0);
@@ -1903,7 +1946,22 @@ fn draw_bars(d: &mut Draw, staves: &mut [Staff], si: usize, m1: usize, m2: usize
                 let group: Vec<usize> = (i..nev).filter(|&j| staves[si].measures[mi].events[j].beam_group == gid).collect();
                 for &j in &group { done[j] = true }
                 i += 1;
-                draw_beam_group(d, staves, si, mi, &group, top, &mut ties, timemap);
+                let first = EvRef { mi, ei: group[0] };
+                // (a beam across barlines: whole where it starts on this line, else from the line's start)
+                let (refs, left, right) = if ev.beam_prev.is_some() || ev.beam_next.is_some() {
+                    match beam_piece(&staves[si], first, m1, m2) { Some(p) => p, None => continue }
+                } else {
+                    (group.iter().map(|&ei| EvRef { mi, ei }).collect(), None, None)
+                };
+                if refs.len() == 1 && left.is_none() && right.is_none() {
+                    // (a chord left alone, its bar beamed to one not shown with it: a cue's)
+                    d.oc = staves[si].ev(first).cross.unwrap_or(0);
+                    draw_chord(d, staves, si, first, None, top, &mut ties, timemap);
+                    d.oc = 0;
+                    continue
+                }
+                draw_beam_group(d, staves, si, &refs, top, &mut ties, timemap, left, right);
+                d.cur_bar = Some(mi);
             } else {
                 if ev.chord {
                     d.oc = ev.cross.unwrap_or(0);
@@ -2039,21 +2097,24 @@ fn draw_bars(d: &mut Draw, staves: &mut [Staff], si: usize, m1: usize, m2: usize
     d.cur_bar = None;
 }
 
-/// a beam group: its geometry, its chords, its beams
+/// a beam group: its geometry, its chords, its beams. refs: its chords, in order (a beam across a barline:
+/// those of the bars it goes over on this page line); left, right: how many of its beams go on past the
+/// line's start, its end, to its chords on the line before, after (as far as a stub there)
 #[allow(clippy::too_many_arguments)]
-fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, group: &[usize], top: f64,
-                   ties: &mut HashMap<(i64, bool), Tie>, timemap: &[(f64, f64)]) {
-    let n = group.len();
-    let ev0 = &staves[si].measures[mi].events[group[0]];
+fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, refs: &[EvRef], top: f64,
+                   ties: &mut HashMap<(i64, bool), Tie>, timemap: &[(f64, f64)], left: Option<i64>, right: Option<i64>) {
+    let n = refs.len();
+    let bar = d.cur_bar;
+    let ev0 = staves[si].ev(refs[0]);
     let fingered = ev0.fingered > 0;
     let ck = if ev0.cue { staves[si].cue_scale } else { 1.0 };         // (a cue's: small)
     let (bt, bg) = beam_size(ck);
-    if fingered && ev0.stem.is_none() { return draw_whole_tremolo(d, staves, si, mi, group, top, ties, timemap) }
+    if fingered && ev0.stem.is_none() { return draw_whole_tremolo(d, staves, si, refs, top, ties, timemap) }
     // (a quarter's strokes clear of its stems and under their ends: to the stems, they'd be an 8th's beams)
     let floating = fingered && ev0.written_base() < 2 * TPQ;
 
-    let maxb = group.iter().map(|&j| staves[si].measures[mi].events[j].beams.unwrap_or(0)).max().unwrap_or(0);
-    let gtops: Vec<f64> = group.iter().map(|&j| staves[si].measures[mi].events[j].cross_top.unwrap_or(top)).collect();
+    let maxb = refs.iter().map(|&r| staves[si].ev(r).beams.unwrap_or(0)).max().unwrap_or(0);
+    let gtops: Vec<f64> = refs.iter().map(|&r| staves[si].ev(r).cross_top.unwrap_or(top)).collect();
     let mixed = gtops.iter().any(|&g| g != gtops[0]);
     let mut xs = vec![0.0; n];
     let mut up = true;
@@ -2061,8 +2122,8 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
     let beam_line: Box<dyn Fn(f64) -> f64>;
     let mut forced = None;
     let mut different = false;
-    for &j in group {
-        let look = staves[si].measures[mi].events[j].look.as_deref().unwrap_or("");
+    for &r in refs {
+        let look = staves[si].ev(r).look.as_deref().unwrap_or("");
         let dir = if look.contains('u') { Some("up") } else if look.contains('d') { Some("down") } else { None };
         if let Some(dir) = dir {
             different |= forced.is_some() && forced != Some(dir);
@@ -2075,7 +2136,7 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
         let depth = BEAM + (maxb - 1) as f64 * BEAM_GAP;
         let mut y = (upper + 4.0 + lower) / 2.0 - depth / 2.0;
         for k in 0..n {
-            let ev = &mut staves[si].measures[mi].events[group[k]];
+            let ev = staves[si].ev_mut(refs[k]);
             let look = ev.look.as_deref().unwrap_or("");
             ev.stem = Some(if look.contains('u') { "up" } else if look.contains('d') { "down" }
                 else if gtops[k] == upper { "down" } else { "up" });
@@ -2084,8 +2145,8 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
         }
         // Fit staff-relative pitch contour, so crossing staves is not a melodic leap.
         let mx = xs.iter().sum::<f64>() / n as f64;
-        let rel: Vec<f64> = group.iter().map(|&i| {
-            let ev = &staves[si].measures[mi].events[i];
+        let rel: Vec<f64> = refs.iter().map(|&r| {
+            let ev = staves[si].ev(r);
             -(ev.notes[0].pos + ev.notes[ev.notes.len() - 1].pos) as f64 / 4.0
         }).collect();
         let my = rel.iter().sum::<f64>() / n as f64;
@@ -2097,7 +2158,7 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
         if width > 0.0 { slope = slope.clamp(-limit / width, limit / width) }
         let (mut below_upper, mut above_lower) = (f64::NEG_INFINITY, f64::INFINITY);
         for k in 0..n {
-            let ev = &staves[si].measures[mi].events[group[k]];
+            let ev = staves[si].ev(refs[k]);
             let rise = slope * (xs[k] - mx);
             if ev.stem == Some("down") {
                 below_upper = below_upper.max(staff_y(gtops[k], ev.notes[0].pos) + 2.0 - rise);
@@ -2107,18 +2168,18 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
         }
         y = y.min(above_lower).max(below_upper);
         tips = (0..n).map(|k| {
-            let ev = &staves[si].measures[mi].events[group[k]];
+            let ev = staves[si].ev(refs[k]);
             let tip = y + slope * (xs[k] - mx);
             if ev.stem == Some("down") { tip + BEAM + (ev.beams.unwrap_or(0) - 1) as f64 * BEAM_GAP } else { tip }
         }).collect();
         beam_line = Box::new(move |xx| y + slope * (xx - mx));
     } else {
-        up = forced.or(staves[si].measures[mi].events[group[0]].stem) == Some("up");
+        up = forced.or(staves[si].ev(refs[0]).stem) == Some("up");
         let extra = if ck < 1.0 { bg } else { 0.75 } * (maxb - 1) as f64;
         let mut nat = vec![0.0; n];
         for k in 0..n {
             let gtop = gtops[k];
-            let ev = &mut staves[si].measures[mi].events[group[k]];
+            let ev = staves[si].ev_mut(refs[k]);
             ev.stem = Some(if up { "up" } else { "down" });
             let x = ev.x.unwrap();
             xs[k] = if up { x + ev.hw - STEM } else { x };
@@ -2142,11 +2203,16 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
         tips = (0..n).map(|k| line(xs[k]) - shift).collect();
         beam_line = Box::new(move |xx| line(xx) - shift);
     }
+    // (going on past the line's start or end: a stub before its first stem, after its last, inside the bar)
+    let xl = left.map(|_| { let ml = &d.mlayout[refs[0].mi]; (xs[0] - STUB).max(ml.x + 0.4).min(xs[0] - 0.6) });
+    let xr = right.map(|_| { let ml = &d.mlayout[refs[n - 1].mi]; (xs[n - 1] + STEM + STUB).min(ml.x + ml.w - 0.4).max(xs[n - 1] + STEM + 0.6) });
+    let (ex1, ex2) = (xl.unwrap_or(xs[0]), xr.unwrap_or(xs[n - 1] + STEM));   // (where it's drawn from and to)
     // its ends moved up or down by hand (each turning it about the other): the stems in between to it
-    let (t0, bv) = { let e = &staves[si].measures[mi].events[group[0]]; (e.tick, e.voice.unwrap_or(1)) };
+    // (its ends: its first and last stems; a chord's alone, its stem and the stub's end)
+    let (bx1, bx2) = if n > 1 { (xs[0], xs[n - 1]) } else { (xl.unwrap_or(xs[0]), xr.map_or(xs[0], |x| x - STEM)) };
+    let (t0, bv) = { let e = staves[si].ev(refs[0]); (e.tick, e.voice.unwrap_or(1)) };
     let oa = staves[si].mark_dy.get(&format!("beam:{}:{}.1", t0, bv)).copied().unwrap_or(0.0);
     let ob = staves[si].mark_dy.get(&format!("beam:{}:{}.2", t0, bv)).copied().unwrap_or(0.0);
-    let (bx1, bx2) = (xs[0], xs[n - 1]);
     let shift = move |xx: f64| oa + (ob - oa) * if bx2 > bx1 { (xx - bx1) / (bx2 - bx1) } else { 0.0 };
     let tips: Vec<f64> = (0..n).map(|k| tips[k] + shift(xs[k])).collect();
     let beam_line: Box<dyn Fn(f64) -> f64> = Box::new(move |xx| beam_line(xx) + shift(xx));
@@ -2155,27 +2221,29 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
     let bmid = |xx: f64| beam_line(xx) + if up { 1.0 } else { -1.0 } * bdepth / 2.0;
     let mut upper_oc = 0;
     for k in 0..n {
-        let cross = staves[si].measures[mi].events[group[k]].cross.unwrap_or(0);
-        staves[si].measures[mi].events[group[k]].beam_across = mixed;
-        staves[si].measures[mi].events[group[k]].beam_mid = if mixed { bmid(xs[k]) } else { 0.0 };
+        let cross = staves[si].ev(refs[k]).cross.unwrap_or(0);
+        staves[si].ev_mut(refs[k]).beam_across = mixed;
+        staves[si].ev_mut(refs[k]).beam_mid = if mixed { bmid(xs[k]) } else { 0.0 };
         d.oc = cross;
         d.stem_bm = if mixed { Some(bmid(xs[k])) } else { None };
+        d.cur_bar = Some(refs[k].mi);
         if gtops[k] == upper_top { upper_oc = cross }
-        draw_chord(d, staves, si, EvRef { mi, ei: group[k] }, Some(tips[k]), top, ties, timemap);
+        draw_chord(d, staves, si, refs[k], Some(tips[k]), top, ties, timemap);
     }
+    d.cur_bar = Some(refs[0].mi);
     d.oc = upper_oc;
     d.stem_bm = None;
     let mut sel: Option<bool> = Some(false);
-    for &j in group { for nn in &staves[si].measures[mi].events[j].notes { sel = lua_or(sel, nn.sel) } }
-    let refs = std::sync::Arc::new(group.iter().map(|&j| EvRef { mi, ei: j }).collect::<Vec<_>>());
-    let gx: Vec<f64> = group.iter().map(|&j| staves[si].measures[mi].events[j].x.unwrap()).collect();
-    let beams: Vec<i64> = group.iter().map(|&j| staves[si].measures[mi].events[j].beams.unwrap_or(0)).collect();
+    for &r in refs { for nn in &staves[si].ev(r).notes { sel = lua_or(sel, nn.sel) } }
+    let shared = std::sync::Arc::new(refs.to_vec());
+    let gx: Vec<f64> = refs.iter().map(|&r| staves[si].ev(r).x.unwrap()).collect();
+    let beams: Vec<i64> = refs.iter().map(|&r| staves[si].ev(r).beams.unwrap_or(0)).collect();
     let beam = |d: &mut Draw, xa: f64, xb: f64, level: i64, a1: f64, a2: f64| {
         let off = ((level - 1) as f64 * bg + if floating { 0.4 } else { 0.0 }) * if up { 1.0 } else { -1.0 };
         let (ya, yb) = (beam_line(xa) + off, beam_line(xb) + off);
         let th = if up { bt } else { -bt };
         d.add(Prim { k: K::Poly, pts: vec![xa, ya, xb, yb, xb, yb + th, xa, ya + th], sel,
-                     sel_ref: Sel::Beam(si, refs.clone()), ax1: Some(a1), ax2: Some(a2),
+                     sel_ref: Sel::Beam(si, shared.clone()), ax1: Some(a1), ax2: Some(a2),
                      bm: if mixed { vec![bmid(xa), bmid(xb)] } else { Vec::new() }, ..Default::default() });
     };
     if fingered {
@@ -2183,17 +2251,21 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
         let (xa, xb) = if floating { (xs[0] + STEM + 0.45, xs[n - 1] - 0.45) } else { (xs[0], xs[n - 1] + STEM) };
         for level in 1..=maxb { beam(d, xa, xb, level, gx[0], gx[n - 1]) }
         d.oc = 0;
-        tremolo_mark(d, &staves[si], si, EvRef { mi, ei: group[0] }, n0);
+        tremolo_mark(d, &staves[si], si, refs[0], n0);
+        d.cur_bar = bar;
         return
     }
-    beam(d, xs[0], xs[n - 1] + STEM, 1, gx[0], gx[n - 1]);
+    beam(d, ex1, ex2, 1, gx[0], gx[n - 1]);
     for level in 2..=maxb {
         let mut k = 0;
         while k < n {
             if beams[k] >= level {
                 let mut j = k;
                 while j + 1 < n && beams[j + 1] >= level { j += 1 }
-                if j > k { beam(d, xs[k], xs[j] + STEM, level, gx[k], gx[j]) }
+                // (a beam going on past the line's start or end: to the stub's end there)
+                let from = xl.filter(|_| k == 0 && left.is_some_and(|b| b >= level));
+                let to = xr.filter(|_| j == n - 1 && right.is_some_and(|b| b >= level));
+                if j > k || from.is_some() || to.is_some() { beam(d, from.unwrap_or(xs[k]), to.unwrap_or(xs[j] + STEM), level, gx[k], gx[j]) }
                 else if k == 0 { beam(d, xs[k], xs[k] + 1.1, level, gx[k], gx[k]) }
                 else { beam(d, xs[k] + STEM - 1.1, xs[k] + STEM, level, gx[k], gx[k]) }
                 k = j + 1;
@@ -2203,32 +2275,50 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, gro
         }
     }
     d.oc = 0;
+    d.cur_bar = bar;
     if ck < 1.0 { return }
     // clickable: the primary beam's ends its anchors (dragged: that end, turning about the other);
-    // near its line
+    // near its line (from its stub's end); a beam across a barline: the tick of its last chord here too
     let depth = BEAM + (maxb - 1) as f64 * BEAM_GAP;
-    let (ya, yb) = (beam_line(xs[0]), beam_line(xs[n - 1]));
+    let (ya, yb) = (beam_line(bx1), beam_line(bx2));
+    let (ea, eb) = (xl.map_or(ya, |x| beam_line(x)), xr.map_or(yb, |x| beam_line(x)));
     let dir = if up { 1.0 } else { -1.0 };
     let (h, mid) = (dir * BEAM / 2.0, dir * depth / 2.0);
-    let (lo, hi) = (ya.min(yb), ya.max(yb));
-    d.mark(MarkRec { x1: xs[0] - 0.2, y1: if up { lo - 0.3 } else { lo - depth - 0.3 }, x2: xs[n - 1] + STEM + 0.2,
+    let (lo, hi) = (ya.min(yb).min(ea).min(eb), ya.max(yb).max(ea).max(eb));
+    let across = left.is_some() || right.is_some() || refs[0].mi != refs[n - 1].mi;
+    d.mark(MarkRec { x1: ex1 - 0.2, y1: if up { lo - 0.3 } else { lo - depth - 0.3 }, x2: ex2 + 0.2,
                      y2: if up { hi + depth + 0.3 } else { hi + 0.3 }, kind: "beam", staff: Some(si + 1), tick: Some(t0 as f64),
+                     t2: across.then(|| staves[si].ev(refs[n - 1]).tick as f64),
                      voice: Some(bv), label: Some("beam".into()), name: Some(bv.to_string()),
-                     anchors: Some(vec![xs[0] + STEM / 2.0, ya + h, xs[n - 1] + STEM / 2.0, yb + h]),
-                     hit: Some(vec![xs[0], ya + mid, xs[n - 1] + STEM, yb + mid, depth / 2.0 + 0.35]),
-                     bm: if mixed { Some(vec![bmid(xs[0]), bmid(xs[n - 1] + STEM)]) } else { None }, ..Default::default() });
+                     anchors: Some(vec![bx1 + STEM / 2.0, ya + h, bx2 + STEM / 2.0, yb + h]),
+                     hit: Some(vec![ex1, ea + mid, ex2, eb + mid, depth / 2.0 + 0.35]),
+                     bm: if mixed { Some(vec![bmid(ex1), bmid(ex2)]) } else { None }, ..Default::default() });
+}
+
+/// a beam across barlines on a page line of bars m1 to m2 (0-based), r its first chord in its bar there:
+/// its chords on the line, and how many of its beams go on past the line's start and its end (a line
+/// in the middle of it: from its first bar there); none: drawn with its bars before, on this line
+fn beam_piece(st: &Staff, r: EvRef, m1: usize, m2: usize) -> Option<(Vec<EvRef>, Option<i64>, Option<i64>)> {
+    let chain = st.beam_of(r);
+    let a = chain.iter().position(|c| c.mi >= m1)?;
+    if chain[a].mi < r.mi { return None }
+    let b = chain.iter().rposition(|c| c.mi <= m2)?;
+    let beams = |k: usize| st.ev(chain[k]).beams.unwrap_or(0);
+    let left = (a > 0).then(|| beams(a - 1).min(beams(a)));
+    let right = (b + 1 < chain.len()).then(|| beams(b + 1).min(beams(b)));
+    Some((chain[a..=b].to_vec(), left, right))
 }
 
 /// a fingered tremolo of a whole note: its two chords, its strokes between their heads
 #[allow(clippy::too_many_arguments)]
-fn draw_whole_tremolo(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, group: &[usize], top: f64,
+fn draw_whole_tremolo(d: &mut Draw, staves: &mut [Staff], si: usize, refs: &[EvRef], top: f64,
                       ties: &mut HashMap<(i64, bool), Tie>, timemap: &[(f64, f64)]) {
-    for &ei in group {
-        d.oc = staves[si].measures[mi].events[ei].cross.unwrap_or(0);
-        draw_chord(d, staves, si, EvRef { mi, ei }, None, top, ties, timemap);
+    for &r in refs {
+        d.oc = staves[si].ev(r).cross.unwrap_or(0);
+        draw_chord(d, staves, si, r, None, top, ties, timemap);
     }
     d.oc = 0;
-    let (a, b) = (&staves[si].measures[mi].events[group[0]], &staves[si].measures[mi].events[group[1]]);
+    let (a, b) = (staves[si].ev(refs[0]), staves[si].ev(refs[1]));
     let mid = |e: &Event| staff_y(e.cross_top.unwrap_or(top), 0) - (e.notes[0].pos + e.notes[e.notes.len() - 1].pos) as f64 / 4.0;
     let (ya, yb) = (mid(a), mid(b));
     let yc = (ya + yb) / 2.0;
@@ -2242,17 +2332,17 @@ fn draw_whole_tremolo(d: &mut Draw, staves: &mut [Staff], si: usize, mi: usize, 
     let rise = (yb - ya).clamp(-steep, steep);
     let mut sel: Option<bool> = Some(false);
     for n in a.notes.iter().chain(&b.notes) { sel = lua_or(sel, n.sel) }
-    let refs = std::sync::Arc::new(group.iter().map(|&ei| EvRef { mi, ei }).collect::<Vec<_>>());
+    let shared = std::sync::Arc::new(refs.to_vec());
     let strokes = a.beams.unwrap_or(1);
     let depth = BEAM + (strokes - 1) as f64 * BEAM_GAP;
     let n0 = d.prims.len();
     for k in 0..strokes {
         let y = yc - depth / 2.0 + k as f64 * BEAM_GAP;
         let (y1, y2) = (y - rise / 2.0, y + rise / 2.0);
-        d.add(Prim { k: K::Poly, pts: vec![x1, y1, x2, y2, x2, y2 + BEAM, x1, y1 + BEAM], sel, sel_ref: Sel::Beam(si, refs.clone()),
+        d.add(Prim { k: K::Poly, pts: vec![x1, y1, x2, y2, x2, y2 + BEAM, x1, y1 + BEAM], sel, sel_ref: Sel::Beam(si, shared.clone()),
                      ax1: Some(gx), ax2: Some(gb), ..Default::default() });
     }
-    tremolo_mark(d, &staves[si], si, EvRef { mi, ei: group[0] }, n0);
+    tremolo_mark(d, &staves[si], si, refs[0], n0);
 }
 
 /// a fingered tremolo's strokes (the prims from n0 on) made clickable, as its first chord's tremolo
@@ -3568,5 +3658,125 @@ mod tests {
         let top = l.staves[1].top + l.lanes[1].unwrap();
         assert!([upper[0], lower[0]].iter().all(|b| b.1 >= top && b.1 + b.2 <= top + LANE_H), "under the lower staff");
         assert!((upper[0].0 - lower[0].0).abs() >= 0.6 - 1e-9, "at one time: side by side, as a chord's");
+    }
+
+    /// bars of 2/4, 8ths (beamed by the quarter): (start in 8ths, pitch, its beam's flags); laid out with opts
+    fn beamed(bars: usize, notes: &[(i64, i64, &str)], opts: &Opts) -> (Layout, Vec<Staff>, Vec<Measure>) {
+        use crate::model::{self, Input, InNote};
+        let measures: Vec<Measure> = (0..bars as i64).map(|i| Measure { start: i * 2 * TPQ, len: 2 * TPQ, num: 2, den: 4 }).collect();
+        let notes = notes.iter().map(|&(at, p, look)| InNote { s: at * TPQ / 2, e: (at + 1) * TPQ / 2, p,
+            look: (!look.is_empty()).then(|| look.to_string()), ..Default::default() }).collect();
+        let mut staves = model::build(&[Input { name: "Flute".into(), key: Some(0), notes, ..Default::default() }], &measures, &model::Opts::default());
+        let l = layout(&mut staves, &measures, opts, None);
+        (l, staves, measures)
+    }
+    fn evr(mi: usize, ei: usize) -> EvRef { EvRef { mi, ei } }
+    fn beam_marks(l: &Layout) -> Vec<&MarkRec> { l.marks.iter().filter(|m| m.kind == "beam").collect() }
+    /// the primary beam of the beam marked m: the widest of its polys (its place among the prims)
+    fn primary_at(l: &Layout, m: &MarkRec) -> usize {
+        (0..l.prims.len()).filter(|&i| { let p = &l.prims[i]; p.k == K::Poly && p.pts[0] >= m.x1 - 1e-9 && p.pts[2] <= m.x2 + 1e-9 })
+            .max_by(|&a, &b| { let w = |i: usize| l.prims[i].pts[2] - l.prims[i].pts[0]; w(a).total_cmp(&w(b)) }).unwrap()
+    }
+    fn primary<'a>(l: &'a Layout, m: &MarkRec) -> &'a Prim { &l.prims[primary_at(l, m)] }
+    /// whether prim i is among bar mi's (0-based), drawn with it
+    fn in_bar(l: &Layout, i: usize, mi: usize) -> bool { l.by_bar[mi].chunks(2).any(|r| i >= r[0] && i <= r[1]) }
+
+    #[test]
+    fn two_beams_joined_across_the_barline() {
+        let notes = [(0, 72, ""), (1, 74, ""), (2, 76, ""), (3, 77, ""), (4, 79, "j"), (5, 77, ""), (6, 76, ""), (7, 74, "")];
+        let (l, st, _) = beamed(2, &notes, &Opts::default());
+        let (a, b) = (&st[0].measures[0].events, &st[0].measures[1].events);
+        assert_eq!((a[2].beam_next, b[0].beam_prev), (b[0].beam_group, a[2].beam_group), "linked both ways");
+        assert!(a[0].beam_next.is_none() && b[2].beam_prev.is_none() && a[0].beam_group != a[2].beam_group);
+        let chain = st[0].beam_of(evr(1, 1));
+        assert_eq!(chain, [evr(0, 2), evr(0, 3), evr(1, 0), evr(1, 1)]);
+        assert_eq!(st[0].beam_of(evr(0, 2)), chain, "the same from either bar");
+        assert!(chain.iter().all(|&r| st[0].ev(r).stem == st[0].ev(chain[0]).stem));
+        // (three beams: one across the barline, drawn whole; its mark from its first chord to its last)
+        let marks = beam_marks(&l);
+        assert_eq!(marks.iter().map(|m| (m.tick, m.t2)).collect::<Vec<_>>(), [(Some(0.0), None), (Some(960.0), Some(2400.0)), (Some(2880.0), None)]);
+        let p = primary(&l, marks[1]);
+        let (x1, x2) = (st[0].ev(chain[0]).stem_x.unwrap(), st[0].ev(chain[3]).stem_x.unwrap());
+        assert!((p.pts[0] - x1).abs() < 0.2 && (p.pts[2] - x2).abs() < 0.2 && x2 > l.measures[1].x, "from {x1} to {x2}: {:?}", p.pts);
+        let i = primary_at(&l, marks[1]);
+        assert!(l.long.contains(&i) || (in_bar(&l, i, 0) && p.pts[2] <= l.measures[0].x + l.measures[0].w + BAR_PAD), "drawn where either bar is");
+    }
+
+    #[test]
+    fn a_note_beamed_on_into_the_next_bar() {
+        // (the bar's last 8th broken from its group, joined to the next bar's first)
+        let notes = [(0, 72, ""), (1, 74, ""), (2, 76, ""), (3, 77, "b"), (4, 79, "j"), (5, 77, ""), (6, 76, ""), (7, 74, "")];
+        let (l, st, _) = beamed(2, &notes, &Opts::default());
+        assert_eq!(st[0].beam_of(evr(1, 0)), [evr(0, 3), evr(1, 0), evr(1, 1)]);
+        let a = &st[0].measures[0].events;
+        assert!(a[2].beam_group.is_none() && a[2].beams == Some(1), "the one before it flagged");
+        assert_eq!(beam_marks(&l).iter().map(|m| m.tick).collect::<Vec<_>>(), [Some(0.0), Some(1440.0), Some(2880.0)]);
+        let flags: Vec<f64> = l.prims.iter().filter(|p| p.g == "flag8Up" || p.g == "flag8Down").map(|p| p.x).collect();
+        assert!(flags.len() == 1 && (flags[0] - a[2].stem_x.unwrap()).abs() < 0.5, "its flag: {flags:?}");
+    }
+
+    #[test]
+    fn one_way_for_the_stems_of_a_beam_across_the_barline() {
+        // (low notes before the barline, high after: apart, up and down; beamed across, all one way)
+        let low = [(2, 60, ""), (3, 62, "")];
+        let high = [(4, 84, ""), (5, 86, "")];
+        let (_, apart, _) = beamed(2, &[low, high].concat(), &Opts::default());
+        let stems = |st: &[Staff]| (st[0].measures[0].events[1].stem, st[0].measures[1].events[0].stem);
+        assert_eq!(stems(&apart), (Some("up"), Some("down")));
+        let (_, joined, _) = beamed(2, &[&low[..], &[(4, 84, "j"), (5, 86, "")]].concat(), &Opts::default());
+        let (a, b) = stems(&joined);
+        assert_eq!(a, b);
+        assert!(joined[0].beam_of(evr(1, 0)).len() == 4);
+    }
+
+    #[test]
+    fn no_beam_across_the_barline_from_a_bar_ending_unbeamed() {
+        use crate::model::{self, Input, InNote};
+        // (8ths, then a quarter at the bar's end: nothing beamed there to join)
+        let measures: Vec<Measure> = (0..2).map(|i| Measure { start: i * 2 * TPQ, len: 2 * TPQ, num: 2, den: 4 }).collect();
+        let n = |s: i64, e: i64, look: Option<&str>| InNote { s, e, p: 72, look: look.map(str::to_string), ..Default::default() };
+        let notes = vec![n(0, 480, None), n(480, 960, None), n(960, 1920, None), n(1920, 2400, Some("j")), n(2400, 2880, None)];
+        let st = model::build(&[Input { name: "Flute".into(), key: Some(0), notes, ..Default::default() }], &measures, &model::Opts::default());
+        assert!(st[0].measures[1].events[0].beam_prev.is_none() && st[0].measures[0].events.iter().all(|e| e.beam_next.is_none()));
+        assert_eq!(st[0].beam_of(evr(1, 0)), [evr(1, 0), evr(1, 1)], "its own beam");
+        // (an 8th, then rests to the bar's end: joined over them, as in a bar)
+        let (_, st, _) = beamed(2, &[(0, 72, ""), (4, 79, "j"), (5, 77, "")], &Opts::default());
+        assert_eq!(st[0].beam_of(evr(1, 0)), [evr(0, 0), evr(1, 0), evr(1, 1)]);
+        // (no "j": the bars' beams their own)
+        let (_, st, _) = beamed(2, &[(2, 72, ""), (3, 72, ""), (4, 79, ""), (5, 77, "")], &Opts::default());
+        assert_eq!(st[0].beam_of(evr(1, 0)).len(), 2);
+    }
+
+    #[test]
+    fn a_beam_across_a_page_lines_end_in_two_pieces() {
+        let notes = [(0, 72, ""), (1, 74, ""), (2, 76, ""), (3, 77, "b"), (4, 79, "j"), (5, 77, ""), (6, 76, ""), (7, 74, "")];
+        let opts = Opts { segments: Some(vec![(1, 1), (2, 2)]), ..Default::default() };
+        let (l, st, _) = beamed(2, &notes, &opts);
+        let marks = beam_marks(&l);
+        assert_eq!(marks.iter().map(|m| (m.tick, m.t2)).collect::<Vec<_>>(), [(Some(0.0), None), (Some(1440.0), Some(1440.0)), (Some(1920.0), Some(2400.0)), (Some(2880.0), None)],
+                   "the first line's piece its one chord, the next line's its two");
+        let (end, start) = (primary(&l, marks[1]), primary(&l, marks[2]));
+        let (b1, b2) = (&l.measures[0], &l.measures[1]);
+        let stem = |r: EvRef| st[0].ev(r).stem_x.unwrap();
+        assert!(end.pts[2] > stem(evr(0, 3)) + STEM + 0.5 && end.pts[2] <= b1.x + b1.w, "on to the line's end: {:?}", end.pts);
+        assert!(start.pts[0] < stem(evr(1, 0)) - 0.5 && start.pts[0] >= b2.x, "from the line's start: {:?}", start.pts);
+        assert!(in_bar(&l, primary_at(&l, marks[1]), 0) && in_bar(&l, primary_at(&l, marks[2]), 1), "each with its bar");
+        // (one chord's piece: its ends its stem and the stub's, to be dragged)
+        let a = marks[1].anchors.as_ref().unwrap();
+        assert!(a[2] - a[0] > 0.5, "{a:?}");
+        // (the stems one way across the line break too)
+        assert_eq!(st[0].ev(evr(0, 3)).stem, st[0].ev(evr(1, 1)).stem);
+    }
+
+    #[test]
+    fn a_beam_across_bars_8_and_9_drawn_whole_without_pages() {
+        // (the bars drawn 8 at a time: those across which a beam goes, together)
+        let notes = [(30, 72, ""), (31, 74, ""), (32, 76, "j"), (33, 77, "")];
+        let (l, st, _) = beamed(9, &notes, &Opts::default());
+        let marks = beam_marks(&l);
+        assert_eq!(marks.iter().map(|m| (m.tick, m.t2)).collect::<Vec<_>>(), [(Some(30.0 * 480.0), Some(33.0 * 480.0))]);
+        let p = primary(&l, marks[0]);
+        let last = st[0].beam_of(evr(8, 0)).last().copied().unwrap();
+        assert!((p.pts[2] - (st[0].ev(last).stem_x.unwrap() + STEM)).abs() < 1e-9, "no stub: {:?}", p.pts);
     }
 }

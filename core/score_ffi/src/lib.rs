@@ -14,6 +14,7 @@
 
 pub mod action;
 pub mod app;
+pub mod manual;
 pub mod update;
 
 use std::cell::RefCell;
@@ -1374,8 +1375,8 @@ impl score_core::desk::Desk for StateDesk<'_> {
         if !lanes.is_empty() { self.s.core.rebuild(None); }
         let fonts: &dyn render::Fonts = if self.s.mock { &MockFonts } else { &self.s.fonts };
         let out = match self.s.core.pages.as_ref() {
-            // (a video: its pages' drawing list, and beside it its timeline, by the project's tempo)
-            Some(pages) if fmt == "video" => score_core::export::write(&self.s.core.layout, pages, fonts, path, "list").and_then(|files| {
+            // (a video: its drawing list (its pages, then each line alone), and beside it its timeline, by the project's tempo)
+            Some(pages) if fmt == "video" => score_core::export::write(&self.s.core.layout, pages, fonts, path, "video").and_then(|files| {
                 let tl = score_core::video::of_host(self.h, &self.s.core.layout, pages).ok_or("no bars to play")?;
                 std::fs::write(score_core::export::timeline_file(path), tl.value().to_string()).map_err(|e| format!("{path}: {e}"))?;
                 Ok(files)

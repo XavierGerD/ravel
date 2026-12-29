@@ -932,14 +932,10 @@ fn credits(pg: &Pages, rec: &mut Rec, fonts: &dyn Fonts) {
 /// when there's more than one (9 points, grey)
 pub fn export_pages(lay: &Layout, pg: &Pages, fonts: &dyn Fonts) -> Vec<String> {
     let k = NV_K;                                   // (pixels per mm: 4 per point)
-    let sp = pg.space * k;
     (1..=pg.count).map(|page| {
         let mut rec = Rec::new(4.0);
         if page == 1 { credits(pg, &mut rec, fonts) }
-        for sy in pg.systems.iter().filter(|sy| sy.page == page) {
-            rec.offset(pg.paper.margin * k, pg.paper.margin * k + sy.y * sp);
-            line_into(&mut rec, lay, pg, sy, false, true, fonts);
-        }
+        for sy in pg.systems.iter().filter(|sy| sy.page == page) { printed_line(&mut rec, lay, pg, sy, fonts) }
         rec.offset(0.0, 0.0);
         if pg.count > 1 {
             let px = 9.0 * 4.0;
@@ -950,6 +946,23 @@ pub fn export_pages(lay: &Layout, pg: &Pages, fonts: &dyn Fonts) -> Vec<String> 
         }
         rec.out
     }).collect()
+}
+
+/// each line alone (pages' lines in order), in its place on its page as export_pages prints it: none of the lines
+/// above and below it, nor the page's credits or number (a video following the lines: video.rs's Film)
+pub fn export_lines(lay: &Layout, pg: &Pages, fonts: &dyn Fonts) -> Vec<String> {
+    pg.systems.iter().map(|sy| {
+        let mut rec = Rec::new(4.0);
+        printed_line(&mut rec, lay, pg, sy, fonts);
+        rec.out
+    }).collect()
+}
+
+/// line sy as printed, in its place on its page
+fn printed_line(rec: &mut Rec, lay: &Layout, pg: &Pages, sy: &System, fonts: &dyn Fonts) {
+    let k = NV_K;
+    rec.offset(pg.paper.margin * k, pg.paper.margin * k + sy.y * pg.space * k);
+    line_into(rec, lay, pg, sy, false, true, fonts);
 }
 
 #[cfg(test)]

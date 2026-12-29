@@ -1,12 +1,13 @@
 //! What the editor says to the user, held by the editor's state the core owns
 //! (was Score Editor.lua's st.said, st.notice and st.message):
-//! - a message in the banner under the toolbar (PV.say: OK only), or a question (PV.ask: its yes,
-//!   "Replace", "Delete"..., and Cancel), until it's answered (its buttons, Enter, Esc) or the next
-//!   one takes its place. A question keeps the act its yes does (asks.rs). One with a title is a popup
-//!   instead, in the middle of the score's room (dialogs.rs's popup), answered the same way.
-//! - a short notice over the top of the score, gone after a few seconds (by the host's clock: the
-//!   frame's version call lets it go, `expire`);
-//! - a message where the score would be (no score, an error, the font missing).
+//! - a message in a card in the middle of the score's room (PV.say: OK only), or a question (PV.ask: its
+//!   yes, "Replace", "Delete"..., and Cancel), until it's answered (its buttons, Enter, Esc) or the next
+//!   one takes its place. A question keeps the act its yes does (asks.rs). One with a title is a popup,
+//!   its title over its text (dialogs.rs's popup), answered the same way.
+//! - a short notice in a card there too, gone after a few seconds (by the host's clock: the frame's
+//!   version call lets it go, `expire`) or by its OK;
+//! - a message where the score would be (no score, an error, the font missing), in a card there, until
+//!   its OK (`dismiss_message`) or another.
 
 use serde_json::{json, Value};
 
@@ -71,11 +72,15 @@ impl Editor {
         }
     }
 
-    /// the message where the score would be (none: the score)
+    /// the message where the score would be (none: the score); another shown again after an OK let one go
     pub fn set_message(&mut self, text: Option<&str>) {
         let m = text.map(str::to_string);
-        if self.message != m { self.message = m; self.changed() }
+        if self.message != m { self.message = m; self.message_seen = false; self.changed() }
     }
+    /// ...let go by its OK, until another is said (the same said again stays gone)
+    pub fn dismiss_message(&mut self) { if !self.message_seen { self.message_seen = true; self.changed() } }
+    /// the notice that a newer version was installed let go by its OK, for as long as the editor is open
+    pub fn dismiss_updated(&mut self) { if !self.updated_seen { self.updated_seen = true; self.changed() } }
 
     /// as the script reads them: said = { text, yes, buttons }, notice = { text }, message, video = { title, text, done } (its modal's)
     pub fn messages_value(&self) -> Value {

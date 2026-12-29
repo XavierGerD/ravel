@@ -378,7 +378,7 @@ impl Act<'_> {
 /// text: written as text), which go to the dynamics row's place or a tied note's piece too, slur and
 /// pedal (or taken off), ornament (kind: none, taken away), trill_line, grace; hairpin_text (i, on:
 /// the hairpin at place i as text, or as a wedge); clef (staff, tick, clef: none, the change there
-/// taken away), move_clef (dir: the clef change selected, to the next note), ottava (dir: 1 8va, -1 8vb, 2 15ma, -2 15mb,
+/// taken away), move_clef (dir: the clef change selected, to the next note), move_rest (dir: the rest selected, a line or a space up or down), ottava (dir: 1 8va, -1 8vb, 2 15ma, -2 15mb,
 /// 0 none, over the notes or bars selected), key (m, fifths: none, no change there), time_signature
 /// (m, num, den), unmeasured (m1, m2: none, the passage's), repeat_sign (what: start, end, end3, ending1, segno, coda, tocoda, fine, dc, ds al coda..., m1, m2) and tempo (m), typed where they aren't given (typed: a string a field); on
 /// the bars or the notes selected, or a bar (m), ramp (dir: -1 a rit., 1 an accel.; its tempo typed),
@@ -392,8 +392,8 @@ impl Act<'_> {
 /// check_passage (after the score is built again), a press's click_break (brk), click_note (i, how, piece, anchor), click_barline (m, staff), click_row
 /// and click_mark (i) and click_band (staff, x, y), cursor_to_selection, go_to_bar, focus and unfocus, show_part (tracks: an instrument's places; none: the score),
 /// note_menu (i: a notehead), note_radial (i, x, y, ui, bounds, ctrl, shift: the radial one opened there),
-/// staff_menu (staff), bar_menu (m, x, staff), barline_menu (m, staff) and bar_hotkey (kind: tempo, time,
-/// clef), and menu_item (the item picked of the menu one of them offered, or the ribbon's button pressed);
+/// staff_menu (staff), bar_menu (m, x, staff), barline_menu (m, staff) and bar_hotkey (kind: time, key,
+/// clef, tempo), and menu_item (the item picked of the menu one of them offered, or the ribbon's button pressed);
 /// switch and setting (name) and own (run: what the script does itself); mark_menu (i: the marking right-clicked), slur_menu
 /// and flip_slur (the slur selected), dynamics_menu, typed_text (class, title, prompt, default: a text
 /// for the selected notes), add_marking (apply: put on the notes selected too) and dictionary (the
@@ -422,6 +422,7 @@ pub fn run(desk: &mut dyn Desk, op: &Value) -> Result<Value, String> {
         "delete_notes" => d.delete_notes(),
         "delete_mark" => d.delete_selected_mark(),
         "delete_marks" => d.delete_marks(),
+        "move_rest" => d.move_rest(need(op, "dir")?),
         _ => match d.note_act(act, op).or_else(|| d.value_act(act, op)).or_else(|| d.mark_act(act, op)).or_else(|| d.bar_act(act, op)).or_else(|| d.unmeasured_act(act, op)).or_else(|| d.part_act(act, op)).or_else(|| d.cue_act(act, op)).or_else(|| d.repeat_act(act, op))
             .or_else(|| d.tempo_mark_act(act, op)).or_else(|| d.input_act(act, op)).or_else(|| d.copy_act(act))
             .or_else(|| d.take_act(act, op)).or_else(|| d.lyric_act(act, op)).or_else(|| d.select_act(act, op))

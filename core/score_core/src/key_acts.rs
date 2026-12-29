@@ -88,7 +88,7 @@ pub fn press(desk: &mut dyn Desk, op: &Value) -> Result<Value, String> {
         "interval" => ("interval", json!({ "n": a, "dir": b, "hear": true })),   // (the chord heard)
         "dot_notes" => ("value", json!({ "dots": "dot" })),
         "start_input" => ("input", json!({})),
-        "hairpin" | "cross" | "move_clef" | "move_selection" | "caret" => (name, json!({ "dir": a })),
+        "hairpin" | "cross" | "move_clef" | "move_rest" | "move_selection" | "caret" => (name, json!({ "dir": a })),
         "transpose" | "steps" => (name, json!({ "by": a, "hear": true })),   // (heard, as when clicked: F50)
         "resize" => ("bar_width", json!({ "by": a })),
         "move_passage" => ("move_passage", json!({ "dir": a, "extend": b })),

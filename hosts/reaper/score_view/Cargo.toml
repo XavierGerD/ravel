@@ -1,6 +1,6 @@
 [package]
 name = "reaper_score_view"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "REAPER's extension on Windows: the editor's window and drawing (windows/score_win) on REAPER's host"
 

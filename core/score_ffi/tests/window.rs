@@ -135,13 +135,13 @@ fn drawn_only_when_something_changes() {
 fn the_window_s_place() {
     let _one = alone();
     let h = Session::new(orchestra()).close();
-    assert_eq!(h.setting_get("ScoreEditor", "window").as_deref(), Some("1 120 120 1000 420"), "kept when it closes");
-    for (kept, what) in [("0 0 0 0 0", "an empty saved place: a usable size"), ("0 5000 3000 800 400", "off the screen: on it"), ("", "the first time: docked")] {
+    assert_eq!(h.setting_get("ScoreEditor", "window").as_deref(), Some("0 120 120 1000 420"), "kept when it closes");
+    for (kept, what) in [("0 0 0 0 0", "an empty saved place: a usable size"), ("0 5000 3000 800 400", "off the screen: on it"), ("", "the first time: floating")] {
         let s = Session::new(if kept.is_empty() { orchestra() } else { orchestra().setting("window", kept) });
         let o = s.win(|w| w.opened.clone());
         let v = |k: &str| num(&o[k]);
         assert!(v("w") >= 300.0 && v("h") >= 150.0 && (0.0..1820.0).contains(&v("x")) && (0.0..960.0).contains(&v("y")), "{what}: {o}");
-        if kept.is_empty() { assert_eq!(o["dock"], 1, "{what}") }
+        if kept.is_empty() { assert_eq!(o["dock"], 0, "{what}") }
     }
 }
 
@@ -156,13 +156,20 @@ fn the_view_menu() {
     s.tab_menu("view", "Shortcut to open/close");
     assert_eq!(s.win(|w| w.shortcut_for), Some(CMD));
     drop(s);
-    // the button in REAPER's toolbar, where the extension has it
-    let s = Session::with(orchestra(), |w, _| w.toolbar = Some(String::new()));
+    // the button in REAPER's toolbar, where the extension has it, with Ravel's icon where REAPER finds it
+    let res = std::env::temp_dir().join(format!("ravel-toolbar-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&res);
+    std::fs::create_dir_all(&res).unwrap();
+    let icons = ["", "150/", "200/"].map(|f| res.join(format!("Data/toolbar_icons/{f}ravel.png")));
+    let s = Session::with(orchestra(), |w, _| { w.toolbar = Some(String::new()); w.resources = res.to_str().unwrap().into() });
     s.tab_menu("view", "Button in REAPER");
     assert!(s.win(|w| w.last_menu.contains("Button in REAPER's main toolbar")));
     assert_eq!((s.win(|w| w.toolbar.clone().unwrap()).as_str(), s.setting("toolbar_button").as_str()), ("55555- ", "0"));
     s.tab_menu("view", "Button in REAPER");
     assert_eq!((s.win(|w| w.toolbar.clone().unwrap()).as_str(), s.setting("toolbar_button").as_str()), ("55555- 55555+ ", "1"));
+    for at in &icons { assert!(std::fs::read(at).is_ok_and(|png| png.starts_with(b"\x89PNG")), "{}", at.display()) }
+    drop(s);
+    let _ = std::fs::remove_dir_all(&res);
 }
 
 #[test]
@@ -518,7 +525,8 @@ fn over_the_score_one_over_another() {
     say(&s, json!({ "op": "notice", "text": "Noticed.", "secs": 60 }));
     s.idle(2);
     let got = over_texts(&s, "W");
-    assert!(in_order(&got, &["Noticed.", "Zoom: "]) && banner_buttons(&s).is_empty(), "a notice, then the zoom box: {got:?}");
+    assert!(in_order(&got, &["Noticed.", "OK", "Zoom: "]) && banner_buttons(&s).iter().map(|b| str_of(&b["id"])).collect::<Vec<_>>() == ["notice_ok"],
+            "a notice with its OK, then the zoom box: {got:?}");
     s.tab_menu("score", "Instrument setup");
     s.idle(2);
     s.win(|w| { w.input = Some("6".into()); w.by_hand = true });

@@ -322,6 +322,10 @@ pub struct Event {
     pub layout_stem: Option<&'static str>,
     pub beams: Option<i64>,
     pub beam_group: Option<i64>,
+    /// a beam across the barline: the group of the next bar it goes on as (beam_next), of the bar before it
+    /// comes from (beam_prev); its chords' stems one way across it (Staff::beam_of)
+    pub beam_next: Option<i64>,
+    pub beam_prev: Option<i64>,
     pub graces: Option<Vec<Grace>>,
     pub voice: Option<i64>,
     pub two_voices: bool,
@@ -472,6 +476,24 @@ pub struct Staff {
 impl Staff {
     pub fn ev(&self, r: EvRef) -> &Event { &self.measures[r.mi].events[r.ei] }
     pub fn ev_mut(&mut self, r: EvRef) -> &mut Event { &mut self.measures[r.mi].events[r.ei] }
+    /// the chords under event r's beam, in order, across the barlines it goes over (none: r isn't beamed)
+    pub fn beam_of(&self, r: EvRef) -> Vec<EvRef> {
+        let Some(mut g) = self.ev(r).beam_group else { return Vec::new() };
+        let mut mi = r.mi;
+        let link = |mi: usize, g: i64, next: bool| -> Option<i64> {
+            self.measures[mi].events.iter().filter(|e| e.beam_group == Some(g)).find_map(|e| if next { e.beam_next } else { e.beam_prev })
+        };
+        // (a link only where both bars have it: a cue's bar may be without the next one's)
+        let linked = |mi: usize, g: i64, h: i64| self.measures.get(mi + 1).is_some_and(|b| b.events.iter().any(|e| e.beam_group == Some(h) && e.beam_prev == Some(g)))
+            && link(mi, g, true) == Some(h);
+        while let Some(p) = link(mi, g, false).filter(|&p| mi > 0 && linked(mi - 1, p, g)) { mi -= 1; g = p }
+        let mut out = Vec::new();
+        loop {
+            out.extend(self.measures[mi].events.iter().enumerate().filter(|(_, e)| e.chord && e.beam_group == Some(g)).map(|(ei, _)| EvRef { mi, ei }));
+            match link(mi, g, true).filter(|&h| linked(mi, g, h)) { Some(h) => { mi += 1; g = h } None => break }
+        }
+        out
+    }
     /// its name abbreviated (page mode, after the first page): as set, else the usual one
     pub fn short_name(&self) -> String { self.short.clone().unwrap_or_else(|| t::abbreviation(&self.name)) }
 }
@@ -733,6 +755,21 @@ fn drum_stem_dir(events: &[Event], idxs: &[usize]) -> &'static str {
     if idxs.iter().flat_map(|&i| &events[i].notes).all(|n| n.foot) { "down" } else { "up" }
 }
 
+/// the way a beam group's stems go (the last of its chords' flags that says one, else the layout's),
+/// and the way the layout would put them: its chords, those across the barlines before it first
+fn beam_dir(evs: &[&Event], voice_stem: Option<&'static str>, one_line: bool, drum: bool) -> (&'static str, &'static str) {
+    let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+    for e in evs { lo = lo.min(e.notes[0].pos); hi = hi.max(e.notes[e.notes.len() - 1].pos) }
+    let feet = || evs.iter().flat_map(|e| &e.notes).all(|n| n.foot);
+    let layout_stem = voice_stem.unwrap_or(if one_line { "up" } else if drum { if feet() { "down" } else { "up" } } else { stem_dir(lo, hi) });
+    let mut dir = layout_stem;
+    for e in evs {
+        let look = e.look.as_deref().unwrap_or("");
+        if look.contains('u') { dir = "up" } else if look.contains('d') { dir = "down" }
+    }
+    (dir, layout_stem)
+}
+
 fn acc_name(alter: i64) -> &'static str {
     match alter { -2 => "doubleFlat", -1 => "flat", 0 => "natural", 1 => "sharp", _ => "doubleSharp" }
 }
@@ -784,6 +821,8 @@ struct Group {
     evs: Vec<usize>,
     beat: BeatKey,
     rest: bool,
+    /// its first chord the bar's first, joined to the beam before the barline ("j")
+    back: bool,
 }
 
 fn build_voice(input: &VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: Option<&Piece>) -> Staff {
@@ -837,6 +876,7 @@ fn build_voice(input: &VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: 
 
     let mut si = 0usize;
     let mut prev_caution = SmallMap::default();
+    let mut carry: Vec<EvRef> = Vec::new();   // (the chords beamed on at the end of the bar before, from as far back as they go)
     let mut tremolos = codes::Cursor::new(lanes.get(codes::CC_TREMOLO));
     let trem_tol = lane_tol(grid);
     for (mi0, m) in measures.iter().enumerate() {
@@ -977,44 +1017,52 @@ fn build_voice(input: &VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: 
         for &(dn, a) in &state.0 {
             if a != alters[imod(dn, 7) as usize] { prev_caution.insert(dn, a); }
         }
-        // stems and beams
+        // stems and beams (a group's first chord the bar's first, "j": joined to the beam open at the end
+        // of the bar before, `carry`, across the barline; the stems one way under the whole beam)
         let mut gid = 0;
         let mut group: Option<Group> = None;
         let voice_stem = input.voice_stem;
         let one_line = clef.one_line;
         let gid_base = input.gid_base;
-        let close = |group: &mut Option<Group>, events: &mut Vec<Event>, gid: &mut i64| {
-            if let Some(g) = group.take() {
-                if g.evs.len() > 1 {
-                    *gid += 1;
-                    let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-                    for &e in &g.evs {
-                        let ns = &events[e].notes;
-                        lo = lo.min(ns[0].pos);
-                        hi = hi.max(ns[ns.len() - 1].pos);
-                    }
-                    let mut dir = voice_stem.unwrap_or(if one_line { "up" } else if clef.drum { drum_stem_dir(events, &g.evs) } else { stem_dir(lo, hi) });
-                    let layout_stem = dir;
-                    for &e in &g.evs {
-                        let look = events[e].look.as_deref().unwrap_or("");
-                        if look.contains('u') { dir = "up" } else if look.contains('d') { dir = "down" }
-                    }
-                    for &e in &g.evs {
-                        events[e].beam_group = Some(*gid + gid_base);
-                        events[e].stem = Some(dir);
-                        events[e].layout_stem = Some(layout_stem);
-                    }
-                }
+        let close = |group: &mut Option<Group>, events: &mut Vec<Event>, gid: &mut i64, bars: &mut [Bar], carry: &[EvRef]| {
+            let Some(g) = group.take() else { return };
+            let back = g.back && !carry.is_empty();
+            if g.evs.len() < 2 && !back { return }
+            *gid += 1;
+            let id = *gid + gid_base;
+            let (dir, layout_stem) = {
+                let chain: Vec<&Event> = carry.iter().filter(|_| back).map(|r| &bars[r.mi].events[r.ei]).chain(g.evs.iter().map(|&e| &events[e])).collect();
+                beam_dir(&chain, voice_stem, one_line, clef.drum)
+            };
+            for &e in &g.evs {
+                events[e].beam_group = Some(id);
+                events[e].stem = Some(dir);
+                events[e].layout_stem = Some(layout_stem);
             }
+            if !back { return }
+            // (the bar before's chords of it: a group of their own there, even one chord, beamed on into this one)
+            let last = carry[carry.len() - 1].mi;
+            let own = carry.iter().filter(|r| r.mi == last).find_map(|r| bars[last].events[r.ei].beam_group);
+            let prev = own.unwrap_or_else(|| bars[last].events.iter().filter_map(|e| e.beam_group).max().unwrap_or(gid_base) + 1);
+            for r in carry {
+                let ev = &mut bars[r.mi].events[r.ei];
+                ev.stem = Some(dir);
+                ev.layout_stem = Some(layout_stem);
+                if r.mi == last { ev.beam_group = Some(prev); ev.beam_next = Some(id) }
+            }
+            for &e in &g.evs { events[e].beam_prev = Some(prev) }
         };
         let strokes: Vec<i64> = events.iter().map(|e| if e.chord { tremolos.at(e.tick, trem_tol) } else { 0 }).collect();
+        let mut seen = false;   // (a chord before this one in the bar)
         for i in 0..events.len() {
+            let first = !seen;
+            if events[i].chord { seen = true }
             // a fingered tremolo: its two chords beamed together by its strokes
             if events[i].fingered > 0 { continue }
             if let Some(j) = fingered_to(&events, i).filter(|&j| (4..=6).contains(&strokes[i]) && !(1..=3).contains(&strokes[j])) {
-                close(&mut group, &mut events, &mut gid);
-                group = Some(Group { evs: vec![i, j], beat: BeatKey::Beat(-1), rest: false });
-                close(&mut group, &mut events, &mut gid);
+                close(&mut group, &mut events, &mut gid, &mut staff.measures, &carry);
+                group = Some(Group { evs: vec![i, j], beat: BeatKey::Beat(-1), rest: false, back: false });
+                close(&mut group, &mut events, &mut gid, &mut staff.measures, &carry);
                 for (e, part) in [(i, 1), (j, 2)] {
                     let ev = &mut events[e];
                     ev.fingered = part;
@@ -1041,7 +1089,7 @@ fn build_voice(input: &VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: 
                     ev.beams = Some(match ev.base { 480 => 1, 240 => 2, 120 => 3, 60 => 4, _ => 4 });
                     let b = match ev.tuplet { Some(tp) => BeatKey::Tuplet(tp.s), None => BeatKey::Beat(idiv(ev.t, beat)) };
                     if look.contains('n') {
-                        close(&mut group, &mut events, &mut gid);
+                        close(&mut group, &mut events, &mut gid, &mut staff.measures, &carry);
                     } else if group.is_some() && look.contains('j') {
                         let g = group.as_mut().unwrap();
                         g.evs.push(i);
@@ -1049,18 +1097,25 @@ fn build_voice(input: &VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: 
                     } else if group.as_ref().map_or(false, |g| g.beat == b && !look.contains('b') && !g.rest) {
                         group.as_mut().unwrap().evs.push(i);
                     } else {
-                        close(&mut group, &mut events, &mut gid);
-                        group = Some(Group { evs: vec![i], beat: b, rest: false });
+                        close(&mut group, &mut events, &mut gid, &mut staff.measures, &carry);
+                        group = Some(Group { evs: vec![i], beat: b, rest: false, back: first && look.contains('j') });
                     }
                     if let Some(g) = group.as_mut() { g.rest = false }
                 } else {
-                    close(&mut group, &mut events, &mut gid);
+                    close(&mut group, &mut events, &mut gid, &mut staff.measures, &carry);
                 }
             } else if let Some(g) = group.as_mut() {
                 g.rest = true;
             }
         }
-        close(&mut group, &mut events, &mut gid);
+        // (the group open at the bar's end: beamed on into the next bar if its first chord is joined to it)
+        let open: Vec<usize> = group.as_ref().map_or(Vec::new(), |g| g.evs.clone());
+        let chained = group.as_ref().is_some_and(|g| g.back) && !carry.is_empty();
+        close(&mut group, &mut events, &mut gid, &mut staff.measures, &carry);
+        if !chained { carry.clear() }
+        if open.is_empty() { carry.clear() }
+        let here = staff.measures.len();
+        carry.extend(open.into_iter().map(|ei| EvRef { mi: here, ei }));
         // the clef at the bar's start, the changes inside it
         let bar_clef = clef_at(ms).to_string();
         let inside: Vec<(i64, i64, String)> = clef_changes.iter().filter(|c| c.tick > ms && c.tick < me)
@@ -1521,10 +1576,41 @@ fn staff_clef_at(st: &Staff, tick: i64) -> String {
     name
 }
 
-/// cross-staff chords: placed by the other staff's clef, its rests under them hidden, stems there
+/// a chord crossed to another staff, as that staff's rests see it: its ticks, its lowest and highest step there
+#[derive(Clone, Copy)]
+struct Visit { s: i64, e: i64, lo: i64, hi: i64 }
+
+/// the rests of a staff's bar under chords crossed to it from the staff above (or below). Where the staff's own
+/// notes sound with them, it holds two voices there: its rests stay, under them (or over them), as a second
+/// voice's would. Else the chords take the rests' place in its line, and those are hidden; a bar's whole rest
+/// too, as is a bar with two voices of its own.
+fn visited(m: &mut Bar, visits: &[Visit], from_above: bool) {
+    let under = |s: i64, e: i64| visits.iter().filter(move |v| s < v.e && e > v.s);
+    let span = |ev: &Event| (ev.tick, ev.tick + ev.dur.max(1));
+    let own = |ev: &Event| ev.chord && !ev.cue && ev.cross.is_none();
+    let shared = !m.events.iter().any(|e| e.voice.is_some())
+        && m.events.iter().any(|e| own(e) && { let (s, e) = span(e); under(s, e).next().is_some() });
+    for r in m.events.iter_mut().filter(|r| !r.chord) {
+        if r.whole_rest { r.hidden = true; continue }
+        let (s, e) = (r.tick, r.tick + r.dur);
+        if under(s, e).next().is_none() { continue }
+        if !shared { r.hidden = true; continue }
+        if from_above {
+            r.rest_pos = Some(0);
+            r.clear_below = under(s, e).map(|v| v.lo).min();
+        } else {
+            r.rest_pos = Some(8);
+            r.clear_above = under(s, e).map(|v| v.hi).max();
+        }
+    }
+}
+
+/// cross-staff chords: placed by the other staff's clef, its rests under them hidden (or, its notes with them,
+/// kept clear of them), stems there
 pub fn cross_staves(staves: &mut [Staff]) {
     for i in 0..staves.len() {
         for mi in 0..staves[i].measures.len() {
+            let mut visits: Vec<(usize, Visit)> = Vec::new();
             for ei in 0..staves[i].measures[mi].events.len() {
                 let Some(cross) = staves[i].measures[mi].events[ei].cross else { continue };
                 let oi = i as i64 + cross;
@@ -1538,55 +1624,55 @@ pub fn cross_staves(staves: &mut [Staff]) {
                     continue;
                 }
                 let oi = oi as usize;
-                let (tick, t0, dur) = { let ev = &staves[i].measures[mi].events[ei]; (ev.tick, ev.t, ev.dur) };
+                let (tick, dur) = { let ev = &staves[i].measures[mi].events[ei]; (ev.tick, ev.dur) };
                 let bottom = t::clef(&staff_clef_at(&staves[oi], tick)).bottom;
-                {
-                    let ev = &mut staves[i].measures[mi].events[ei];
-                    for n in ev.notes.iter_mut() { n.pos = n.dn - bottom }
-                    lua_sort(&mut ev.notes, |a, b| (a.pos, a.twin) < (b.pos, b.twin));
-                }
-                let (s2, e2) = (tick, tick + dur);
-                let start = tick - t0; // (m.start is not kept on a bar: the chord's bar starts there)
-                if let Some(om) = staves[oi].measures.get_mut(mi) {
-                    for r in om.events.iter_mut().filter(|r| !r.chord) {
-                        let rs = if r.whole_rest { start } else { r.tick };
-                        let re = if r.whole_rest { i64::MAX } else { r.tick + r.dur };
-                        if r.whole_rest || (rs < e2 && re > s2) { r.hidden = true }
-                    }
-                }
+                let ev = &mut staves[i].measures[mi].events[ei];
+                for n in ev.notes.iter_mut() { n.pos = n.dn - bottom }
+                lua_sort(&mut ev.notes, |a, b| (a.pos, a.twin) < (b.pos, b.twin));
+                let (lo, hi) = (ev.notes.first().map_or(4, |n| n.pos), ev.notes.last().map_or(4, |n| n.pos));
+                visits.push((oi, Visit { s: tick, e: tick + dur.max(1), lo, hi }));
             }
-            // stems: a chord, or a beam group, all on the other staff
-            let mut groups: Vec<(i64, Vec<usize>)> = Vec::new();
-            let m = &mut staves[i].measures[mi];
-            for ei in 0..m.events.len() {
-                let ev = &m.events[ei];
-                if ev.chord && ev.stem.is_some() {
-                    if let Some(g) = ev.beam_group {
-                        match groups.iter_mut().find(|x| x.0 == g) { Some(x) => x.1.push(ei), None => groups.push((g, vec![ei])) }
-                    } else if ev.cross.is_some() {
-                        let look = ev.look.as_deref().unwrap_or("");
-                        let d = if look.contains('u') { "up" } else if look.contains('d') { "down" }
-                            else { stem_dir(ev.notes[0].pos, ev.notes[ev.notes.len() - 1].pos) };
-                        m.events[ei].stem = Some(d);
-                    }
-                }
+            let mut to: Vec<usize> = visits.iter().map(|v| v.0).collect();
+            to.sort_unstable();
+            to.dedup();
+            for oi in to {
+                let here: Vec<Visit> = visits.iter().filter(|v| v.0 == oi).map(|v| v.1).collect();
+                if let Some(om) = staves[oi].measures.get_mut(mi) { visited(om, &here, oi > i) }
             }
-            for (_, g) in groups {
-                let c0 = m.events[g[0]].cross;
-                if g.iter().all(|&e| m.events[e].cross.is_some() && m.events[e].cross == c0) {
-                    let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-                    for &e in &g { let ns = &m.events[e].notes; lo = lo.min(ns[0].pos); hi = hi.max(ns[ns.len() - 1].pos) }
-                    let mut dir = stem_dir(lo, hi);
-                    for &e in &g {
-                        let look = m.events[e].look.as_deref().unwrap_or("");
-                        if look.contains('u') { dir = "up" } else if look.contains('d') { dir = "down" }
+        }
+        // stems: a chord, or a beam group (across the barlines it goes over), all on the other staff
+        let mut done: HashSet<(usize, i64)> = HashSet::new();
+        for mi in 0..staves[i].measures.len() {
+            for ei in 0..staves[i].measures[mi].events.len() {
+                let st = &mut staves[i];
+                let ev = &st.measures[mi].events[ei];
+                if !ev.chord || ev.stem.is_none() { continue }
+                if let Some(g) = ev.beam_group {
+                    if done.contains(&(mi, g)) { continue }
+                    let chain = st.beam_of(EvRef { mi, ei });
+                    for r in &chain { done.insert((r.mi, g_of(st, *r))); }
+                    let c0 = st.ev(chain[0]).cross;
+                    if chain.iter().all(|&r| st.ev(r).cross.is_some() && st.ev(r).cross == c0) {
+                        let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+                        for &r in &chain { let ns = &st.ev(r).notes; lo = lo.min(ns[0].pos); hi = hi.max(ns[ns.len() - 1].pos) }
+                        let mut dir = stem_dir(lo, hi);
+                        for &r in &chain {
+                            let look = st.ev(r).look.as_deref().unwrap_or("");
+                            if look.contains('u') { dir = "up" } else if look.contains('d') { dir = "down" }
+                        }
+                        for &r in &chain { st.ev_mut(r).stem = Some(dir) }
                     }
-                    for &e in &g { m.events[e].stem = Some(dir) }
+                } else if ev.cross.is_some() {
+                    let look = ev.look.as_deref().unwrap_or("");
+                    let d = if look.contains('u') { "up" } else if look.contains('d') { "down" }
+                        else { stem_dir(ev.notes[0].pos, ev.notes[ev.notes.len() - 1].pos) };
+                    st.measures[mi].events[ei].stem = Some(d);
                 }
             }
         }
     }
 }
+fn g_of(st: &Staff, r: EvRef) -> i64 { st.ev(r).beam_group.unwrap_or(0) }
 
 // ---- as the golden dumps have it (tools/golden.lua's keys) ----
 
@@ -1633,6 +1719,8 @@ pub fn event_value(ev: &Event) -> Value {
     opt(&mut m, "stem", &ev.stem);
     opt(&mut m, "beams", &ev.beams);
     opt(&mut m, "beam_group", &ev.beam_group);
+    opt(&mut m, "beam_next", &ev.beam_next);
+    opt(&mut m, "beam_prev", &ev.beam_prev);
     if let Some(gs) = &ev.graces {
         put(&mut m, "graces", gs.iter().map(|g| {
             let mut gm = Map::new();
@@ -1990,5 +2078,36 @@ mod tests {
         assert_eq!((chords[0].notes[0].pos, chords[0].stem), (1, Some("down")));
         assert_eq!((chords[1].notes[0].head, chords[1].notes[0].sign), (Some("drumCircleX"), Some("brassMuteClosed")));
         assert_eq!((chords[2].graces.as_ref().unwrap()[0].pos, chords[2].graces.as_ref().unwrap()[0].acc), (5, None));
+    }
+    /// a piano's bar of 6/8 (Concerto Test, bar 92): three 8ths of the right hand crossed down to the left's staff,
+    /// the left's own chord with the first
+    fn crossed_down(lh: Vec<InNote>) -> Vec<Staff> {
+        let n = |s: i64, p: i64| InNote { s, e: s + TPQ / 2, p, ..Default::default() };
+        let x = |s: i64, p: i64| InNote { cross: Some(1), look: Some("u".into()), ..n(s, p) };
+        let rh = Input { name: "R.H.".into(), group: Some("Piano".into()), key: Some(4),
+                         notes: vec![x(0, 52), x(480, 56), x(960, 59), n(1440, 64), n(1440, 71), n(1920, 59), n(2400, 56)], ..Default::default() };
+        let lh = Input { name: "L.H.".into(), group: Some("Piano".into()), key: Some(4), notes: lh, ..Default::default() };
+        build(&[rh, lh], &[Measure { start: 0, len: 3 * TPQ, num: 6, den: 8 }], &Opts::default())
+    }
+    fn rests(st: &Staff) -> Vec<(i64, bool, Option<i64>, Option<i64>)> {
+        st.measures[0].events.iter().filter(|e| !e.chord).map(|e| (e.t, e.hidden, e.rest_pos, e.clear_below)).collect()
+    }
+
+    #[test]
+    fn a_hands_rests_kept_under_notes_crossed_to_it_while_it_plays() {
+        let chord = |p: i64| InNote { s: 0, e: TPQ / 2, p, look: Some("d".into()), ..Default::default() };
+        let st = crossed_down(vec![chord(40), chord(47)]);
+        // (its two 8th rests under the G sharp and B crossed down, the dotted quarter's where it always is)
+        assert_eq!(rests(&st[1]), [(480, false, Some(0), Some(7)), (960, false, Some(0), Some(9)), (1440, false, None, None)]);
+    }
+
+    #[test]
+    fn a_hands_rests_hidden_where_notes_crossed_to_it_take_their_place() {
+        // (its chord on the second beat: the three 8ths crossed down fill the first)
+        let st = crossed_down(vec![InNote { s: 1440, e: 1920, p: 40, ..Default::default() }]);
+        assert!(rests(&st[1]).iter().filter(|r| r.0 < 1440).all(|r| r.1), "{:?}", rests(&st[1]));
+        // (and with no note of its own in the bar, its whole rest)
+        let st = crossed_down(vec![]);
+        assert!(st[1].measures[0].events.iter().filter(|e| !e.chord).all(|e| e.hidden));
     }
 }

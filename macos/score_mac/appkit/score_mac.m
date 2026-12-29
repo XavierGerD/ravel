@@ -245,19 +245,8 @@ static BOOL sv_navigation(NSEvent *e)
 static BOOL sv_navigate_event(NSEvent *e, NSPoint p)
 {
     if (sv_locked) return sv_navigation(e);
-    BOOL ctrl = (e.modifierFlags & NSEventModifierFlagControl) != 0;
-    BOOL shift = (e.modifierFlags & NSEventModifierFlagShift) != 0;
-    if (e.type == NSEventTypeMagnify) {
-        score_mac_navigate(sv_view.score,1,fmax(0.01,1+e.magnification),0,p.x,p.y,false,false);
-    } else if (e.type == NSEventTypeScrollWheel) {
-        if (e.hasPreciseScrollingDeltas && !ctrl) {
-            NSSize d = [sv_view convertSizeToBacking:NSMakeSize(e.scrollingDeltaX,e.scrollingDeltaY)];
-            score_mac_navigate(sv_view.score,2,-d.width,shift?0:-d.height,p.x,p.y,false,false);
-            if (shift) score_mac_navigate(sv_view.score,2,-d.height,0,p.x,p.y,false,false);
-        } else {
-            score_mac_navigate(sv_view.score,0,e.scrollingDeltaY,e.scrollingDeltaX,p.x,p.y,ctrl,shift);
-        }
-    } else if ((e.type == NSEventTypeOtherMouseDown && e.buttonNumber == 2) ||
+    /* (the wheel and a pinch are the window's (score_window.m), passed to the core: only a pan drag is this view's) */
+    if ((e.type == NSEventTypeOtherMouseDown && e.buttonNumber == 2) ||
                (e.type == NSEventTypeLeftMouseDown && (e.modifierFlags & NSEventModifierFlagOption))) {
         sv_panning=YES; sv_pan_button=e.buttonNumber; sv_last=p;
     } else if (sv_panning && e.buttonNumber == sv_pan_button &&
@@ -280,7 +269,9 @@ BOOL score_mac_event(NSEvent *e)
     if (!NSApp.active || !sv_parent.window.keyWindow) { sv_panning=NO; return NO; }
     NSPoint screen = e.window ? [e.window convertPointToScreen:e.locationInWindow] : NSEvent.mouseLocation;
     NSPoint p = [sv_view convertPoint:[sv_view.window convertPointFromScreen:screen] fromView:nil];
-    p = [sv_view convertPointToBacking:p];
+    /* (in pixels, from the top: convertPointToBacking would give a flipped view's y upside down, below 0) */
+    CGFloat k = sv_view.window.backingScaleFactor;
+    p.x *= k; p.y *= k;
     p.x -= sv_rect.origin.x; p.y -= sv_rect.origin.y;   /* (from the score's corner) */
     BOOL inside = NSPointInRect(p, NSMakeRect(0,0,sv_rect.size.width,sv_rect.size.height));
     NSInteger top = [NSWindow windowNumberAtPoint:screen belowWindowWithWindowNumber:0];
