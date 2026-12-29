@@ -233,5 +233,53 @@ fn a_video_exported() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "nothing more written");
 }
 
+/// a video following the lines shows the score's title, subtitle and composer with its first line, as page 1 has
+/// them over it: in that line's drawing alone, its box from the page's margin and across it to take them in; the lines
+/// after it as before
+#[test]
+fn the_title_with_the_first_line() {
+    use serde_json::json;
+    let _one = alone();
+    let notes: Vec<N> = (0..48).map(|i| n(i * Q, (i + 1) * Q, 60 + (i % 12) as i32)).collect();
+    let score = flute(32.0, &notes).markers(&[mk(0.0, 90.0, 4, 4)]).setting("page", "1")
+        .data("credit_title", "Trio").data("credit_subtitle", "for flute").data("credit_composer", "Anon.");
+    let s = Session::with(score, |w, h| {
+        w.exports = Some(vec![]);
+        w.videos = Some(vec![]);
+        h.keep_renders();
+    });
+    s.idle(3);
+    let dir = folder("video-title");
+    s.type_in(dir.join("titled").to_str().unwrap());
+    s.act("export", json!({ "pdf": true, "video": true, "dir": dir.to_str().unwrap() }));
+    s.act("export_go", json!({ "fmt": "video", "subset": "score", "follow": "system", "cursor": false }));
+    for _ in 0..20 { if !s.win(|w| w.videos.clone().unwrap()).is_empty() { break } s.idle(1) }
+    let v = s.win(|w| w.videos.clone().unwrap()).remove(0);
+    let (pages, tl) = (s.pages(), timeline(&s));
+    let (count, systems) = (num(&pages["count"]) as usize, list(&pages["systems"]));
+    let d = drawings(&v.list);
+    assert!(systems.len() >= 2 && d.len() == count + systems.len(), "{count} pages and {} lines: {} drawings", systems.len(), d.len());
+    // ("T Times_New_Roman ..." a credit, its text as UTF-8 in hex: "Trio", "for flute", "Anon.")
+    let credits = |d: &[&str]| { let mut c: Vec<String> = d.iter().filter(|l| l.starts_with("T Times_New_Roman ")).map(|l| l.to_string()).collect(); c.sort(); c };
+    let on_page = credits(&d[0]);
+    assert!(["5472696f", "666f7220666c757465", "416e6f6e2e"].iter().all(|t| on_page.iter().any(|l| l.ends_with(&format!(" {t}")))), "page 1's: {on_page:?}");
+    assert_eq!(credits(&d[count]), on_page, "the first line's drawing: page 1's credits, where the page has them");
+    assert!(d[count + 1..].iter().all(|l| credits(l).is_empty()), "none with the lines after it");
+    // (its box: from the margin, the credits' top, to the line's bottom, across the page; the next 5 spaces over its top)
+    let (space, margin) = (num(&pages["space"]), 12.0);
+    let segs = list(&tl["segments"]);
+    let (a, b) = (&segs[0]["line"], &segs[1]["line"]);
+    assert!((num(&a["y"]) - margin).abs() < 1e-6 && (num(&a["x"]) - margin).abs() < 1e-6 && (num(&a["w"]) - (210.0 - 2.0 * margin)).abs() < 1e-6, "{a}");
+    assert!(num(&systems[0]["y"]) > 5.0, "the line under the credits, more than 5 spaces under the margin: {}", systems[0]["y"]);
+    assert!((num(&b["y"]) - (margin + (num(&systems[1]["y"]) - 5.0) * space)).abs() < 1e-6, "{b}");
+    // (the first shot takes in the credits: the title's baseline in the picture, over the line; "S page scale dx dy ...",
+    // "T face size bold italic x y text" in points)
+    let shot: Vec<f64> = v.film.lines().find(|l| l.starts_with("S ")).unwrap().split(' ').skip(1).filter_map(|t| t.parse().ok()).collect();
+    let title = d[count].iter().find(|l| l.starts_with("T Times_New_Roman ") && l.ends_with(" 5472696f")).unwrap();
+    let pt: f64 = title.split(' ').nth(6).unwrap().parse().unwrap();
+    let (px, line_px) = (pt * 25.4 / 72.0 * shot[1] + shot[3], (margin + num(&systems[0]["y"]) * space) * shot[1] + shot[3]);
+    assert!(px > 0.0 && px < line_px, "the title in the picture, over the line: {px} {line_px} {shot:?}");
+}
+
 /// more frames than the app waits before its slow steps (app.rs's PAINT)
 const PAINT_FRAMES: usize = 5;

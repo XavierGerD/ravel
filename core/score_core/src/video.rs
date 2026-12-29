@@ -73,11 +73,14 @@ const ABOVE: f64 = 5.0;
 
 /// a line's box on its page (mm), what system mode frames: from the margin (its names) to its last barline
 /// (`end`), from above its layout's top (`ABOVE`: a tempo mark there may reach into the page's margin, or toward the
-/// line before, which isn't drawn: the line is drawn alone) to its layout's bottom
-fn line_box(pg: &Pages, sy: &System, height: f64, end: f64) -> Rect {
+/// line before, which isn't drawn: the line is drawn alone) to its layout's bottom. With `credits` (the first line,
+/// drawn with page 1's credits over it: render.rs's export_lines), from the page's margin and across it, to take
+/// them in: a title centred on the page, a composer at its right
+fn line_box(pg: &Pages, sy: &System, height: f64, end: f64, credits: bool) -> Rect {
     let (top, bottom) = (page_y(pg, sy, 0.0), page_y(pg, sy, sy.h.unwrap_or(height)));
-    let above = top - ABOVE * pg.space;
-    let (left, right) = (pg.paper.margin, (end + pg.space).min(pg.paper.w - pg.paper.margin).max(pg.paper.margin + 1.0));
+    let mut above = top - ABOVE * pg.space;
+    let (left, mut right) = (pg.paper.margin, (end + pg.space).min(pg.paper.w - pg.paper.margin).max(pg.paper.margin + 1.0));
+    if credits { (above, right) = (above.min(pg.paper.margin), right.max(pg.paper.w - pg.paper.margin)) }
     Rect { x: left, y: above, w: right - left, h: bottom - above }
 }
 
@@ -100,7 +103,8 @@ pub fn timeline(lay: &Layout, pg: &Pages, secs: &dyn Fn(f64) -> f64) -> Option<T
         // (time and place both forward: a point out of order, as a grace note's, left out)
         knots.dedup_by(|b, a| b.0 <= a.0 || b.1 < a.1);
         let (y1, y2) = cursor_span(lay, sy);
-        let line = line_box(pg, sy, lay.height, knots[knots.len() - 1].1);
+        let credits = k == 0 && sy.page == 1 && !pg.credit_lines.is_empty();
+        let line = line_box(pg, sy, lay.height, knots[knots.len() - 1].1, credits);
         segments.push(Segment { system: k, page: sy.page, t0: knots[0].0, t1: knots[knots.len() - 1].0, knots, line,
                                 y1: page_y(pg, sy, y1), y2: page_y(pg, sy, y2) });
     }
@@ -387,16 +391,25 @@ mod tests {
 
     #[test]
     fn a_line_framed_alone() {
-        // (a title on page 1, its baseline 3 spaces under the margin, the first line 2 spaces under it; the second
+        // (a title on page 1, its baseline 3 spaces under the margin, the first line 5 spaces under it; the second
         // line on page 1 too, its top 3 spaces under the first's cursor)
         let (lay, mut pg) = score(true);
         pg.credit_lines = vec![("title", 3.0, 3.0, "center", true)];
-        pg.systems[1].y = 5.0 + 16.0 + 3.0;
+        pg.systems[0].y = 8.0;
+        pg.systems[1].y = 8.0 + 16.0 + 3.0;
         let tl = timeline(&lay, &pg, &secs).unwrap();
         let (a, b) = (&tl.segments[0], &tl.segments[1]);
-        // (each one 5 spaces over its top, whatever is over it: the title, the line before; neither drawn with it)
-        assert!(close(a.line.y, 12.0 + (5.0 - 5.0) * 1.75), "over the title's line: {:?}", a.line);
-        assert!(close(b.line.y, 12.0 + (24.0 - 5.0) * 1.75) && b.line.y < a.y2, "over the line before's cursor: {:?} {}", b.line, a.y2);
+        // (the first drawn with the title over it, its box from the page's margin and across it, to the margin
+        // on its right: the title centred on the page, though the line ends short of it)
+        assert!(close(a.line.y, 12.0) && close(a.line.x, 12.0) && close(a.line.w, 210.0 - 24.0), "the title in it: {:?}", a.line);
+        assert!(close(a.line.h, (8.0 + 16.0) * 1.75), "to the line's bottom: {:?}", a.line);
+        // (the next 5 spaces over its top, whatever is over it: the line before, not drawn with it)
+        assert!(close(b.line.y, 12.0 + (27.0 - 5.0) * 1.75) && b.line.y < a.y2, "over the line before's cursor: {:?} {}", b.line, a.y2);
+        assert!(b.line.w < 210.0 - 24.0, "to its own end: {:?}", b.line);
+        // (no credits: the first as any other, 5 spaces over its top)
+        pg.credit_lines.clear();
+        let a = timeline(&lay, &pg, &secs).unwrap().segments[0].line;
+        assert!(close(a.y, 12.0 + (8.0 - 5.0) * 1.75) && a.w < 210.0 - 24.0, "{a:?}");
         assert_eq!(Timeline::of_value(&tl.value()).map(|t| t.pages), Some(2), "its pages kept: where its lines' own drawings start");
     }
 }
