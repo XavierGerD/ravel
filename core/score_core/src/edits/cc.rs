@@ -448,12 +448,14 @@ pub fn plain_note(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], s: f64, new: 
 
 /// a run of selected notes (runs()): its take, where it starts, where its setting must end
 struct Run { t: usize, s: f64, stop: f64 }
-/// runs(): the selection in runs of consecutive notes of each take (a run ends where a note that
-/// isn't selected starts)
-fn runs(h: &dyn Host, env: &mut dyn Env, takes: &[Clip]) -> Result<Vec<Run>, String> {
+/// runs(): the selection's notes of a voice (chan2: voice 2's) in runs of consecutive notes of each
+/// take (a run ends where a note that isn't selected starts)
+fn runs(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], chan2: bool) -> Result<Vec<Run>, String> {
     let mut out = Vec::new();
-    for g in spans(h, env, takes) {
+    for mut g in spans(h, env, takes) {
         let clip = takes[g.t];
+        let v2 = voice2_of(h, clip);
+        g.notes.retain(|n| v2(n.s, n.chan, n.pitch) == chan2);
         let mut others: Vec<f64> = notes_of(env, clip).iter().filter(|n| !n.0 && !n.1).map(|n| n.2).collect();
         others.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let next_other = |after: f64| others.iter().copied().find(|&o| o > after);
@@ -480,16 +482,24 @@ fn runs(h: &dyn Host, env: &mut dyn Env, takes: &[Clip]) -> Result<Vec<Run>, Str
     Ok(out)
 }
 
-/// E.articulate: articulations on the selected notes only, each run of them given the CC states,
-/// the lane back to what it was after the run; a staccato state shortens them as it says
-pub fn articulate(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], states: &[(i32, i32)], chan2: bool) -> Result<Out, String> {
-    let list = runs(h, env, takes)?;
+/// the selected notes of a voice (chan2: voice 2's)
+fn of_voice(h: &dyn Host, takes: &[Clip], notes: &[Sel], chan2: bool) -> Vec<Sel> {
+    let v2: Vec<_> = takes.iter().map(|&c| voice2_of(h, c)).collect();
+    notes.iter().filter(|n| v2[n.t](n.s, n.chan, n.pitch) == chan2).cloned().collect()
+}
+
+/// E.articulate: articulations on the selected notes only, each run of them given the CC states in
+/// its own voice's lanes (both voices' notes selected: each voice's), the lane back to what it was
+/// after the run; a staccato state shortens them as it says
+pub fn articulate(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], states: &[(i32, i32)]) -> Result<Out, String> {
     let len_state = states.iter().rev().find(|cv| cv.0 == CC_LENGTH).map(|cv| cv.1);
-    for r in &list {
-        let clip = takes[r.t];
-        for &(cc, v) in states {
-            let b = before(h, clip, r.s)?;
-            set_note_lane(h, env, clip, cc, b, r.stop, v, chan2);
+    for chan2 in [false, true] {
+        for r in &runs(h, env, takes, chan2)? {
+            let clip = takes[r.t];
+            for &(cc, v) in states {
+                let b = before(h, clip, r.s)?;
+                set_note_lane(h, env, clip, cc, b, r.stop, v, chan2);
+            }
         }
     }
     if let Some(len) = len_state {
@@ -504,11 +514,11 @@ pub fn articulate(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], states: &[(i3
         }
         sort_takes(env, takes, &notes);
         maps.save(h, env)?;
-        mark_written(h, env, takes, &notes, CC_LENGTH, len, chan2)?;
+        for chan2 in [false, true] { mark_written(h, env, takes, &of_voice(h, takes, &notes, chan2), CC_LENGTH, len, chan2)? }
     }
     for &(cc, v) in states.iter().filter(|s| s.0 != CC_LENGTH && TEXT_LANES.contains(&s.0)) {
         let notes = selected(h, env, takes);
-        mark_written(h, env, takes, &notes, cc, v, chan2)?;
+        for chan2 in [false, true] { mark_written(h, env, takes, &of_voice(h, takes, &notes, chan2), cc, v, chan2)? }
     }
     Ok(Out::default())
 }

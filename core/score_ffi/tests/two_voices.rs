@@ -1,5 +1,6 @@
 //! Two voices on a staff, each its own channel, each with its own lanes: pushed to the MIDI, copied, entered and heard by
-//! its own voice; a dynamic's velocities reaching its own voice's notes; a note moved onto another of its pitch, both
+//! its own voice; an articulation put on both voices' notes at once, each in its own lanes; a dynamic's velocities
+//! reaching its own voice's notes; a note moved onto another of its pitch, both
 //! kept (one voice's two channels, two heads on a stem).
 mod common;
 use common::*;
@@ -61,6 +62,26 @@ fn pushed_copied_by_each_note_s_voice() {
     pick(&s, &[(to + 3 * Q, 60)]);
     act(&s, "paste", json!({}));
     assert_eq!(s.clip_data(0, 0, "custom_marks").matches("dolce").count(), 3, "228: {}", s.clip_data(0, 0, "custom_marks"));
+}
+
+#[test]
+fn an_articulation_on_both_voices_at_once() {
+    let _one = alone();
+    // (the notes of both voices selected: each voice's lane, notes and dots, as if put on each alone; the notation
+    // lanes off, then on)
+    for lanes in ["0", "1"] {
+        let s = Session::new(project(vec![track("Flute", vec![item(0.0, 16.0, &[v1(), v2()].concat())]).data("midi_profile", "Sample")]).setting("notation_lanes", lanes));
+        s.idle(3);
+        pick(&s, &[(Q, 61), (Q, 77), (2 * Q, 62), (2 * Q, 78)]);
+        staccato(&s);
+        assert_eq!((at(&s, Q), at(&s, 2 * Q)), (vec![(61, 480), (77, 480)], vec![(62, 480), (78, 480)]), "lanes {lanes}: both voices' notes short");
+        assert_eq!((lane(&s, 15, 0), lane(&s, 15, 1)), (vec![(Q - 1, 3), (3 * Q - 1, 0)], vec![(Q - 1, 3), (3 * Q - 1, 0)]), "lanes {lanes}: each voice's lane");
+        s.idle(3);
+        let mut dots: Vec<i64> = s.marks_of("artic").iter().filter(|m| m["name"] == "staccato").map(|m| num(&m["tick"]) as i64).collect();
+        dots.sort();
+        assert_eq!(dots, [Q, Q, 2 * Q, 2 * Q], "lanes {lanes}: a dot on each voice's notes");
+        assert!(s.message().is_none_or(|t| !t.contains("failed")), "lanes {lanes}: {:?}", s.message());
+    }
 }
 
 #[test]

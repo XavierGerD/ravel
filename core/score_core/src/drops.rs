@@ -211,7 +211,7 @@ impl Edits<'_> {
             let takes = d.takes();
             d.desk.select(&takes, &refs);
             if d.selected(&takes).is_empty() { return Ok(()) }
-            d.undo(&what, |d| d.edit(&takes, &[], |h, env, v2| cc::articulate(h, env, &takes, &[state], v2))).map(|_| ())
+            d.undo(&what, |d| d.edit(&takes, &[], |h, env, _| cc::articulate(h, env, &takes, &[state]))).map(|_| ())
         }))?;
         Ok(true)
     }
