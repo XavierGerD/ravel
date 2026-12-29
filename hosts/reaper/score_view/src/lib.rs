@@ -1,6 +1,6 @@
 //! REAPER's extension on Windows (reaper_score_view.dll): the editor's window and its drawing (windows/score_win),
-//! the core's ScoreCore_* API, and REAPER put under the editor (reaper_host). The editor's action is the installed
-//! script's (scripts/ScoreEditor/Score Editor.lua).
+//! the core's ScoreCore_* API, video export's encoder (score_win's video.rs), and REAPER put under the editor
+//! (reaper_host). The editor's action is the installed script's (scripts/ScoreEditor/Score Editor.lua).
 
 #[cfg(windows)]
 mod plugin {
@@ -34,6 +34,8 @@ mod plugin {
         reaper_host::install(get);
         reaper_host::update::version(env!("CARGO_PKG_VERSION"));
         score_win::register(register);
+        // (video export's encoder, for the editor alone; REAPER's render gives the video its sound)
+        score_win::video::register(register);
         1
     }
 }

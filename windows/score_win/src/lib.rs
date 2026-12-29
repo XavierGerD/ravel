@@ -19,6 +19,8 @@ pub mod popup;
 #[cfg(windows)]
 pub mod render;
 #[cfg(windows)]
+pub mod video;
+#[cfg(windows)]
 pub mod window;
 
 #[cfg(windows)]
@@ -193,6 +195,13 @@ mod api {
     unsafe extern "C" fn panning_v(_: *mut *mut c_void, _: c_int) -> *mut c_void {
         panning() as isize as *mut c_void
     }
+    unsafe extern "C" fn set_locked(on: bool) {
+        guard((), || window::set_locked(on))
+    }
+    unsafe extern "C" fn set_locked_v(a: *mut *mut c_void, n: c_int) -> *mut c_void {
+        if n >= 1 { set_locked(int(*a) != 0) }
+        std::ptr::null_mut()
+    }
 
     /// a function given: its name, the function, its ReaScript wrapper, its definition (REAPER's APIdef_)
     pub type Api = (&'static str, *mut c_void, *mut c_void, &'static str);
@@ -227,6 +236,8 @@ mod api {
                  "bool\0const char*\0path\0What the score view draws now (scene, lines, overlay, scroll and zoom, size) written to path, as its examples/render reads it. Whether it was written.\0"),
             api!("ScoreView_Panning", panning as unsafe extern "C" fn() -> bool, panning_v as unsafe extern "C" fn(*mut *mut c_void, c_int) -> *mut c_void,
                  "bool\0\0\0Whether the view is being dragged (the middle button, Alt + the left, held over it).\0"),
+            api!("ScoreView_SetLocked", set_locked as unsafe extern "C" fn(bool), set_locked_v as unsafe extern "C" fn(*mut *mut c_void, c_int) -> *mut c_void,
+                 "void\0bool\0on\0Locked: the page view's scrolling, zooming and panning ignored.\0"),
             api!("ScoreView_ShowMenu", show_menu as unsafe extern "C" fn(c_int, c_int, *const c_char) -> c_int, show_menu_v as unsafe extern "C" fn(*mut *mut c_void, c_int) -> *mut c_void,
                  "int\0int,int,const char*\0x,y,menu\0A popup menu at x, y (client pixels) in the Score Editor's window, menu as gfx.showmenu takes it. The item picked, numbered as gfx.showmenu numbers it; 0 none.\0"),
             api!("ScoreView_Window", editor_window as unsafe extern "C" fn(*const c_char) -> *const c_char, editor_window_v as unsafe extern "C" fn(*mut *mut c_void, c_int) -> *mut c_void,
@@ -275,6 +286,7 @@ mod api {
 
     /// The view and the window taken away (the extension unloaded, the app quitting)
     pub fn stop() {
+        guard((), crate::video::shutdown);
         guard((), window::detach);
         guard((), crate::editor_window::close);
     }
