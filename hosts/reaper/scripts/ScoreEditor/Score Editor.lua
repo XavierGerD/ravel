@@ -59,7 +59,7 @@
 --   follows the playing (Enter: done, Esc: cancel),
 --   F = follow playback, Home = start.
 -- (On macOS Ctrl here is Command, but for Ctrl+wheel, and Alt is Option.)
--- Opens as a tab in the bottom docker, or where it was last; "Open at startup" (toolbar) opens it with REAPER
+-- Opens as a floating window, or where it was last; "Open at startup" (toolbar) opens it with REAPER
 -- (Scripts/__startup.lua, from the installer, registers this action; the extension does the rest).
 --
 -- The editor itself is REAPER's Score Editor extension (reaper_ScoreEditor.dylib on macOS, reaper_score_view.dll
