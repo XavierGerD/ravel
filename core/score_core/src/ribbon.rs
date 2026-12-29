@@ -24,8 +24,8 @@ pub struct Item {
     pub id: &'static str,
     /// the label in the menus (the selection may add to it: `label`)
     pub label: &'static str,
-    /// shown after a tab in the menus, and in the ribbon's hint
-    pub shortcut: Option<&'static str>,
+    /// whether its shortcut (shortcuts.rs's, of its id) is shown after a tab in the menus, and in the ribbon's hint
+    pub shortcut: bool,
     /// the ribbon button's label
     pub short: &'static str,
     pub kind: Kind,
@@ -38,9 +38,9 @@ pub struct Item {
 
 const fn it(id: &'static str, label: &'static str, short: &'static str, kind: Kind, tab: &'static str,
             group: &'static str, icon: &'static str) -> Item {
-    Item { id, label, shortcut: None, short, kind, tab, group, icon }
+    Item { id, label, shortcut: false, short, kind, tab, group, icon }
 }
-const fn key(mut i: Item, shortcut: &'static str) -> Item { i.shortcut = Some(shortcut); i }
+const fn key(mut i: Item) -> Item { i.shortcut = true; i }
 
 use Kind::*;
 
@@ -48,10 +48,10 @@ use Kind::*;
 pub const ITEMS: &[Item] = &[
     // View
     it("palette", "Show note palette", "Palette", Toggle, "view", "Display", "grid-3x2"),
-    key(it("focus", "Focus on staves", "Focus", Toggle, "view", "Display", "focus"), "Ctrl+F"),
+    key(it("focus", "Focus on staves", "Focus", Toggle, "view", "Display", "focus")),
     it("part", "Score or part", "Part", Sub, "view", "Display", "file-music"),
     it("radial_menu", "Radial note menu on right-click", "Radial menu", Toggle, "view", "Display", "chart-pie"),
-    key(it("go_to_bar", "Go to bar...", "Go to bar", Action, "view", "Navigate", "arrow-right-to-line"), "Ctrl+G"),
+    key(it("go_to_bar", "Go to bar...", "Go to bar", Action, "view", "Navigate", "arrow-right-to-line")),
     it("autostart", "Open at startup", "At startup", Toggle, "view", "Editor", "power"),
     it("toolbar_button", "Button in REAPER's main toolbar", "REAPER button", Toggle, "view", "Editor", "panel-top"),
     it("shortcut", "Shortcut to open/close the Score Editor", "Shortcut", Action, "view", "Editor", "keyboard"),
@@ -85,7 +85,7 @@ pub const ITEMS: &[Item] = &[
     it("follow", "Follow playback", "Follow", Toggle, "layout", "View", "move-right"),
     it("dock", "Dock", "Dock", Action, "layout", "View", "panel-bottom"),
     // Filter
-    key(it("select_all", "Select all", "Select all", Action, "filter", "Filter", "square-dashed"), "Ctrl+A"),
+    key(it("select_all", "Select all", "Select all", Action, "filter", "Filter", "square-dashed")),
     it("filter_by", "Filter by", "Filter by", Sub, "filter", "Filter", "funnel"),
     // MIDI (while this tab is shown, each instrument's name, with a + before it, opens its lane: over.rs, under.rs)
     it("close_lanes", "Close every MIDI lane", "Close all", Action, "midi", "Lanes", "eye-off"),
@@ -233,7 +233,7 @@ pub fn label(i: &Item, s: &State) -> String {
         ("shortcut", _) => format!("{}{}...", i.label, s.shortcut.as_deref().map(|k| format!(" ({k})")).unwrap_or_default()),
         _ => i.label.to_owned(),
     };
-    match i.shortcut { Some(k) => format!("{base}\t{k}"), None => base }
+    match crate::shortcuts::keys_of(i.id).filter(|_| i.shortcut) { Some(k) => format!("{base}\t{k}"), None => base }
 }
 
 fn leaf(id: &str, label: impl Into<String>, s: &State) -> Entry {
@@ -614,6 +614,13 @@ mod tests {
     use crate::render::{Fonts, MockFonts};
 
     fn frame(v: Value) -> (Frame, State) { (Frame::from_json(&v), State::from_json(&v)) }
+
+    #[test]
+    fn an_items_shortcut_is_the_tables() {
+        for i in ITEMS.iter().filter(|i| i.shortcut) {
+            assert!(crate::shortcuts::keys_of(i.id).is_some(), "{}: no shortcut of that id in shortcuts.rs", i.id);
+        }
+    }
 
     #[test]
     fn bar_lays_out_the_tab_and_its_groups() {

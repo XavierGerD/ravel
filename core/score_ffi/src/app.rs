@@ -21,7 +21,7 @@ use score_core::{asks, export_panel, frame, key_acts, mouse_acts, scroll, setup_
 use serde_json::{json, Value};
 
 use super::{bytes, desk, host, new_editor, overlays, page_drawing, platform, say, send_lines, with, State};
-use super::update;
+use super::{manual, update};
 
 const TITLE: &str = "Score Editor";
 /// the ribbon's height until it's drawn, the note palette's width (points)
@@ -462,7 +462,7 @@ impl App {
             "zoom_in" | "zoom_out" => self.scroll("zoom", json!({ "dir": if name == "zoom_in" { 1 } else { -1 } }))?,
             "dock" => self.window(json!({ "op": "dock" })),
             "open_releases" => update::open(update::RELEASES),
-            "manual" => update::open(update::MANUAL),
+            "manual" => manual::open(&resources(), self.given()["shortcut"].as_str()),
             "palette" => { self.palette(on(with)); self.scroll("clamp", json!({}))? }
             "toolbar_button" => toolbar_button(self.cmd, on(with)),
             "perf_log" => {

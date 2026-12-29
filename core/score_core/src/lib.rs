@@ -36,6 +36,7 @@ pub mod passage;
 pub mod lyrics;
 pub mod field;
 pub mod keys;
+pub mod shortcuts;
 pub mod key_acts;
 pub mod mouse;
 pub mod mouse_acts;

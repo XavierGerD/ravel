@@ -8,6 +8,7 @@ from it. An entry with no file yet, [Name](), shows greyed out; write it as manu
 # Getting started
 
 - [Installing](getting-started/installing.md)
+- [Your first score in REAPER](getting-started/first-score-reaper.md)
 
 # Note entry
 
@@ -95,4 +96,4 @@ from it. An entry with no file yet, [Name](), shows greyed out; write it as manu
 - [Focus on chosen staves]()
 - [Selection filters]()
 - [Go to bar]()
-- [Keyboard shortcuts throughout]()
+- [Keyboard shortcuts throughout](files/keyboard-shortcuts.md)

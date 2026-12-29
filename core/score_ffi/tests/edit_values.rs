@@ -158,13 +158,15 @@ fn a_note_s_own_value_shown() {
 fn the_bar_s_menus_by_key() {
     let s = edit(scale());
     let menu = |k: &str| { s.typed(k); s.win(|w| w.last_menu.clone()) };
-    assert!(menu("t").contains("rit."));
+    let t = menu("t");
+    assert!(t.contains("4/4") && t.contains("3/4"), "{t}");
+    s.pick(1);
     let k = menu("k");
-    assert!(k.contains("4/4") && k.contains("3/4"), "{k}");
+    assert!(k.contains("G major / E minor"), "{k}");
     s.pick(1);
     let q = menu("q");
     assert!(q.contains("Bass") && q.contains("Treble"), "{q}");
-    s.key_menu('k' as i64, "3/4");
-    assert!((0..s.h.tempo_count().unwrap()).any(|i| s.h.tempo_marker(i).unwrap().num == 3), "K, 3/4: the cursor's bar");
+    s.key_menu('t' as i64, "3/4");
+    assert!((0..s.h.tempo_count().unwrap()).any(|i| s.h.tempo_marker(i).unwrap().num == 3), "T, 3/4: the cursor's bar");
 }
 }

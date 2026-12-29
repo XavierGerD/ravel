@@ -182,9 +182,10 @@ impl Edits<'_> {
         let q = match first { Some(q) => q, None => h.time_qn(h.edit_cursor()?)? };
         Some(h.qn_measure(q + 1e-9)?.0 as i64 - 1)
     }
-    /// T, K and Q (kind: tempo, time, clef): the bar's menus as its right-click has them, for the selected
-    /// bars (tempo), else the first selected note's bar, else the edit cursor's; the bar after a selected
-    /// barline (time, clef). Q's clefs: from the selected note, else the selected bars' start, on that staff
+    /// T, K and Q (kind: time, key, clef; tempo, which no key opens now): the bar's menus as its right-click has
+    /// them, for the selected bars (tempo), else the first selected note's bar, else the edit cursor's; the bar
+    /// after a selected barline (time, key, clef). Q's clefs: from the selected note, else the selected bars'
+    /// start, on that staff
     fn bar_hotkey(&mut self, op: &Value) -> Result<bool, String> {
         let kind = text(op, "kind").unwrap_or("");
         let barline = self.desk.act().ed.others.barline.clone();
@@ -196,9 +197,10 @@ impl Edits<'_> {
                 let notes = bars && self.any_selected();
                 tempo_items(on, notes)
             }
-            ("time", _) => {
+            ("time" | "key", _) => {
                 let Some(m) = (match &barline { Some(b) => Some(b.m as i64 + 1), None => self.current_bar() }) else { return Ok(false) };
-                bars::times(self.desk.act().h, m)?
+                let h = self.desk.act().h;
+                if kind == "time" { bars::times(h, m)? } else { bars::keys(h, m) }
             }
             ("clef", Some(b)) => { let Some(items) = self.clefs_after(b) else { return Ok(false) }; items }
             ("clef", None) => {

@@ -1,7 +1,7 @@
 # Installing
 
-Download the package you want from the [releases](https://github.com/XavierGerD/ravel/releases): *Ravel-REAPER* for
-REAPER, or *Ravel* for the standalone app.
+Download a package from the [releases](https://github.com/XavierGerD/ravel/releases). *Ravel-REAPER* is for REAPER.
+*Ravel* is the standalone app.
 
 | | In REAPER | The app |
 |---|---|---|
@@ -9,31 +9,31 @@ REAPER, or *Ravel* for the standalone app.
 | Windows 10+, 64-bit | `Ravel-REAPER-<version>-Windows.zip` | `Ravel-<version>-Windows.zip` |
 | Linux x86_64 | `Ravel-REAPER-<version>-Linux-x86_64.tar.gz` | `Ravel-<version>-Linux-x86_64.tar.gz` |
 
-For REAPER, start it once if you never have, then quit it, before you install.
+If you've never started REAPER, start it once and quit it before you install.
 
 ## macOS
 
-1. Open the installer. It isn't signed yet, so macOS blocks it the first time: allow it in System Settings, Privacy &
-   Security, with Open Anyway.
-2. Start REAPER, and the editor opens with it. Or open Ravel from Applications.
+1. Open the installer. It isn't signed yet, so macOS blocks it the first time. To allow it, go to System Settings >
+   Privacy & Security and click Open Anyway.
+2. Start REAPER. Ravel opens with it. For the standalone app, open Ravel from Applications.
 
 ## Windows
 
 1. Unzip `Ravel-REAPER-…-Windows.zip`.
 2. Double-click `Install.cmd`. It isn't signed yet, so Windows may warn you first.
-3. Start REAPER: the Score Editor is in the Action list. For its toolbar button, close REAPER and run `Install.cmd`
+3. Start REAPER. The Score Editor is in the Action list. To add its toolbar button, close REAPER and run `Install.cmd`
    again.
 
-For the standalone app, unzip `Ravel-…-Windows.zip` and open `Ravel.exe`: there's nothing to install.
+The standalone app needs no install. Unzip `Ravel-…-Windows.zip` and open `Ravel.exe`.
 
 ## Linux
 
 1. Unpack the `.tar.gz`.
-2. In a terminal in its folder, run `./install.sh`. The app can also run from there with `./ravel`.
-3. Start REAPER, and the editor opens with it. Or open Ravel from your applications.
+2. Open a terminal in its folder and run `./install.sh`. You can also run the app from there with `./ravel`.
+3. Start REAPER. Ravel opens with it. For the standalone app, open Ravel from your applications.
 
-The app needs GTK 4.8 or later (Debian 12, Ubuntu 23.04, Fedora 37). To hear the score, it needs a General MIDI
-SoundFont: `sudo apt install fluid-soundfont-gm`.
+The app needs GTK 4.8 or later, which comes with Debian 12, Ubuntu 23.04 and Fedora 37. To play the score, it needs a
+General MIDI SoundFont. Install one with `sudo apt install fluid-soundfont-gm`.
 
 ## See also
 
