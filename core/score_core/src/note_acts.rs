@@ -220,6 +220,8 @@ impl Edits<'_> {
             },
             // the stems' direction ("u", "d"), the beams ("b", "j", "n", "together", "rests"); no
             // value: as the score puts them
+            // (the selected notes under one beam: by the beams the score has, across barlines too)
+            "look" if text(op, "kind") == Some("beam") && text(op, "value") == Some("together") => self.beam_together()?,
             "look" => {
                 let kind = text(op, "kind").filter(|k| matches!(*k, "stem" | "beam")).ok_or("act: a look is the stems' or the beams'")?;
                 let value = text(op, "value").map(str::as_bytes);
