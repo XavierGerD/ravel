@@ -2631,12 +2631,15 @@ fn draw_chord_of(d: &mut Draw, st: &Staff, si: usize, r: EvRef, beam_tip: Option
         let tip_pos = tip_v.map(|tp| 8.0 - (tp - top) * 2.0);
         let (mut pa, mut pb) = ((hi + 2) as f64, (lo - 2) as f64);
         // (a chord all above the staff on ledger lines, its stem up: its articulations over it, not
-        // down among its ledger lines; all below, its stem down: under it)
+        // down among its ledger lines; all below, its stem down: under it. Past its stem's end, as
+        // on that side always, but for a stem over to the other staff (crossed, or to a beam across
+        // the staves): its end far off, by the other staff's notes; by its own notes, then (B39))
         let (over, under) = (lo >= 10 && ev.stem == Some("up"), hi <= -2 && ev.stem == Some("down"));
+        let far = ev.cross.is_some() || ev.beam_across;
         // (flipped by hand, 'a' in its notation flags: on the stem's side, past its end; marcato above)
         let flip = ev.look.as_deref().unwrap_or("").contains('a') && !over && !under;
-        if ev.stem == Some("up") && !over { if let Some(tpp) = tip_pos { pa = pa.max(tpp + 2.0) } }
-        if ev.stem == Some("down") && !under { if let Some(tpp) = tip_pos { pb = pb.min(tpp - 2.0) } }
+        if ev.stem == Some("up") && !(over && far) { if let Some(tpp) = tip_pos { pa = pa.max(tpp + 2.0) } }
+        if ev.stem == Some("down") && !(under && far) { if let Some(tpp) = tip_pos { pb = pb.min(tpp - 2.0) } }
         let in_space = |p: f64, step: f64| if p >= 0.0 && p <= 8.0 && p.rem_euclid(2.0) == 0.0 { p + step } else { p };
         for (a, sign) in artics {
             let above = if sign.is_some() { ev.voice != Some(2) } else if over { true } else if under { false } else {
@@ -3447,6 +3450,78 @@ mod tests {
             assert_eq!(chords[0].stem, Some(if a == "u" { "up" } else { "down" }));
             assert_eq!(chords[1].stem, Some(if b == "u" { "up" } else { "down" }));
         }
+    }
+
+    /// each staccato on staff si: (its chord, its dot's height)
+    fn staccatos(lay: &Layout, si: usize) -> Vec<(EvRef, f64)> {
+        lay.marks.iter().filter(|m| m.kind == "artic" && m.name.as_deref() == Some("staccato"))
+            .filter_map(|m| m.ev.filter(|e| e.0 == si).map(|e| (e.1, (m.y1 + m.y2) / 2.0))).collect()
+    }
+
+    #[test]
+    fn a_voice_up_on_ledger_lines_has_its_staccatos_over_its_beam() {
+        // (a piano's right hand in two voices, the upper one over the staff on ledger lines, E6 D#6
+        // C#6 beamed: its dots over the beam, as the notes in the staff have them, not under it by
+        // the noteheads; turned over by hand ('a'), the same: under, they'd be among the ledger lines)
+        use crate::model::{self, Input, InNote, Measure};
+        let measures = vec![Measure { start: 0, len: 3 * TPQ, num: 6, den: 8 }];
+        for flip in [None, Some("a")] {
+            let mut notes = Vec::new();
+            for (k, (upper, lower)) in [(88, 80), (87, 78), (85, 76)].into_iter().enumerate() {
+                let (s, e) = (k as i64 * TPQ / 2, (k as i64 + 1) * TPQ / 2);
+                notes.push(InNote { s, e, p: upper, look: flip.map(String::from), ..Default::default() });
+                notes.push(InNote { s, e, p: lower, voice: Some(2), ..Default::default() });
+            }
+            let input = Input { name: "Violin".into(), track: Some("violin".into()), notes, ..Default::default() };
+            let mut staves = model::build(&[input], &measures, &model::Opts::default());
+            for ev in staves[0].measures[0].events.iter_mut().filter(|e| e.chord) { ev.artic = Some(vec!["staccato".into()]) }
+            let lay = layout(&mut staves, &measures, &Opts::default(), None);
+            let top = lay.staves[0].top;
+            let dots = staccatos(&lay, 0);
+            let mut upper = 0;
+            for (r, y) in dots {
+                let ev = staves[0].ev(r);
+                if ev.voice == Some(2) { continue }
+                upper += 1;
+                assert_eq!(ev.stem, Some("up"));
+                assert!(ev.notes[0].pos >= 10, "on ledger lines over the staff: {}", ev.notes[0].pos);
+                let tip = ev.tip.unwrap();
+                assert!(tip < staff_y(top, ev.notes[0].pos), "the stem up to its beam");
+                assert!(y < tip, "the dot over the beam ({flip:?}): {y} at a beam at {tip}");
+            }
+            assert_eq!(upper, 3);
+        }
+    }
+
+    #[test]
+    fn a_crossed_chord_on_ledger_lines_has_its_staccato_over_its_notes() {
+        // (a chord crossed down onto the lower staff, over it on ledger lines, its stem up to a beam
+        // across the staves: the dot over the notes, not among their ledger lines, nor up by the beam)
+        use crate::model::{self, Input, InNote, Measure};
+        let input = Input {
+            name: "Piano".into(),
+            track: Some("piano".into()),
+            notes: vec![
+                InNote { s: 0, e: TPQ / 2, p: 72, ..Default::default() },
+                InNote { s: TPQ / 2, e: 3 * TPQ / 4, p: 62, cross: Some(1), look: Some("u".into()), ..Default::default() },
+                InNote { s: TPQ, e: 4 * TPQ, p: 48, ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let measures = vec![Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }];
+        let mut staves = model::build(&[input], &measures, &model::Opts::default());
+        for ev in staves[0].measures[0].events.iter_mut().filter(|e| e.chord && e.cross.is_some()) { ev.artic = Some(vec!["staccato".into()]) }
+        let lay = layout(&mut staves, &measures, &Opts::default(), None);
+        let dots = staccatos(&lay, 0);
+        assert_eq!(dots.len(), 1);
+        let (r, y) = dots[0];
+        let ev = staves[0].ev(r);
+        assert_eq!(ev.stem, Some("up"));
+        assert!(ev.notes[0].pos >= 10, "on ledger lines over the lower staff: {}", ev.notes[0].pos);
+        let head = staff_y(ev.cross_top.unwrap(), ev.notes[ev.notes.len() - 1].pos);
+        let tip = ev.tip.unwrap();
+        assert!(y < head - 0.5, "the dot over the notes: {y}, the top note at {head}");
+        assert!(y > tip, "by the notes, not past the beam: {y}, the beam at {tip}");
     }
 
     #[test]
