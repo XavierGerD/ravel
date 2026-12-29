@@ -1,7 +1,8 @@
-//! A marking, a beam or a stem's end, the bar numbers or a staff dragged up or down
+//! A marking, a beam or a stem's end, a rest, the bar numbers or a staff dragged up or down
 //! (was Score Editor.lua's lift_start, lift_drag, lift_end
 //! and beam_drag_flip; a staff: their twelfth, PV.gap_drag_start, PV.gap_drag and PV.gap_drag_end).
-//! A marking is moved that far from where it's placed, by quarter spaces, as the mouse goes, kept
+//! A marking is moved that far from where it's placed, by quarter spaces (a rest: by halves, line to
+//! space, its ledger lines with it off the staff), as the mouse goes, kept
 //! with its staff's track (the bar numbers' height with the project); one undo step when it's let
 //! go. A beam goes whole, or one of its ends, turning it about the other. A beam dragged past its
 //! notes turns their stems, staying under the mouse. Delete puts them back where the score places
@@ -31,7 +32,7 @@ use crate::undo::{ITEMS, PROJECT, TRACKS};
 use crate::writes;
 
 /// the markings that can be
-const LIFTABLE: &[&str] = &["dyn", "text", "artic", "orn", "pin", "pedal", "legato", "tempo", "beam", "flag"];
+const LIFTABLE: &[&str] = &["dyn", "text", "artic", "orn", "pin", "pedal", "legato", "tempo", "beam", "flag", "rest"];
 
 /// what the press drags up or down
 #[derive(Clone, Debug)]
@@ -105,6 +106,8 @@ fn follow(a: &mut Act, frame: &Value) -> Result<bool, String> {
 
 /// so many pixels in spaces of sp, by quarters
 fn quarters(px: f64, sp: f64) -> f64 { (px / sp * 4.0 + 0.5).floor() / 4.0 }
+/// ...by halves: a rest from line to space to line
+fn halves(px: f64, sp: f64) -> f64 { (px / sp * 2.0 + 0.5).floor() / 2.0 }
 
 /// a beam's or a flag's end pressed (op lift; which: a beam's, 1-based): dragged up or down from now
 pub fn start(desk: &mut dyn Desk, op: &Value) -> Result<(), String> {
@@ -204,7 +207,8 @@ impl Edits<'_> {
         let mut a = self.desk.act();
         let sp = a.ed.sp;
         let Some(l) = a.ed.lift.as_mut() else { return Ok(false) };
-        let v = quarters(my - l.y, sp);
+        let rest = a.ed.held.as_ref().is_some_and(|m| m.rec.kind == "rest");
+        let v = if rest { halves(my - l.y, sp) } else { quarters(my - l.y, sp) };
         if v == l.v { return Ok(false) }
         (l.v, l.changed, l.look) = (v, true, true);
         let l = l.clone();
@@ -219,12 +223,28 @@ impl Edits<'_> {
         Ok(true)
     }
 
+    /// the rest selected a line or a space up (dir 1) or down (-1): Up, Down. Whether it moved
+    pub(crate) fn move_rest(&mut self, dir: i64) -> Result<bool, String> {
+        let a = self.desk.act();
+        let m = a.ed.mark.as_ref().filter(|m| a.shown && m.kind == "rest").and_then(|m| Held::of(a.lay, a.staves, m.i));
+        let Some(m) = m else { return Ok(false) };
+        let (Some(s), [key]) = (self.staff(m.rec.staff), &height_keys(&m.rec)[..]) else { return Ok(false) };
+        let mut a = self.desk.act();
+        let which = s.key("marks_dy");
+        let was = track::mark_offsets(a.h, s.track, &which).into_iter().find(|e| e.0 == key.as_bytes()).map_or(0.0, |e| e.1.f());
+        let to = was - dir.signum() as f64 * 0.5;
+        let plan = writes::set_mark_offset(a.h, s.track, &which, key.as_bytes(), (to != 0.0).then_some(to));
+        a.write_track(s.track, &plan);
+        a.step("move rest", TRACKS);
+        Ok(true)
+    }
+
     /// what was dragged let go: its undo step, if it moved
     pub(crate) fn lift_end(&mut self) {
         let mut a = self.desk.act();
         let (Some(l), Some(held)) = (a.ed.lift.take(), &a.ed.held) else { return };
         if !l.changed { return }
-        let what = match held.rec.kind { "beam" => "beam", "flag" => "stem", _ if l.at.is_err() => "bar numbers", _ => "marking" };
+        let what = match held.rec.kind { "beam" => "beam", "flag" => "stem", "rest" => "rest", _ if l.at.is_err() => "bar numbers", _ => "marking" };
         a.step(&format!("move {what}"), if l.turned { ITEMS | TRACKS } else { TRACKS });
     }
 

@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::desk::{Edits, StaffAt, SLUR_OVERLAP};
 use crate::editor::Field;
 use crate::edits::{self, dynamics, retime, Keep};
-use crate::layout::{mark_key, MarkRec};
+use crate::layout::{mark_key, rest_key, MarkRec};
 use crate::press_view::Held;
 use crate::theory::TPQ;
 use crate::track;
@@ -40,6 +40,7 @@ pub(crate) fn height_keys(m: &MarkRec) -> Vec<String> {
     match m.kind {
         "beam" => vec![format!("{}.1", at("beam")), format!("{}.2", at("beam"))],
         "flag" => vec![at("stem")],
+        "rest" => vec![rest_key((m.tick.unwrap_or(0.0) + 0.5).floor() as i64, m.voice.unwrap_or(1))],
         _ => vec![mark_key(m)],
     }
 }
@@ -178,7 +179,16 @@ impl Edits<'_> {
         let shift = { let a = self.desk.act(); m.staff.and_then(|i| a.lay.staves.get(i - 1)).map_or(0, |s| s.shift) };
         let keep = part_notes(s.part, shift);
         let takes = self.desk.act().h.track_clips(s.track);
-        self.undo("delete rest", |d| d.edit(&takes, &[], |h, env, _| edits::close_gap(h, env, &takes, t1, t2, end, &keep))).map(|_| ())
+        self.undo("delete rest", |d| {
+            d.edit(&takes, &[], |h, env, _| edits::close_gap(h, env, &takes, t1, t2, end, &keep))?;
+            // (where it was moved up or down to goes with it)
+            let mut a = d.desk.act();
+            for k in height_keys(m) {
+                let plan = writes::set_mark_offset(a.h, s.track, &s.key("marks_dy"), k.as_bytes(), None);
+                a.write_track(s.track, &plan);
+            }
+            Ok(())
+        }).map(|_| ())
     }
 
     /// A marking taken away (dynamics.rs's remove_mark): a change made there deleted, so that the

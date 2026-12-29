@@ -146,6 +146,7 @@ fn chain(c: i64, cap: i64, st: &State) -> Value {
         if shift { return act("transpose", vec![i(dir)]) }
         return act("steps", vec![i(dir)]);
     }
+    if arrow_ud && ed && !st.input && !ctrl && mark == Some("rest") { return act("move_rest", vec![i(if c == KEY_UP { 1 } else { -1 })]) }
     let dir = if c == KEY_RIGHT { 1 } else { -1 };
     if arrow_lr && ed && !st.input && mark == Some("clef") { return act("move_clef", vec![i(dir)]) }
     if arrow_lr && alt && ed && !st.input {
