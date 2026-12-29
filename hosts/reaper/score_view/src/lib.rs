@@ -33,6 +33,8 @@ mod plugin {
         // (REAPER's functions for the core's code that reaches the DAW: score_host)
         reaper_host::install(get);
         reaper_host::update::version(env!("CARGO_PKG_VERSION"));
+        // (its button on the main toolbar, Ravel's icon: an older one, the words Score Editor, gets it in its place)
+        reaper_host::toolbar::install(get, register);
         score_win::register(register);
         // (video export's encoder, for the editor alone; REAPER's render gives the video its sound)
         score_win::video::register(register);
