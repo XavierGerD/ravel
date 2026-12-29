@@ -54,7 +54,7 @@ impl Edits<'_> {
     /// articulations on the selected notes only: each run of them given the CC states, the lane as it
     /// was after the run
     fn articulate(&mut self, name: &str, takes: &[Clip], states: &[(i32, i32)]) -> Result<(), String> {
-        self.undo(name, |d| d.edit(takes, &[], |h, env, v2| cc::articulate(h, env, takes, states, v2))).map(|_| ())
+        self.undo(name, |d| d.edit(takes, &[], |h, env, _| cc::articulate(h, env, takes, states))).map(|_| ())
     }
     /// a tremolo on the selected notes: 1 to 3 strokes on each (0: none), 4 to 6: fingered, 1 to 3 strokes
     /// between each selected chord and the next one selected (one chord selected: and the one after it),
@@ -98,7 +98,7 @@ impl Edits<'_> {
                 let mut on = |notes: &[(Clip, i64)], value: i32| {
                     if notes.is_empty() { return Ok(()) }
                     d.desk.select(takes, notes);
-                    d.edit(takes, &[], |h, env, v2| cc::articulate(h, env, takes, &[(LANE, value)], v2)).map(|_| ())
+                    d.edit(takes, &[], |h, env, _| cc::articulate(h, env, takes, &[(LANE, value)])).map(|_| ())
                 };
                 if value > 3 { on(&seconds, 0)?; on(&firsts, value)? } else { on(&firsts, 0)?; on(&own, value)? }
                 d.desk.select(takes, &own);
@@ -213,7 +213,7 @@ impl Edits<'_> {
     fn dynamic(&mut self, name: &str) -> Result<bool, String> {
         if name == "sfz" {
             return self.on_notes(|d, takes, _| d.undo("sfz", |d| {
-                d.edit(takes, &[], |h, env, v2| cc::articulate(h, env, takes, &[(codes::CC_ACCENT as i32, 8)], v2))?;
+                d.edit(takes, &[], |h, env, _| cc::articulate(h, env, takes, &[(codes::CC_ACCENT as i32, 8)]))?;
                 d.edit(takes, &[], |h, env, _| cc::custom_mark(h, env, takes, b"sfz", Some(b"sfz"), None))
             }).map(|_| ()))
         }
