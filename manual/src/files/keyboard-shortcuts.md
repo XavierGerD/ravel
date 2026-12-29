@@ -61,6 +61,7 @@ Dialogs, the radial menu, Instrument Setup and text fields have keys of their ow
 | <kbd data-key="flip_slur">X</kbd> | Turns the selected slur over | A slur selected |
 | <kbd data-key="flip_articulations">X</kbd> | Turns the selected note's articulations over | A note's articulation selected |
 | <kbd data-key="move_clef">Left, Right</kbd> | Moves the selected clef to the note before or after | A clef selected |
+| <kbd data-key="move_rest">Up, Down</kbd> | Moves the selected rest up or down a line or a space | A rest selected |
 | <kbd data-key="hide_mark">Ctrl+Shift+H</kbd> | Hides the selected marking, or shows it again | A marking selected |
 | <kbd data-key="hide_marks">Ctrl+Shift+H</kbd> | Hides the boxed markings, or shows them again | Markings boxed |
 | <kbd data-key="delete_mark">Delete</kbd> | Deletes the selected marking | A marking selected |

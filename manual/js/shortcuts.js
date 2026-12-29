@@ -40,6 +40,7 @@ window.RAVEL_KEYS = {
     "lyric_start": "Ctrl+L",
     "move_clef": "Left, Right",
     "move_passage": "Left, Right",
+    "move_rest": "Up, Down",
     "move_selection": "Left, Right",
     "paste": "Ctrl+V",
     "pedal": "P",

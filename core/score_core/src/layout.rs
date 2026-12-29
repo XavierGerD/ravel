@@ -949,9 +949,28 @@ fn staff_extent(st: &mut Staff) -> (f64, f64) {
     (above, below)
 }
 
-/// a rest's staff position: two voices' higher / lower, clear of the other voice's notes
+/// a rest's key among the markings moved up or down by hand: its tick (a bar's rest: the bar's start), its voice
+pub fn rest_key(tick: i64, voice: i64) -> String { format!("rest:{tick}:{voice}") }
+/// how many staff positions a rest is moved up by hand (its height kept in spaces down, by halves: a line or a space)
+fn rest_moved(dys: &HashMap<String, f64>, tick: i64, voice: i64) -> i64 {
+    dys.get(&rest_key(tick, voice)).map_or(0, |dy| -(dy * 2.0).round() as i64)
+}
+/// a whole or a half rest off the staff (at staff position p, x its left): the ledger lines a note
+/// there would have, the one it hangs from or sits on among them (a shorter rest takes none)
+fn rest_ledgers(d: &mut Draw, g: &str, x: f64, top: f64, p: i64) {
+    if !matches!(g, "restWhole" | "restHalf") { return }
+    let (xl, w) = (x - 0.4, width(g) + 0.8);
+    let mut at = |q: i64| d.add(Prim { ax: Some(x), ..rect_p(xl, staff_y(top, q) - LEDGER / 2.0, w, LEDGER) });
+    let mut q = 10;
+    while q <= p { at(q); q += 2 }
+    let mut q = -2;
+    while q >= p { at(q); q -= 2 }
+}
+
+/// a rest's staff position: the middle line (a whole rest hanging from the fourth line); two voices'
+/// higher / lower, clear of the other voice's notes
 pub fn rest_pos(ev: &Event, g: &str) -> i64 {
-    let mut pos = ev.rest_pos.unwrap_or(4);
+    let mut pos = ev.rest_pos.unwrap_or(if g == "restWhole" { 6 } else { 4 });
     let gg = glyph(g);
     if let Some(cb) = ev.clear_below {
         let top = cb as f64 - 2.0 - 2.0 * gg.y1;
@@ -1862,21 +1881,32 @@ fn draw_bars(d: &mut Draw, staves: &mut [Staff], si: usize, m1: usize, m2: usize
                     nx += glyph(time_glyph(c)).adv;
                 }
             } else if ev.whole_rest {
-                let rw = width("restWhole");
+                let (g, voice, (start, end)) = ("restWhole", ev.voice.unwrap_or(1), (m.start, m.start + m.len));
+                let (rw, gg) = (width(g), glyph(g));
                 let cx = if !ml.slices.is_empty() { ml.x + ml.w / 2.0 } else { ml.first_x + 3.5 };
-                d.add(glyph_p("restWhole", cx - rw / 2.0, top + (8 - rest_pos(ev, "restWhole")) as f64 * 0.5));
+                let (sx, rp) = (cx - rw / 2.0, rest_pos(ev, g) + rest_moved(&staves[si].mark_dy, start, voice));
+                let ry = staff_y(top, rp);
+                d.add(glyph_p(g, sx, ry));
+                rest_ledgers(d, g, sx, top, rp);
+                d.mark(MarkRec { x1: sx + gg.x0 - 0.2, y1: ry - gg.y1 - 0.2, x2: sx + gg.x1 + 0.2, y2: ry - gg.y0 + 0.2, kind: "rest",
+                                 staff: Some(si + 1), label: Some("rest".into()), tick: Some(start as f64), t2: Some(end as f64),
+                                 bar_end: Some(end), voice: Some(voice), ..Default::default() });
             } else if !ev.chord {
                 let s = ml.by_t(ev.t).unwrap();
                 let g = rest_glyph(ev.base).unwrap_or("restQuarter");
                 let sx = s.x;
-                let rp = rest_pos(ev, g);
+                let (voice, moved) = (ev.voice.unwrap_or(1), rest_moved(&staves[si].mark_dy, ev.tick, ev.voice.unwrap_or(1)));
+                let rp = rest_pos(ev, g) + moved;
                 d.add(glyph_p(g, sx, staff_y(top, rp)));
-                for dot in 0..ev.dots { d.add(glyph_p("augDot", sx + width(g) + 0.35 + dot as f64 * 0.9, staff_y(top, 5))) }
+                rest_ledgers(d, g, sx, top, rp);
+                // (its dots in the space they were in, moved with it)
+                let dp = 5 + moved + if moved & 1 == 0 { 0 } else if moved > 0 { 1 } else { -1 };
+                for dot in 0..ev.dots { d.add(glyph_p("augDot", sx + width(g) + 0.35 + dot as f64 * 0.9, staff_y(top, dp))) }
                 let (gg, ry) = (glyph(g), staff_y(top, rp));
                 let t2 = ev.tick + match ev.tuplet { Some(tp) => crate::util::round((ev.dur * tp.normal) as f64 / tp.num as f64) as i64, None => ev.dur };
                 d.mark(MarkRec { x1: sx + gg.x0 - 0.2, y1: ry - gg.y1 - 0.2, x2: sx + gg.x1 + ev.dots as f64 * 0.9 + 0.2,
                                  y2: ry - gg.y0 + 0.2, kind: "rest", staff: Some(si + 1), label: Some("rest".into()), tick: Some(ev.tick as f64),
-                                 t2: Some(t2 as f64), bar_end: Some(measures[mi].start + measures[mi].len), ..Default::default() });
+                                 t2: Some(t2 as f64), bar_end: Some(measures[mi].start + measures[mi].len), voice: Some(voice), ..Default::default() });
                 staves[si].measures[mi].events[ei].x = Some(sx);
             } else {
                 let x = ml.by_t(ev.t).unwrap().x + ev.xoff.unwrap_or(0.0);
