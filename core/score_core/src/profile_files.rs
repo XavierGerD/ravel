@@ -164,6 +164,38 @@ pub fn delete(user: &str, name: &[u8], file: Option<&str>, is_factory: bool) -> 
     r.map_err(|e| format!("The profile could not be deleted: {}", why(&path, &e)))
 }
 
+/// a folder's .json files as they are: each one's name and bytes, by name (none: no such folder)
+pub fn snapshot(dir: &str) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    if dir.is_empty() { return out }
+    let Ok(entries) = std::fs::read_dir(dir) else { return out };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.to_ascii_lowercase().ends_with(".json") || !e.path().is_file() { continue }
+        if let Ok(bytes) = std::fs::read(e.path()) { out.push((name, bytes)) }
+    }
+    out.sort();
+    out
+}
+
+/// a folder's .json files put back as a snapshot had them: those made since gone (none_made), the others written
+/// again where they changed or went; else why not
+pub fn restore(dir: &str, files: &[(String, Vec<u8>)], none_made: bool) -> Result<(), String> {
+    if dir.is_empty() { return Ok(()) }
+    for (name, _) in snapshot(dir) {
+        if !none_made || files.iter().any(|f| f.0 == name) { continue }
+        let path = format!("{dir}/{name}");
+        std::fs::remove_file(&path).map_err(|e| format!("The profile could not be deleted: {}", why(&path, &e)))?;
+    }
+    if !files.is_empty() { let _ = std::fs::create_dir_all(dir); }
+    for (name, bytes) in files {
+        let path = format!("{dir}/{name}");
+        if std::fs::read(&path).ok().as_ref() == Some(bytes) { continue }
+        std::fs::write(&path, bytes).map_err(|e| format!("The profile could not be saved: {}", why(&path, &e)))?;
+    }
+    Ok(())
+}
+
 // ---- to Lua ----
 
 fn lua_str(s: &[u8], out: &mut String) { profiles::lua(&Value::Str(s.to_vec()), out) }

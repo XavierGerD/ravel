@@ -35,12 +35,11 @@ The lanes' own encoding, `codes.json` in this folder, is written as a profile. I
 ## NotePerformer
 
 NotePerformerBridge, in the ReaperTools repository, installs `NotePerformer.json`. That profile uses every setting
-above, so NotePerformer plays as it did when its profile was built into the editor:
+above except `dynamics_from`, so NotePerformer plays as it did when its profile was built into the editor. Its
+dynamics are an ordinary rule instead: CC + velocity, on CC11.
 
 - `note_timing`, `other_values`: the markings and lengths work as before.
 - `tremolo_switch`: *NotePerformer Control* plays the tremolos itself, fingered ones included, as before.
-- `dynamics_from`: *NotePerformer Control*'s Dynamics source (parameter 2) sends the dynamics to CC11, CC1, CC2 or the
-  notes' velocities.
 - `late`: *NotePerformer Control*'s Instrument (parameter 0) sets how late each NotePerformer instrument sounds.
 - `given_to`: tracks with NotePerformer on them get the profile automatically, and so do older projects' instruments.
 

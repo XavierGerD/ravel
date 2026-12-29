@@ -11,6 +11,7 @@ use std::rc::Rc;
 use serde_json::{json, Value};
 
 use crate::editor::Editor;
+use crate::link::Rendering;
 use crate::profiles::Profile;
 use crate::render::Fonts;
 
@@ -49,10 +50,17 @@ pub struct Midi { pub table: Table, pub track: String, pub warned: Option<Rc<War
 #[derive(Debug, PartialEq)]
 pub struct Warned { pub profile: Profile, pub said: Value }
 
+/// what Instrument Setup found as it opened, so that what's changed in it reaches the MIDI only once it closes
+/// (setup_acts.rs's closed): each track's profile (its GUID, the profile's name) and how that renders its markings,
+/// the user's profile files (their folder, each file's name and bytes)
+#[derive(Clone, Debug, PartialEq)]
+pub struct Base { pub tracks: Vec<(String, Option<String>, Rendering)>, pub dir: String, pub files: Vec<(String, Vec<u8>)> }
+
 /// Instrument Setup open: its table, MIDI Setup over it, the Drum map over that (its instrument MIDI Setup's), a
-/// press on a banner's button over them (held: nothing under it sees it)
+/// press on a banner's button over them (held: nothing under it sees it), what it found as it opened
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Setup { pub table: Table, pub midi: Option<Midi>, pub drums: Option<Table>, pub banner_left: bool, pub banner_held: bool }
+pub struct Setup { pub table: Table, pub midi: Option<Midi>, pub drums: Option<Table>, pub banner_left: bool, pub banner_held: bool,
+                   pub base: Option<Rc<Base>> }
 
 /// what a key or the mouse did, or asks for (a cell: the act setup_cell; a banner's button)
 #[derive(Clone, Debug, PartialEq)]
@@ -103,6 +111,10 @@ impl Editor {
     /// Instrument Setup opened (left: the button down as it opens, the press that opened it)
     pub fn open_setup(&mut self, left: bool) { self.put_setup(Some(Setup { table: Table::new(left), ..Setup::default() })) }
     pub fn close_setup(&mut self) { self.put_setup(None) }
+    /// ...open again as it was (closed, it asks first: setup_acts.rs's closed)
+    pub fn reopen_setup(&mut self, s: Setup) { self.put_setup(Some(s)) }
+    /// what it found as it opened, kept
+    pub fn setup_base(&mut self, b: Base) { self.with_setup(|s| s.base = Some(Rc::new(b))) }
     /// what's kept of it changed so (nothing, when it isn't open)
     fn with_setup(&mut self, f: impl FnOnce(&mut Setup)) {
         let Some(mut s) = self.setup.clone() else { return };

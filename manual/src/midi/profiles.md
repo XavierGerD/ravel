@@ -17,6 +17,23 @@ switches.
 Click *Instruments* on the ribbon's Score tab to open Instrument Setup. Then open MIDI Setup. There you give each
 instrument its profile. You can also make, duplicate, rename, delete, import and export profiles.
 
+## When the MIDI is rewritten
+
+Changes you make in Instrument Setup reach the MIDI only when you close it with *Done*, <kbd>Enter</kbd> or
+<kbd>Esc</kbd>. If the changes would make some instruments' markings send something else, Ravel asks first and names
+those instruments:
+
+| Button | What it does |
+|---|---|
+| OK | Rewrites those instruments' MIDI through their new profiles, then closes Instrument Setup. |
+| Cancel | Puts the profiles, and each instrument's choice of profile, back as they were when Instrument Setup opened. Profiles you made in it are deleted. |
+
+If a profile plays the dynamics as velocities, the rewrite gives each note the velocity of the dynamic in force where
+it starts.
+
+If you close the editor's window while Instrument Setup is open, nothing is rewritten. Changes that would rewrite the
+MIDI are put back, but profiles you made are kept.
+
 ## Markings that share a controller
 
 Several markings can use the same CC with different values. For example, legato can be 1 and staccato 2. Each time a

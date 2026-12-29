@@ -444,12 +444,14 @@ pub fn run(desk: &mut dyn Desk, op: &Value) -> Result<Value, String> {
         "edited" => s.desk.act().ed.frame.edited(),
         "close" => {
             Edits::new(s.desk).lyric_end();
+            let left = Edits::new(s.desk).setup_left();      // (what's wrong with it said once the rest is given back)
             let a = s.desk.act();
             a.undo.flush(a.h, a.live);
             a.live.release(a.h);
             a.undo.solo_set(a.h, false);
             a.undo.solo_clear();
             s.place();
+            left?;
         }
         "lay" => s.lay(true),
         "draw" => s.desk.act().ed.frame.redraw(),

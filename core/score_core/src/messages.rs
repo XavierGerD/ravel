@@ -14,10 +14,10 @@ use serde_json::{json, Value};
 use crate::asks::Asked;
 use crate::editor::Editor;
 
-/// the banner's message: its text, and a question's yes (none: a message, OK only) and what it does; a
-/// title: shown as a popup in the middle of the score's room, not as the banner
+/// the banner's message: its text, and a question's yes (none: a message, OK only) and what it does, and what its
+/// Cancel does (none: nothing); a title: shown as a popup in the middle of the score's room, not as the banner
 #[derive(Clone, Debug, PartialEq)]
-pub struct Said { pub text: String, pub yes: Option<String>, pub asked: Option<Asked>, pub title: Option<String> }
+pub struct Said { pub text: String, pub yes: Option<String>, pub asked: Option<Asked>, pub no: Option<Asked>, pub title: Option<String> }
 
 /// a notice: its text, and when it goes (the host's clock, seconds; none: when the next one comes)
 #[derive(Clone, Debug, PartialEq)]
@@ -38,20 +38,24 @@ impl Editor {
 
     fn put_said(&mut self, s: Said) { if self.said.as_ref() != Some(&s) { self.said = Some(s); self.changed() } }
     /// a message said, in place of the one shown
-    pub fn say(&mut self, text: &str) { self.put_said(Said { text: text.into(), yes: None, asked: None, title: None }) }
+    pub fn say(&mut self, text: &str) { self.put_said(Said { text: text.into(), yes: None, asked: None, no: None, title: None }) }
     /// a question asked, in place of the one shown: its yes, and the act that does
-    pub fn ask(&mut self, text: &str, yes: &str, asked: Option<Asked>) { self.put_said(Said { text: text.into(), yes: Some(yes.into()), asked, title: None }) }
+    pub fn ask(&mut self, text: &str, yes: &str, asked: Option<Asked>) { self.ask_or(text, yes, asked, None) }
+    /// ...and the act its Cancel does
+    pub fn ask_or(&mut self, text: &str, yes: &str, asked: Option<Asked>, no: Option<Asked>) {
+        self.put_said(Said { text: text.into(), yes: Some(yes.into()), asked, no, title: None })
+    }
     /// ...the same question as a popup with its title, in the middle of the score's room
     pub fn ask_popup(&mut self, title: &str, text: &str, yes: &str, asked: Option<Asked>) {
-        self.put_said(Said { text: text.into(), yes: Some(yes.into()), asked, title: Some(title.into()) })
+        self.put_said(Said { text: text.into(), yes: Some(yes.into()), asked, no: None, title: Some(title.into()) })
     }
 
     /// the message shown answered (yes: its OK, a question's yes, Enter; no: Cancel, Esc): gone; what a
-    /// question's yes does, to be done
+    /// question's yes, or its Cancel, does, to be done
     pub fn answer(&mut self, yes: bool) -> Option<Asked> {
         let s = self.said.take()?;
         self.changed();
-        s.asked.filter(|_| yes)
+        if yes { s.asked } else { s.no }
     }
 
     /// a notice, gone `secs` seconds from `now` (none: no clock, kept until the next)

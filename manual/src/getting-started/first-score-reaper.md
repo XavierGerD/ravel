@@ -94,6 +94,9 @@ change or a velocity. Until an instrument has a profile, its markings only appea
 
 <img src="images/midi-setup.png" width="480" alt="MIDI Setup for the flute, with no profile yet">
 
+The MIDI changes when you close Instrument Setup. If an instrument's MIDI would be rewritten, Ravel asks first. See
+[When the MIDI is rewritten](../midi/profiles.md#when-the-midi-is-rewritten).
+
 The Link label at the top of the ribbon decides which way edits travel between the score and the MIDI. See
 [Score and MIDI linked, four ways](../midi/link-mode.md).
 

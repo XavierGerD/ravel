@@ -12,7 +12,7 @@ use crate::actions::need;
 use crate::bar_acts::typed;
 use crate::desk::Edits;
 use crate::edits::humanize::{humanize, How, FIELDS};
-use crate::edits::{self, cc, push, retime, split, tracks, Out};
+use crate::edits::{self, cc, dynamics, push, retime, split, tracks, Out};
 use crate::editor::SECTION;
 use crate::theory::TPQ;
 
@@ -196,14 +196,20 @@ impl Edits<'_> {
 
     /// a MIDI profile changed (another picked for these tracks, or
     /// a rule of theirs set): their takes' markings rendered again through it now, as the Link mode
-    /// says, not at their next edit, and the staccato notes' lengths (a Shorten rule set, or another in
-    /// its place)
+    /// says, not at their next edit, the staccato notes' lengths (a Shorten rule set, or another in
+    /// its place), and where the profile plays the dynamics by the notes' velocities, each note's (the
+    /// dynamic in force where it starts)
     pub(crate) fn render_tracks(&mut self, tracks: &[Track]) -> Result<bool, String> {
         if !self.desk.lanes_on() { return Ok(false) }
         self.undo("MIDI profile", |d| {
             let takes = d.takes_of(tracks);
             for &t in &takes { d.desk.render_again(t) }
-            d.edit(&takes, &[], |h, env, _| { cc::apply_lengths(h, env, &takes)?; retime::retime_tremolos(h, env, &takes, true) }).map(|_| ())
+            let vel: Vec<Clip> = takes.iter().copied().filter(|&t| d.desk.follows_velocity(t)).collect();
+            d.edit(&takes, &[], |h, env, _| {
+                cc::apply_lengths(h, env, &takes)?;
+                for &t in &vel { dynamics::follow_all(h, env, t) }
+                retime::retime_tremolos(h, env, &takes, true)
+            }).map(|_| ())
         })?;
         Ok(true)
     }
