@@ -156,13 +156,20 @@ fn the_view_menu() {
     s.tab_menu("view", "Shortcut to open/close");
     assert_eq!(s.win(|w| w.shortcut_for), Some(CMD));
     drop(s);
-    // the button in REAPER's toolbar, where the extension has it
-    let s = Session::with(orchestra(), |w, _| w.toolbar = Some(String::new()));
+    // the button in REAPER's toolbar, where the extension has it, with Ravel's icon where REAPER finds it
+    let res = std::env::temp_dir().join(format!("ravel-toolbar-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&res);
+    std::fs::create_dir_all(&res).unwrap();
+    let icons = ["", "150/", "200/"].map(|f| res.join(format!("Data/toolbar_icons/{f}ravel.png")));
+    let s = Session::with(orchestra(), |w, _| { w.toolbar = Some(String::new()); w.resources = res.to_str().unwrap().into() });
     s.tab_menu("view", "Button in REAPER");
     assert!(s.win(|w| w.last_menu.contains("Button in REAPER's main toolbar")));
     assert_eq!((s.win(|w| w.toolbar.clone().unwrap()).as_str(), s.setting("toolbar_button").as_str()), ("55555- ", "0"));
     s.tab_menu("view", "Button in REAPER");
     assert_eq!((s.win(|w| w.toolbar.clone().unwrap()).as_str(), s.setting("toolbar_button").as_str()), ("55555- 55555+ ", "1"));
+    for at in &icons { assert!(std::fs::read(at).is_ok_and(|png| png.starts_with(b"\x89PNG")), "{}", at.display()) }
+    drop(s);
+    let _ = std::fs::remove_dir_all(&res);
 }
 
 #[test]

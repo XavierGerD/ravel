@@ -12,7 +12,7 @@
  * The window under the pointer is the target (like REAPER's own wheel and gesture routing), so a
  * docked editor in a hidden tab or a window over the editor never takes the pinch.
  *
- * REAPER's toolbar API (the one Playtime uses: extensions only, no ReaScript) puts the button there:
+ * REAPER's toolbar API (the one Playtime uses: extensions only, no ReaScript) puts the button there, Ravel's icon:
  *
  *   reaper.ScoreEditor_ToolbarButton(command_id, add) -> 1: the button is on the main toolbar
  *     (added, or already there), 0: it isn't (removed), -1: this REAPER has no toolbar API
@@ -112,13 +112,18 @@ static void *ScoreEditor_Pinch_vararg(void **arglist, int numparms)
 }
 
 #define TOOLBAR "Main toolbar"
+/* the button: Ravel's icon (Data/toolbar_icons/ravel.png in REAPER's resource folder, which the editor writes before it
+ * asks for the button), its name the tooltip. An older one was its name in text ("text_wide"). */
+#define BUTTON "Ravel"
+#define ICON "ravel.png"
+#define OLD_ICON "text_wide"
 
-/* the button's position on the main toolbar, or -1 */
-static int toolbar_find(int command)
+/* the button's position on the main toolbar, or -1; its icon in *icon */
+static int toolbar_find(int command, const char **icon)
 {
     for (int i = 0; i < 1000; i++) {
         int c = 0;
-        if (!GetCustomMenuOrToolbarItem(TOOLBAR, i, &c, NULL, NULL, NULL)) return -1;
+        if (!GetCustomMenuOrToolbarItem(TOOLBAR, i, &c, NULL, NULL, icon)) return -1;
         if (c == command) return i;
     }
     return -1;
@@ -128,10 +133,15 @@ static int ScoreEditor_ToolbarButton(int command, bool add)
 {
     if (!GetCustomMenuOrToolbarItem || !AddCustomMenuOrToolbarItem || !DeleteCustomMenuOrToolbarItem) return -1;
     if (command <= 0) return 0;
-    int pos = toolbar_find(command);
-    if (add && pos < 0) return AddCustomMenuOrToolbarItem(TOOLBAR, -1, command, 0, TITLE, "text_wide", 0) ? 1 : 0;
+    const char *icon = NULL;
+    int pos = toolbar_find(command, &icon);
+    if (add && pos < 0) return AddCustomMenuOrToolbarItem(TOOLBAR, -1, command, 0, BUTTON, ICON, 0) ? 1 : 0;
+    if (add && icon && !strcmp(icon, OLD_ICON)) {   /* (an older one: the icon in its place; one the user changed stays) */
+        DeleteCustomMenuOrToolbarItem(TOOLBAR, pos, 0);
+        AddCustomMenuOrToolbarItem(TOOLBAR, pos, command, 0, BUTTON, ICON, 0);
+    }
     if (!add && pos >= 0) DeleteCustomMenuOrToolbarItem(TOOLBAR, pos, 0);
-    return toolbar_find(command) >= 0 ? 1 : 0;
+    return toolbar_find(command, NULL) >= 0 ? 1 : 0;
 }
 
 /* ReaScript: the parameters in order (an int, a bool, as pointer-sized values), an int result */

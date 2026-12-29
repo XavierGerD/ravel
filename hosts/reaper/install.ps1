@@ -112,7 +112,7 @@ if (Test-Path $dll) {
 $kb = Join-Path $ResourcePath 'reaper-kb.ini'
 $registered = (Test-Path $kb) -and (Select-String -Path $kb -Pattern 'ScoreEditor/Score Editor\.lua' -Quiet)
 $menu = Join-Path $ResourcePath 'reaper-menu.ini'
-$hasButton = $registered -and (Test-Path $menu) -and (Select-String -Path $menu -Pattern ' Score Editor$' -Quiet)
+$hasButton = $registered -and (Test-Path $menu) -and (Select-String -Path $menu -Pattern ' (Score Editor|Ravel)$' -Quiet)   # (an older button: Score Editor)
 if ($registered -and -not $hasButton) {
     try { & (Join-Path $PSScriptRoot 'setup\setup_button.ps1') -ResourcePath $ResourcePath }
     catch { Write-Warning "Could not add the toolbar button: $_" }

@@ -64,6 +64,26 @@ fn filled(size: usize, first: &str, f: impl FnOnce(*mut c_char, c_int)) -> Strin
 fn console(text: &str) { shell!(c"ShowConsoleMsg", fn(Str) -> (), c(text).as_ptr()); }
 /// REAPER's resource folder
 fn resources() -> String { shell!(c"GetResourcePath", fn() -> Str,).map_or(String::new(), |p| unsafe { string(p) }) }
+/// the toolbar button's image (assets/toolbar_icons, drawn by tools/app_icon.py) where REAPER looks for it, Data/toolbar_icons
+/// in its resource folder, at each size it draws it: written before the button is put there, for REAPER to find it
+fn toolbar_icons() {
+    const ICONS: [(&str, &[u8]); 3] = [("", include_bytes!("../../../assets/toolbar_icons/ravel.png")),
+                                       ("150/", include_bytes!("../../../assets/toolbar_icons/150/ravel.png")),
+                                       ("200/", include_bytes!("../../../assets/toolbar_icons/200/ravel.png"))];
+    let at = resources();
+    if at.is_empty() || !std::path::Path::new(&at).is_dir() { return }
+    for (folder, image) in ICONS {
+        let dir = format!("{at}/Data/toolbar_icons/{folder}");
+        if std::fs::read(format!("{dir}ravel.png")).is_ok_and(|has| has == image) { continue }
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(format!("{dir}ravel.png"), image);
+    }
+}
+/// the button on REAPER's main toolbar (on), with its image, or taken off
+fn toolbar_button(cmd: c_int, on: bool) {
+    if on { toolbar_icons() }
+    shell!(c"ScoreEditor_ToolbarButton", fn(c_int, bool) -> c_int, cmd, on);
+}
 /// what went wrong, in REAPER's resource folder (ScoreEditor/port.log)
 fn note(what: &str) {
     let (at, dir) = (resources(), format!("{}/ScoreEditor", resources()));
@@ -444,7 +464,7 @@ impl App {
             "open_releases" => update::open(update::RELEASES),
             "manual" => update::open(update::MANUAL),
             "palette" => { self.palette(on(with)); self.scroll("clamp", json!({}))? }
-            "toolbar_button" => { shell!(c"ScoreEditor_ToolbarButton", fn(c_int, bool) -> c_int, self.cmd, on(with)); }
+            "toolbar_button" => toolbar_button(self.cmd, on(with)),
             "perf_log" => {
                 self.slow.on = on(with);
                 if self.slow.on { console("Score Editor: frames of 50 ms or more are listed here, with their parts.\n") }
@@ -910,7 +930,7 @@ pub fn quit() { if running() { close() } }
 pub(crate) fn started(cmd: c_int) {
     let off = |k: &str| host().is_some_and(|h| h.setting_get("ScoreEditor", k).as_deref() == Some("0"));
     if cmd == 0 { return }
-    if !off("toolbar_button") { shell!(c"ScoreEditor_ToolbarButton", fn(c_int, bool) -> c_int, cmd, true); }
+    if !off("toolbar_button") { toolbar_button(cmd, true) }
     if !off("autostart") && RUNNING.get() == 0 { ScoreCore_Run(cmd, 0); }
 }
 /// the user told that the editor couldn't open, or stopped

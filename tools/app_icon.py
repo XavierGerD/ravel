@@ -1,6 +1,7 @@
 """Draws the icon, a Bodoni R standing on a staff that ends in a final barline: the app's on macOS
 (hosts/app/appkit/Ravel.icns), Windows (hosts/app/src/win/ravel.ico) and Linux (hosts/app/installer/linux/ravel.png),
-and the site's (the favicon in docs/index.html), from the same shapes.
+the site's (the favicon in docs/index.html), and the button's in REAPER's toolbar (assets/toolbar_icons), from the
+same shapes.
 Run with a Python that has Pillow (python3 -m pip install pillow), on macOS for iconutil, after a change here."""
 import re
 import subprocess
@@ -64,6 +65,22 @@ def icon(full=False):
     im.paste(INK, mask=shape)
     return im.resize((BIG, BIG), Image.LANCZOS)
 
+def toolbar(full):
+    """REAPER's toolbar image of the icon, for the size it's drawn at (1, 1.5, 2): its three looks side by side, 30
+    square each at 1, as REAPER's own are: as it is, the pointer over it (brighter), pressed or the editor open
+    (darker). The icon fills 22 of the 30, as REAPER's own do."""
+    def at(scale):
+        side, glyph = round(30 * scale), round(22 * scale)
+        small = full.resize((glyph, glyph), Image.LANCZOS)
+        out = Image.new("RGBA", (side * 3, side))
+        for i, (k, alpha) in enumerate(((1.0, 0.85), (1.12, 1.0), (0.8, 1.0))):
+            r, g, b, a = small.split()
+            look = Image.merge("RGB", (r, g, b)).point(lambda v: min(255, round(v * k)))
+            look.putalpha(a.point(lambda v: round(v * alpha)))
+            out.alpha_composite(look, (i * side + (side - glyph) // 2, (side - glyph) // 2))
+        return out
+    return at
+
 def svg():
     rects = lambda rs, fill: "".join(f"<rect x='{x}' y='{y}' width='{w}' height='{h}' fill='{fill}'/>" for x, y, w, h in rs)
     k = SIZE / 2000
@@ -92,6 +109,13 @@ if __name__ == "__main__":
     png = ravel / "hosts" / "app" / "installer" / "linux" / "ravel.png"
     big.resize((256, 256), Image.LANCZOS).save(png)
     print(png, png.stat().st_size, "bytes")
+    # REAPER's toolbar: Data/toolbar_icons in its resource folder, where the editor writes them (score_ffi's app.rs)
+    look = toolbar(full)
+    for scale, folder in ((1, ""), (1.5, "150"), (2, "200")):
+        at = ravel / "assets" / "toolbar_icons" / folder / "ravel.png"
+        at.parent.mkdir(parents=True, exist_ok=True)
+        look(scale).save(at)
+        print(at, at.stat().st_size, "bytes")
     page = ravel / "docs" / "index.html"
     link = f'<link rel="icon" href="data:image/svg+xml,{quote(svg(), safe=" =:/()\'%")}">'
     text, found = re.subn(r'<link rel="icon" href="[^"]*">', lambda _: link, page.read_bytes().decode())
