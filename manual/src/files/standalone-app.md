@@ -1,21 +1,22 @@
 # Standalone app for MIDI files
 
-The Ravel app is the same editor as in REAPER, with the same pages, note entry and markings, in a window of its own.
-It opens and saves MIDI files. It's in alpha: macOS first, Windows and Linux in testing.
+The Ravel app is the same editor you get in REAPER, in its own window. It has the same pages, note entry and markings.
+It opens and saves MIDI files. It's in alpha. macOS comes first, and Windows and Linux are in testing.
 
 ## Your file stays a MIDI file
 
-Save writes ordinary MIDI that any DAW can open. The layout and markings that MIDI can't hold go in a small `.rv`
-file beside it: keep the two together.
+Saving writes an ordinary MIDI file that any DAW can open. MIDI can't hold the layout and some of the markings, so
+Ravel saves those in a small `.rv` file next to it. Keep the two files together.
 
 ## Start from nothing
 
-Pick your instruments and begin with empty pages, no MIDI file needed.
+You don't need a MIDI file to start. Pick your instruments, and Ravel gives you empty pages.
 
 ## Hear it
 
-The app plays the score with the instruments built into macOS or Windows. On Linux it needs a General MIDI
-SoundFont: `sudo apt install fluid-soundfont-gm`. It can also send the score over MIDI to a synth or another app.
+On macOS and Windows, the app plays the score with the system's built-in instruments. On Linux, it needs a General
+MIDI SoundFont. Install one with `sudo apt install fluid-soundfont-gm`. The app can also send the score over MIDI to a
+synth or another app.
 
 ## See also
 

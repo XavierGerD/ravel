@@ -15,7 +15,7 @@ use serde_json::Value;
 /// where the latest release is asked for, and where the user gets it
 const LATEST: &str = "https://api.github.com/repos/XavierGerD/ravel/releases/latest";
 pub const RELEASES: &str = "https://github.com/XavierGerD/ravel/releases/latest";
-/// the manual (manual/, published with the site), which View's Manual opens
+/// the manual (manual/, published with the site), which View's Manual opens when none is built in (manual.rs)
 pub const MANUAL: &str = "https://xaviergerd.github.io/ravel/manual/";
 
 static VERSION: OnceLock<&'static str> = OnceLock::new();
@@ -85,7 +85,7 @@ pub fn newer(a: &str, b: &str) -> bool {
     a > b
 }
 
-/// a page opened in the user's browser: the releases page (a newer Ravel's popup), the manual (View's Manual)
+/// a page opened in the user's browser: the releases page (a newer Ravel's popup), the manual (View's Manual: manual.rs)
 pub fn open(url: &str) {
     let mut cmd = if cfg!(target_os = "macos") {
         let mut c = Command::new("open"); c.arg(url); c

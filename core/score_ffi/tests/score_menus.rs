@@ -1,4 +1,4 @@
-//! The score's right-click menus and T, K and Q's, opened and done by the core (score_menus.rs): what each offers for
+//! The score's right-click menus and T, K and Q's (and the tempo menu T had), opened and done by the core (score_menus.rs): what each offers for
 //! what's under the mouse or selected, the item picked done as one step, nothing done when the menu is closed; an item
 //! once picked not there to pick again.
 mod common;
@@ -19,24 +19,43 @@ fn pick(s: &Session, open: impl FnOnce(), choice: impl Into<Pick>) -> (String, V
 fn meters(s: &Session) -> String {
     (0..s.h.tempo_count().unwrap()).filter_map(|i| s.h.tempo_marker(i)).filter(|m| m.num > 0).map(|m| format!("{}:{}/{}", s.h.time_qn(m.time).unwrap(), m.num, m.den)).collect::<Vec<_>>().join(" ")
 }
+/// the key changes: "bar:fifths", bars 0-based
+fn keys(s: &Session) -> String {
+    score_core::project::key_changes(s.h).into_iter().map(|(m, k)| format!("{}:{}", m.f(), k.f())).collect::<Vec<_>>().join(" ")
+}
 fn key(s: &Session, c: char) -> impl FnOnce() + '_ { move || s.keys(&[c as i64]) }
 fn right(s: &Session, at: P) -> impl FnOnce() + '_ { move || s.click_with(at, RMB) }
 fn barline_1(s: &Session) -> P { s.bar_point_at(1, 1.0, 1, 2.0) }
 
 #[test]
-fn k_a_time_signature() {
+fn t_a_time_signature() {
+    let _one = alone();
+    let s = session();
+    s.click(s.heads()[4]);                                        // (note 5: bar 2)
+    let (text, undo) = pick(&s, key(&s, 't'), 0);
+    assert!(text.contains("3/4") && undo.is_empty() && meters(&s).is_empty(), "T on a note, its menu closed: nothing done: {text}");
+    let (_, undo) = pick(&s, key(&s, 't'), "3/4");
+    assert!(meters(&s).starts_with("4:3/4") && undo.len() == 1, "T, 3/4: at the note's bar (2), one step: {} {undo:?}", meters(&s));
+    let s = session();
+    s.click(barline_1(&s));
+    let on = s.st()["sel_barline"]["m"].clone();
+    let (_, undo) = pick(&s, key(&s, 't'), "6/8");
+    assert!(on == 0 && meters(&s).starts_with("4:6/8") && undo.len() == 1, "T with bar 1's barline selected: 6/8 at bar 2: {on} {}", meters(&s));
+}
+
+#[test]
+fn k_a_key_signature() {
     let _one = alone();
     let s = session();
     s.click(s.heads()[4]);                                        // (note 5: bar 2)
     let (text, undo) = pick(&s, key(&s, 'k'), 0);
-    assert!(text.contains("3/4") && undo.is_empty() && meters(&s).is_empty(), "K on a note, its menu closed: nothing done: {text}");
-    let (_, undo) = pick(&s, key(&s, 'k'), "3/4");
-    assert!(meters(&s).starts_with("4:3/4") && undo.len() == 1, "K, 3/4: at the note's bar (2), one step: {} {undo:?}", meters(&s));
+    assert!(text.contains("G major / E minor") && undo.is_empty() && keys(&s).is_empty(), "K on a note, its menu closed: nothing done: {text}");
+    let (_, undo) = pick(&s, key(&s, 'k'), "G major / E minor");
+    assert!(keys(&s) == "1:1" && undo.len() == 1, "K, G major: at the note's bar (2), one step: {} {undo:?}", keys(&s));
     let s = session();
     s.click(barline_1(&s));
-    let on = s.st()["sel_barline"]["m"].clone();
-    let (_, undo) = pick(&s, key(&s, 'k'), "6/8");
-    assert!(on == 0 && meters(&s).starts_with("4:6/8") && undo.len() == 1, "K with bar 1's barline selected: 6/8 at bar 2: {on} {}", meters(&s));
+    let (_, undo) = pick(&s, key(&s, 'k'), "D major / B minor");
+    assert!(keys(&s) == "1:2" && undo.len() == 1, "K with bar 1's barline selected: D major at bar 2: {}", keys(&s));
 }
 
 #[test]
@@ -51,14 +70,15 @@ fn q_a_clef() {
 }
 
 #[test]
-fn t_the_tempo_markings() {
+fn the_tempo_markings() {
     let _one = alone();
     let s = session();
-    let (text, undo) = pick(&s, key(&s, 't'), 0);
+    let tempo = || { s.act("bar_hotkey", json!({ "kind": "tempo" })); };
+    let (text, undo) = pick(&s, tempo, 0);
     assert!(text.contains("rit.") && text.contains("accel.") && !text.contains("Fermata") && undo.is_empty(), "nothing selected: the tempo markings, no fermata: {text}");
     s.act("select_staves", json!({}));
     s.idle(1);
-    let (text, _) = pick(&s, key(&s, 't'), 0);
+    let (text, _) = pick(&s, || { s.act("bar_hotkey", json!({ "kind": "tempo" })); }, 0);
     assert!(text.contains("Fermata"), "every bar and its notes selected: the fermatas too: {text}");
 }
 

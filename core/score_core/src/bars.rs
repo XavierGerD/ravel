@@ -84,15 +84,16 @@ pub fn times(h: &dyn Host, m: i64) -> Result<Vec<Item>, String> {
 pub fn time_item(h: &dyn Host, m: i64) -> Result<Item, String> { Ok(Item::sub(format!("Time signature at bar {}", m + 1), times(h, m)?)) }
 
 /// the keys for bar m (major / minor), the change there checked, and it taken out
-pub fn key_item(h: &dyn Host, m: i64) -> Item {
+pub fn keys(h: &dyn Host, m: i64) -> Vec<Item> {
     let here = project::key_changes(h).into_iter().filter(|k| num_eq(k.0, Num::I(m))).last();
     let mut keys: Vec<Item> = (-7..=7).map(|k| {
         let label = format!("{} / {}", key_name(k, false).unwrap_or_default(), key_name(k, true).unwrap_or_default());
         Item::act(label, "key", json!({ "m": m, "fifths": k })).when(here.is_some_and(|h| num_eq(h.1, Num::I(k))))
     }).collect();
     if here.is_some() { keys.push(Item::act("Remove this key change", "key", json!({ "m": m }))) }
-    Item::sub(format!("Key signature at bar {}", m + 1), keys)
+    keys
 }
+pub fn key_item(h: &dyn Host, m: i64) -> Item { Item::sub(format!("Key signature at bar {}", m + 1), keys(h, m)) }
 
 /// what a bar's menu starts with: its time signature, tempo and key, 8va / 8vb over the bars selected
 pub fn bar_items(h: &dyn Host, m: i64) -> Result<Vec<Item>, String> {

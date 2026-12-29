@@ -392,8 +392,8 @@ impl Act<'_> {
 /// check_passage (after the score is built again), a press's click_break (brk), click_note (i, how, piece, anchor), click_barline (m, staff), click_row
 /// and click_mark (i) and click_band (staff, x, y), cursor_to_selection, go_to_bar, focus and unfocus, show_part (tracks: an instrument's places; none: the score),
 /// note_menu (i: a notehead), note_radial (i, x, y, ui, bounds, ctrl, shift: the radial one opened there),
-/// staff_menu (staff), bar_menu (m, x, staff), barline_menu (m, staff) and bar_hotkey (kind: tempo, time,
-/// clef), and menu_item (the item picked of the menu one of them offered, or the ribbon's button pressed);
+/// staff_menu (staff), bar_menu (m, x, staff), barline_menu (m, staff) and bar_hotkey (kind: time, key,
+/// clef, tempo), and menu_item (the item picked of the menu one of them offered, or the ribbon's button pressed);
 /// switch and setting (name) and own (run: what the script does itself); mark_menu (i: the marking right-clicked), slur_menu
 /// and flip_slur (the slur selected), dynamics_menu, typed_text (class, title, prompt, default: a text
 /// for the selected notes), add_marking (apply: put on the notes selected too) and dictionary (the

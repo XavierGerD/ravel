@@ -93,8 +93,8 @@ fn chain(c: i64, cap: i64, st: &State) -> Value {
     if c == 22 && ed { return act("paste", vec![]) }
     if lower == 114 && ed && !ctrl { return act("repeat", vec![]) }
     if lower == 121 && !ctrl && !alt && !st.input { return act("cursor_to_selection", vec![]) }
-    if lower == 116 && ed && !ctrl && !alt { return act("bar_hotkey", vec![json!("tempo")]) }
-    if lower == 107 && ed && !ctrl && !alt { return act("bar_hotkey", vec![json!("time")]) }
+    if lower == 116 && ed && !ctrl && !alt { return act("bar_hotkey", vec![json!("time")]) }
+    if lower == 107 && ed && !ctrl && !alt { return act("bar_hotkey", vec![json!("key")]) }
     if lower == 113 && ed && !ctrl && !alt { return act("bar_hotkey", vec![json!("clef")]) }
     if c == 47 && ed && !ctrl {                   // /: a grace note (in note input: the next note typed)
         if st.input { return act("grace_next", vec![]) }

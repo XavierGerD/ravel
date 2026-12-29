@@ -17,3 +17,6 @@ git-repository-url = "https://github.com/XavierGerD/ravel"
 edit-url-template = "https://github.com/XavierGerD/ravel/edit/main/manual/{path}"
 # (no chapter numbers in the sidebar: entries move between parts without renumbering)
 no-section-label = true
+# (the keys a page names, as the system names them: js/shortcuts.js, written from core/score_core/src/shortcuts.rs,
+# and written again by the editor next to the copy it opens; js/keys.js puts them in the page)
+additional-js = ["js/shortcuts.js", "js/keys.js"]
