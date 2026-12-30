@@ -1,0 +1,43 @@
+# Keeps index.xml, Ravel's ReaPack repository, in step with the releases: as one is published, edited or deleted on
+# GitHub, tools/reapack_index.py makes the index again from all the published ones (the extension's files that
+# build.yml puts in each), and it's committed to main when it changed. REAPER's ReaPack reads it from
+# https://github.com/XavierGerD/ravel/raw/main/index.xml. Run by hand (workflow_dispatch) to make it again.
+name: ReaPack
+
+on:
+  release:
+    types: [published, edited, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# (one at a time: two releases edited together would push over each other)
+concurrency:
+  group: reapack-index
+  cancel-in-progress: false
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Make the index
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/reapack_index.py
+
+      - name: Commit it
+        run: |
+          if git diff --quiet -- index.xml; then echo "index.xml is as it was"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.xml
+          git commit -m "ReaPack index: ${{ github.event.release.tag_name || 'made again' }}"
+          git push origin HEAD:main

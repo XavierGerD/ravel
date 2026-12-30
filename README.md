@@ -43,6 +43,23 @@ For REAPER, start it once and close it before installing. On Linux the app needs
 The packages aren't signed yet. macOS blocks one the first time you open it: allow it in System Settings > Privacy &
 Security > Open Anyway. Windows may warn about the zip's files too.
 
+### With ReaPack
+
+Ravel is also a [ReaPack](https://reapack.com) repository, for REAPER on macOS, Windows (64-bit) and Linux (x86_64). In
+REAPER, choose Extensions > ReaPack > Import repositories, paste this, and click OK:
+
+```
+https://github.com/XavierGerD/ravel/raw/main/index.xml
+```
+
+Then install *Ravel* from Extensions > ReaPack > Browse packages and restart REAPER. ReaPack updates it from there. Use
+ReaPack or a package from the releases, not both: they put the same extension in UserPlugins. On Windows the action is
+*Script: Score Editor.lua*, and the toolbar button and opening at startup come only with the release's `Install.cmd`.
+
+[index.xml](index.xml) is made from the published releases by [tools/reapack_index.py](tools/reapack_index.py), run
+by [.github/workflows/reapack.yml](.github/workflows/reapack.yml) whenever a release is published, edited or deleted.
+Each release carries the extension's file for each system for it (build.yml).
+
 ## How it's built
 
 ```mermaid

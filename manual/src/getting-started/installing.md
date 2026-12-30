@@ -35,6 +35,18 @@ The standalone app needs no install. Unzip `Ravel-…-Windows.zip` and open `Rav
 The app needs GTK 4.8 or later, which comes with Debian 12, Ubuntu 23.04 and Fedora 37. To play the score, it needs a
 General MIDI SoundFont. Install one with `sudo apt install fluid-soundfont-gm`.
 
+## With ReaPack
+
+If you use [ReaPack](https://reapack.com), it can install Ravel in REAPER and keep it up to date.
+
+1. In REAPER, choose Extensions > ReaPack > Import repositories.
+2. Paste `https://github.com/XavierGerD/ravel/raw/main/index.xml` and click OK.
+3. Choose Extensions > ReaPack > Browse packages, find *Ravel*, and install it.
+4. Restart REAPER. On macOS and Linux, Ravel opens with it.
+
+Install Ravel with ReaPack or from a package, not both. On Windows, the Score Editor is *Script: Score Editor.lua* in
+the Action list. ReaPack doesn't add its toolbar button or open it at startup: for those, use `Install.cmd`.
+
 ## See also
 
 - [Standalone app for MIDI files](../files/standalone-app.md)
