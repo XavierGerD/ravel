@@ -1,7 +1,7 @@
 # Tests Ravel and builds its packages: a job an OS and an output, <os>-reaper and <os>-app, each keeping its package
 # as the run's artifact (Linux's REAPER on Ubuntu 22.04, for its older C library; its app on Debian 12, for GTK 4.8).
-# The core, platform-free, is tested once, in core-tests. A tag v<version> (the version of hosts/reaper/reaper_mac,
-# hosts/reaper/score_view, hosts/reaper/reaper_linux and hosts/app, in their Cargo.toml) also makes a draft release
+# The core, platform-free, is tested once, in core-tests. A tag v<version> (Ravel's version, [workspace.package] in the root
+# Cargo.toml) also makes a draft release
 # with all six, and the REAPER extension's own file for each system, which ReaPack installs (index.xml: reapack.yml makes
 # it once the release is published); publishing it is done by hand, on GitHub.
 #
@@ -375,12 +375,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check the tag against the versions
+      - name: Check the tag against the version
         run: |
-          for crate in hosts/reaper/reaper_mac hosts/reaper/score_view hosts/reaper/reaper_linux hosts/app; do
-            version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$crate/Cargo.toml" | head -1)
-            [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::Tag $GITHUB_REF_NAME, but $crate is version $version"; exit 1; }
-          done
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::Tag $GITHUB_REF_NAME, but Ravel is version $version (Cargo.toml)"; exit 1; }
 
       - uses: actions/download-artifact@v4
         with:

@@ -1,6 +1,6 @@
 [package]
 name = "score_win"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 description = "The editor's window and drawing on Windows (Direct2D, DirectWrite), for any host: REAPER's extension, the app"
 publish = false

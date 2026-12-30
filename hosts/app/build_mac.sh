@@ -20,7 +20,7 @@ case "${1:-}" in
     --link-only) build=no ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
 esac
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$here/Cargo.toml" | head -1)
+version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' "$root/Cargo.toml")    # (the workspace's: Ravel's one version)
 if [ $build = yes ]; then
     # (the builder's own folders kept out of the binary, as hosts/reaper/build_mac.sh does)
     CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s' "--remap-path-prefix=$HOME=/build" "--remap-path-prefix=$root=/ravel")

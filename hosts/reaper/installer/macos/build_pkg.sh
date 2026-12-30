@@ -3,13 +3,13 @@
 # the extension, in this user's REAPER/UserPlugins (no password asked). Not signed: macOS asks before opening it
 # when it was downloaded (System Settings > Privacy & Security > Open Anyway).
 #   build_pkg.sh [--no-build]     --no-build: the extension already in dist/, as it is
-# The version is reaper_mac/Cargo.toml's.
+# The version is the workspace's (Cargo.toml, at the repository's root).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 host=$(cd "$here/../.." && pwd)
 fonts="$host/../../assets/fonts"
 id=com.github.xaviergerd.ravel.reaper
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$host/reaper_mac/Cargo.toml" | head -1)
+version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' "$host/../../Cargo.toml")
 case "${1:-}" in
     "") "$host/build_mac.sh" ;;
     --no-build) ;;

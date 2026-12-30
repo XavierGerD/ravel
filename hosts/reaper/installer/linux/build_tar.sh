@@ -3,7 +3,7 @@
 # install.sh (for the user only, in ~/.config/REAPER) and the extension built (dist/UserPlugins/reaper_ScoreEditor.so:
 # all of it, its fonts inside).
 #   build_tar.sh [--no-build]     --no-build: the extension already in dist/UserPlugins, as it is
-# The version is reaper_linux/Cargo.toml's.
+# The version is the workspace's (Cargo.toml, at the repository's root).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 reaper=$(cd "$here/../.." && pwd)
@@ -15,7 +15,7 @@ case "${1:-}" in
     *) echo "unknown option: $1" >&2; exit 2 ;;
 esac
 LC_ALL=C grep -q ReaperPluginEntry "$so" || { echo "$so is no REAPER extension (no ReaperPluginEntry)" >&2; exit 1; }
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$reaper/reaper_linux/Cargo.toml" | head -1)
+version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' "$repo/Cargo.toml")
 name="Ravel-REAPER-$version-Linux-$(uname -m)"
 
 work=$(mktemp -d)

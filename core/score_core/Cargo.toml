@@ -1,6 +1,6 @@
 [package]
 name = "score_core"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 description = "The Score Editor's score engine (model, layout, pages), ported from its Lua"
 

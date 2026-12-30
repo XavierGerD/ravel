@@ -1,6 +1,6 @@
 [package]
 name = "score_linux"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 description = "The editor's drawing, its view and its window's mouse and keys on Linux, for any host (REAPER's extension, the app): drawn in software (tiny-skia), the fonts read by ttf-parser"
 publish = false

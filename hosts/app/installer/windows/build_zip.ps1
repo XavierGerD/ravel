@@ -1,14 +1,13 @@
 # Builds Ravel's app for Windows: hosts\app\build\Ravel-<version>-Windows.zip, its folder Ravel.exe (all of it: its fonts
 # and icon inside), README.txt and the licenses. Not signed.
 #   build_zip.ps1 [-NoBuild]     -NoBuild: the app already in target\release, as it is
-# The version is hosts\app\Cargo.toml's. Needs Rust (x86_64-pc-windows-msvc) and Visual Studio's C++ build tools.
+# The version is the workspace's (Cargo.toml, at the repository's root). Needs Rust (x86_64-pc-windows-msvc) and Visual Studio's C++ build tools.
 param([switch]$NoBuild)
 $ErrorActionPreference = 'Stop'
 $app = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $repo = (Resolve-Path (Join-Path $app '..\..')).Path
 $exe = Join-Path $repo 'target\release\ravel.exe'
-$m = Select-String -Path (Join-Path $app 'Cargo.toml') -Pattern '^version = "(.*)"' | Select-Object -First 1
-$version = $m.Matches[0].Groups[1].Value
+$version = [regex]::Match([IO.File]::ReadAllText((Join-Path $repo 'Cargo.toml')), '(?ms)^\[workspace\.package\].*?^version = "(.*?)"').Groups[1].Value
 
 if (-not $NoBuild) {
     # from its folder, under the repository's .cargo\config.toml (the C runtime linked in); the builder's own folders kept out of

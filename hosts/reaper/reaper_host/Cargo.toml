@@ -1,6 +1,6 @@
 [package]
 name = "reaper_host"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 description = "REAPER behind the core's Host trait"
 

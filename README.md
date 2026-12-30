@@ -142,7 +142,7 @@ REAPER.
 GitHub builds and tests every push to `main` on macOS, Windows and Linux, and keeps the packages as the run's
 artifacts. To release:
 
-1. Set the same `version` in `hosts/app/Cargo.toml`, `hosts/reaper/reaper_mac/Cargo.toml`,
-   `hosts/reaper/score_view/Cargo.toml` and `hosts/reaper/reaper_linux/Cargo.toml`.
+1. Set `version` under `[workspace.package]` in the root `Cargo.toml`: every crate and package takes it from there.
+   Run `cargo update --workspace` so `Cargo.lock` has it too.
 2. Commit, and push the tag `v<version>`.
 3. GitHub makes a draft release with the six packages. Publish it, and the site picks it up.
