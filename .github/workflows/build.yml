@@ -2,7 +2,8 @@
 # as the run's artifact (Linux's REAPER on Ubuntu 22.04, for its older C library; its app on Debian 12, for GTK 4.8).
 # The core, platform-free, is tested once, in core-tests. A tag v<version> (the version of hosts/reaper/reaper_mac,
 # hosts/reaper/score_view, hosts/reaper/reaper_linux and hosts/app, in their Cargo.toml) also makes a draft release
-# with all six; publishing it is done by hand, on GitHub.
+# with all six, and the REAPER extension's own file for each system, which ReaPack installs (index.xml: reapack.yml makes
+# it once the release is published); publishing it is done by hand, on GitHub.
 #
 # The manual (manual/) is built once, by the manual job, and built into each package's editor (core/score_ffi/build.rs:
 # RAVEL_MANUAL), which opens it from the user's own folder.
@@ -168,7 +169,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Ravel-macOS-REAPER
-          path: hosts/reaper/installer/out/*.pkg
+          path: |
+            hosts/reaper/installer/out/*.pkg
+            hosts/reaper/dist/UserPlugins/reaper_ScoreEditor.dylib
           if-no-files-found: error
 
   macos-app:
@@ -242,7 +245,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Ravel-Windows-REAPER
-          path: hosts/reaper/installer/out/*.zip
+          path: |
+            hosts/reaper/installer/out/*.zip
+            hosts/reaper/dist/UserPlugins/reaper_score_view.dll
           if-no-files-found: error
 
   windows-app:
@@ -317,7 +322,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Ravel-Linux-REAPER
-          path: hosts/reaper/installer/out/*.tar.gz
+          path: |
+            hosts/reaper/installer/out/*.tar.gz
+            hosts/reaper/dist/UserPlugins/reaper_ScoreEditor.so
           if-no-files-found: error
 
   linux-app:
@@ -385,5 +392,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          find packages \( -name '*.pkg' -o -name '*.zip' -o -name '*.tar.gz' \) -print0 |
+          find packages \( -name '*.pkg' -o -name '*.zip' -o -name '*.tar.gz' -o -name 'reaper_*.dylib' -o -name 'reaper_*.dll' \
+            -o -name 'reaper_*.so' \) -print0 |
             xargs -0 gh release create "$GITHUB_REF_NAME" --draft --prerelease --verify-tag --generate-notes --title "Ravel ${GITHUB_REF_NAME#v}"

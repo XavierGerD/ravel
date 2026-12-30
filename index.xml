@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by tools/reapack_index.py from the releases on GitHub: not edited by hand -->
+<index version="1" name="Ravel">
+  <metadata>
+    <link rel="website">https://xaviergerd.github.io/ravel/</link>
+    <link rel="website">https://github.com/XavierGerD/ravel</link>
+    <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}}\f0\pard Ravel is a score editor for your MIDI: it engraves the MIDI of the project's tracks as pages you can edit, print and play from, and writes your edits and markings back as MIDI. Its action is "Ravel: Open/close the score editor" (on Windows: "Script: Score Editor.lua"); on macOS and Linux it opens as REAPER starts, with a button on the main toolbar. Restart REAPER after installing or updating it.\par}]]></description>
+  </metadata>
+</index>
