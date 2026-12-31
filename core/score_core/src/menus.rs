@@ -291,6 +291,7 @@ pub fn note_menu(h: &dyn Host, n: &OnNote, radial: bool) -> Vec<Item> {
     if !radial {                                    // (the radial menu leaves them to the toolbar: 200)
         out.push(Item::sub("Playback", vec![plain("Pull from MIDI (the selected notes as they play)", "pull"),
                                             plain("Push to MIDI (the selected notes as written)", "push"),
+                                            plain("Quantize the selected notes (the score only)...", "quantize"),
                                             plain("Humanize the selected notes...", "humanize")]));
     }
     let ornament = |label: &str, kind: &str| one(label, "ornament", "kind", json!(kind));
@@ -401,6 +402,7 @@ pub fn staff_menu(h: &dyn Host, staves: &[StaffInfo], places: &[Option<i64>], si
     items.push(Item::act("Push to MIDI (this instrument, as written)", "push", json!({ "tracks": all })));
     items.push(Item::act("Pull from MIDI (this instrument, as it plays)", "pull", json!({ "tracks": all })));
     items.push(Item::act("Humanize this instrument...", "humanize", json!({ "tracks": all })));
+    items.push(Item::act("Quantize this instrument's score...", "quantize", json!({ "tracks": all })));
     items.push(Item::line());
     items.push(Item::act("Split into tracks by articulation", "split_articulations", json!({ "track": t0 })));
     items.push(Item::line());

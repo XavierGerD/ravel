@@ -284,7 +284,7 @@ pub fn track_notes(h: &dyn Host, track: Track, keyswitches: &mut dyn FnMut(Clip)
         };
         let rec_keys: Vec<(f64, i64)> = recs.iter().map(|r| (r.s, r.p)).collect();
         let raw_keys: Vec<(f64, i64)> = raw.iter().map(|r| (r.s, r.kp)).collect();
-        let matched = layer::match_records(&rec_keys, &raw_keys, notes::tolerance(h, clip));
+        let matched = layer::match_records(&rec_keys, &raw_keys, notes::reach(h, clip));
         let mut midi_of: HashMap<usize, usize> = HashMap::new();
         for (k, m) in matched.iter().enumerate() { if let Some(ri) = m { midi_of.insert(*ri, k); } }
         // (a played note stops at the next one of its pitch at the latest)

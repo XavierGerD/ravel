@@ -65,10 +65,6 @@ pub const ITEMS: &[Item] = &[
     it("transposed", "Transposed score", "Transposed", Toggle, "score", "Notation", "replace"),
     it("bar_numbers", "Bar numbers", "Bar numbers", Sub, "score", "Notation", "list-ordered"),
     it("infer_key", "Infer key from notes", "Infer key", Action, "score", "Notation", "wand-sparkles"),
-    it("diff", "Differences", "Differences", Toggle, "score", "MIDI", "diff"),
-    it("push", "Push to MIDI", "Push", Action, "score", "MIDI", "upload"),
-    it("pull", "Pull from MIDI", "Pull", Action, "score", "MIDI", "download"),
-    it("humanize", "Humanize...", "Humanize", Action, "score", "MIDI", "audio-waveform"),
     it("import", "Import MusicXML...", "Import", Action, "score", "Output", "file-input"),
     it("export", "Export...", "Export", Action, "score", "Output", "file-output"),
     it("export_parts", "Export every part...", "Parts", Action, "score", "Output", "files"),
@@ -89,6 +85,11 @@ pub const ITEMS: &[Item] = &[
     key(it("select_instrument", "Select every bar of the instrument", "Instrument", Action, "filter", "Select", "rectangle-horizontal")),
     it("filter_by", "Filter by", "Filter by", Sub, "filter", "Filter", "funnel"),
     // MIDI (while this tab is shown, each instrument's name, with a + before it, opens its lane: over.rs, under.rs)
+    it("diff", "Differences", "Differences", Toggle, "midi", "MIDI", "diff"),
+    it("push", "Push to MIDI", "Push", Action, "midi", "MIDI", "upload"),
+    it("pull", "Pull from MIDI", "Pull", Action, "midi", "MIDI", "download"),
+    it("humanize", "Humanize...", "Humanize", Action, "midi", "MIDI", "audio-waveform"),
+    it("quantize", "Quantize score...", "Quantize", Action, "midi", "MIDI", "magnet"),
     it("close_lanes", "Close every MIDI lane", "Close all", Action, "midi", "Lanes", "eye-off"),
 ];
 
@@ -120,6 +121,7 @@ pub const ICONS: &[(&str, char)] = &[
     ("grid-3x2", '\u{e66f}'),
     ("list-ordered", '\u{e1d1}'),
     ("list-plus", '\u{e23f}'),
+    ("magnet", '\u{e2b5}'),
     ("move-right", '\u{e490}'),
     ("panel-bottom", '\u{e42c}'),
     ("piano", '\u{e561}'),
@@ -177,10 +179,10 @@ const BAR_NUMBERS: &[Option<(&str, &str)>] = &[
 const MENUS: &[(&str, &[&str])] = &[
     ("view", &["radial_menu", "palette", "focus", "part", "go_to_bar", "-",
                "settings", "-", "manual"]),
-    ("score", &["credits", "setup", "transposed", "bar_numbers", "infer_key", "dictionary", "-", "diff", "push", "pull", "humanize",
-                "-", "import", "export", "export_parts"]),
+    ("score", &["credits", "setup", "transposed", "bar_numbers", "infer_key", "dictionary", "-", "import", "export", "export_parts"]),
     ("layout", &["optimize", "fit_page", "make_system", "make_page", "clear_format", "page_setup", "hide_staves", "show_staff"]),
     ("filter", &["select_all", "select_page", "select_system", "select_instrument", "-", "filter_by"]),
+    ("midi", &["diff", "push", "pull", "humanize", "quantize", "-", "close_lanes"]),
 ];
 
 pub fn item(id: &str) -> Option<&'static Item> { ITEMS.iter().find(|i| i.id == id) }
@@ -715,7 +717,7 @@ mod tests {
         assert!((x, y) == p && shown(&items).0.starts_with("Radial note menu"));
         assert_eq!(press(at(Hit::Item("transposed".into())), "left", json!({})), act(json!({ "act": "transposed" })));
         assert_eq!(press(at(Hit::Item("transposed".into())), "right", json!({})), None);
-        assert_eq!(press(at(Hit::Item("push".into())), "left", json!({ "push": { "grayed": true } })), None);
+        assert_eq!(press(at(Hit::Item("infer_key".into())), "left", json!({ "infer_key": { "grayed": true } })), None);
         assert_eq!(press(at(Hit::Transport("t_play".into())), "left", json!({})), act(json!({ "act": "own", "run": "t_play" })));
         assert_eq!(press(at(Hit::Link), "left", json!({})), act(json!({ "act": "link_menu" })));
         let sub = press(at(Hit::Item("bar_numbers".into())), "left", json!({ "numbers_all": { "checked": true } }));

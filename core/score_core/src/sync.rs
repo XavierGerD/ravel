@@ -148,7 +148,7 @@ impl Sync {
             if let Some(recs) = recs {
                 let keys: Vec<(f64, i64)> = recs.iter().map(|r| (r.s, r.p)).collect();
                 let nk: Vec<(f64, i64)> = notes.iter().map(|n| (n.s, n.pitch)).collect();
-                let m = layer::match_records(&keys, &nk, tol);
+                let m = layer::match_records(&keys, &nk, notes::reach(h, take));
                 let mut out = Vec::new();
                 for (k, n) in notes.iter().enumerate() {
                     match m[k] {

@@ -138,7 +138,7 @@ fn tweaks_in_the_midi_differ() {
     assert_eq!(got.iter().map(|n| (n.0, n.1, n.2)).collect::<Vec<_>>(), written().iter().map(|n| (n.0, n.1, n.2)).collect::<Vec<_>>(), "nudged, shortened, softened: kept as written");
     assert_eq!(got.iter().map(|n| n.3).collect::<Vec<_>>(), [false, false, true, false, true, false, true, false], "...and differing");
     assert_eq!((red_heads(&s), play_bars(&s).len()), (0, 0), "Differences off: nothing red, no bars");
-    s.tab_menu("score", "Differences");
+    s.tab_menu("midi", "Differences");
     s.idle(2);
     assert_eq!((red_heads(&s), play_bars(&s).len()), (3, 3), "Differences: those three red, a bar where each plays (B5's velocity only differs)");
 }
@@ -297,6 +297,135 @@ fn humanize_keeps_staccato_and_slurs() {
     let pl = |v: Vec<Shown>| v.into_iter().map(|n| (n.0, n.1, n.2)).collect::<Vec<_>>();
     assert!(pl(shown(&s, 0)) == pl(seen) && layer(&s, 0, 0) == was, "the score the same");
 }
+
+// ---- Quantize score ----
+
+/// a flute's 8 quarters as played in: each a little early or late, held short or into the next; the third
+/// held just over half the way to the next, the sixth just under (staccato)
+fn played_in() -> Project {
+    let off = [25, -30, 40, -20, 10, 35, -15, 20];
+    let len = [Q - 150, Q + 60, Q / 2 + 100, Q - 40, Q + 30, Q / 2 - 40, Q - 200, Q - 60];
+    flute(8.0, &(0..8).map(|i| n(i as i64 * Q + off[i], i as i64 * Q + off[i] + len[i], SCALE[i])).collect::<Vec<_>>())
+}
+/// what the score reads: (start, length, pitch)
+fn read(s: &Session) -> Vec<(i64, i64, i32)> { shown(s, 0).iter().map(|n| (n.0, n.1, n.2)).collect() }
+const WHOLE: &str = "No notes are selected: the whole score will be quantized.";
+/// Quantize score, how far off the grid it catches a note picked in its dialog (its slider's stop: 0 on the
+/// grid only, 4 a 16th), from where `how` asks for it (nothing selected: OK to the whole score)
+fn quantize(s: &Session, reach: usize, how: impl FnOnce(&Session)) {
+    s.type_in(&reach.to_string());
+    how(s);
+    if s.said().as_deref() == Some(WHOLE) { s.say_yes(true) }
+    s.idle(3);
+    s.win(|w| w.input = None);
+}
+
+#[test]
+fn quantize_score() {
+    let _one = alone();
+    let mut on_grid: Vec<(i64, i64, i32)> = (0i64..).zip(SCALE).map(|(i, p)| (i * Q, Q, p)).collect();
+    on_grid[5].1 = Q / 2;
+    for push in [false, true] {
+        let s = if push { edit_pushed(played_in()) } else { edit(played_in()) };
+        let (notes, n0) = (midi(&s, 0), s.undo().len());
+        assert!(read(&s).iter().zip(&on_grid).all(|(a, b)| a != b), "push {push}: as played, off the grid: {:?}", read(&s));
+        s.type_in("4");
+        s.press("quantize");
+        assert!(s.said().as_deref() == Some(WHOLE) && s.st()["said"]["title"] == "Quantize", "push {push}: nothing selected: asked first, a popup");
+        s.say_yes(false);
+        s.idle(3);
+        assert!(s.said().is_none() && s.st()["dialog"].is_null() && s.undo().len() == n0 && midi(&s, 0) == notes
+                && read(&s).iter().zip(&on_grid).all(|(a, b)| a != b), "push {push}: Cancel: nothing done, no dialog");
+        quantize(&s, 4, |s| s.tab_menu("midi", "Quantize score..."));
+        assert_eq!(read(&s), on_grid, "push {push}: every note on the grid for its full value, the sixth (under half the way) an 8th");
+        assert_eq!(midi(&s, 0), notes, "push {push}: ...the MIDI as it was");
+        assert!(shown(&s, 0).iter().all(|n| n.3), "push {push}: ...each played off where it's written: a difference");
+        assert!(s.undo().len() - n0 == 1 && says(&s, "8 note(s) written on the grid"), "push {push}: one undo step, said");
+        quantize(&s, 4, |s| s.press("quantize"));
+        assert!(says(&s, "on the grid already") && s.undo().len() - n0 == 1, "push {push}: again: nothing to do, no undo step");
+        s.keys_with(&[CTRL_A], CTRL);
+        s.press("push");
+        assert_eq!(midi(&s, 0).iter().map(|m| (m.0, m.1 - m.0, m.2)).collect::<Vec<_>>(), on_grid, "push {push}: Push to MIDI: the MIDI as now written");
+        assert!(s.h.undo());
+        assert!(s.h.undo());                                    // (REAPER's own Edit > Undo)
+        s.idle(3);
+        assert!(read(&s).iter().zip(&on_grid).all(|(a, b)| a != b) && midi(&s, 0) == notes, "push {push}: undone: as played again");
+    }
+}
+
+#[test]
+fn quantize_asks_how_far() {
+    let _one = alone();
+    const LEFT: i64 = 1818584692;
+    let s = edit(played_in());
+    let slider = |s: &Session| { s.idle(1); let d = s.st()["dialog"].clone(); (d["title"].as_str().unwrap_or("").to_owned(), d["fields"][0].clone()) };
+    s.win(|w| w.by_hand = true);                               // (the dialog left open: answered here)
+    s.press("quantize");
+    s.say_yes(true);
+    let (title, f) = slider(&s);
+    assert!(title == "Quantize" && f["text"] == "4" && f["stops"] == json!(["On the grid only", "A 64th", "A 32nd", "A dotted 32nd", "A 16th"]),
+            "a slider, a 16th at first: {title} {f}");
+    s.keys(&[LEFT, LEFT]);
+    assert_eq!(slider(&s).1["text"], "2", "Left: a stop down");
+    s.keys(&[13]);
+    s.idle(3);
+    assert!(says(&s, "note(s) written on the grid") && s.st()["dialog"].is_null(), "Enter: done, closed");
+    s.press("quantize");
+    s.say_yes(true);
+    assert_eq!(slider(&s).1["text"], "2", "the reach picked last time, asked again");
+    s.keys(&[ESC]);
+}
+
+#[test]
+fn quantize_the_selected_notes_and_an_instrument() {
+    let _one = alone();
+    let s = edit(played_in());
+    let was = read(&s);
+    s.pick(1);
+    s.type_in("4");
+    s.press("quantize");
+    assert!(s.said().is_none(), "a note selected: not asked");
+    s.idle(3);
+    assert!(s.h.undo());
+    s.idle(3);
+    quantize(&s, 4, |s| s.note_menu(1, "Playback>Quantize the selected notes (the score only)..."));
+    let got = read(&s);
+    assert!(got[1] == (Q, was[2].0 - Q, SCALE[1]) && got[0] == was[0] && got[2..] == was[2..], "only the selected note, its end onto the next one's start: {got:?}");
+    s.keys(&[ESC]);
+    s.type_in("4");
+    name_menu(&s, 0, "Quantize this instrument's score...");
+    assert!(s.said().is_none(), "an instrument named: not asked");
+    s.idle(3);
+    assert_eq!(read(&s).iter().map(|n| n.0).collect::<Vec<_>>(), (0..8).map(|i| i * Q).collect::<Vec<_>>(), "the whole instrument");
+}
+
+#[test]
+fn quantize_leaves_a_note_further_off_than_asked() {
+    let _one = alone();
+    // (the second note played a 64th less 10 late)
+    let s = edit(flute(4.0, &[n(0, Q - 100, 72), n(Q + 50, 2 * Q - 80, 74), n(2 * Q, 3 * Q, 76)]));
+    quantize(&s, 0, |s| s.press("quantize"));
+    assert_eq!(read(&s).iter().map(|n| (n.0, n.1)).collect::<Vec<_>>(), [(0, Q + 50), (Q + 50, Q - 130), (2 * Q, Q)],
+               "on the grid only: the late note as played, the first's end onto it");
+    assert!(says(&s, "1 note(s) written on the grid") && says(&s, "1 off the grid stay as they're played"), "...and it's said");
+    quantize(&s, 1, |s| s.press("quantize"));
+    assert_eq!(read(&s).iter().map(|n| (n.0, n.1)).collect::<Vec<_>>(), [(0, Q), (Q, Q), (2 * Q, Q)], "a 64th: caught");
+}
+
+#[test]
+fn quantize_keeps_a_marking_on_its_note() { in_both(|| {
+    // (the second note played 80 ticks late: on the grid it would start before its staccato's switch)
+    let s = edit(flute(4.0, &[n(0, Q, 72), n(Q + 80, 2 * Q, 74), n(2 * Q + 30, 3 * Q, 76)]));
+    s.pick(1);
+    s.note_menu(1, "Articulation>Staccato");
+    s.keys(&[ESC]);
+    quantize(&s, 4, |s| s.press("quantize"));
+    let starts: Vec<i64> = read(&s).iter().map(|n| n.0).collect();
+    // (the notation lanes off, the MIDI's own switches are the markings: read where the note is written all the same)
+    assert_eq!(starts, [0, Q + 80, 2 * Q], "lanes {}: the staccato note kept, the others on the grid", lanes());
+    assert!(says(&s, "1 stay where they're written, so that their markings stay on them"), "...and it's said");
+    assert!(s.lane(0, 15).iter().any(|c| c.1 == 3), "...its staccato still there");
+}) }
 
 // ---- split by articulation ----
 

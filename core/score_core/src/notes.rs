@@ -319,6 +319,11 @@ pub fn tolerance(h: &dyn Host, clip: Clip) -> f64 {
     match (h.clip_ppq(clip, 1.0), h.clip_ppq(clip, 0.0)) { (Some(a), Some(b)) => (a - b) / 8.0, _ => 120.0 }
 }
 
+/// how far a written note may be from where its MIDI note plays and still be that note's: a 16th, twice
+/// the tolerance (Quantize score writes a note up to that far from where it's played; the nearest
+/// pairs are made first, so a note as near as ever keeps its own)
+pub fn reach(h: &dyn Host, clip: Clip) -> f64 { 2.0 * tolerance(h, clip) }
+
 /// After an edit, the take's written layer follows it (edit.lua's update_layer): a note the edit
 /// moved, resized, transposed or gave another velocity has its record changed by as much (or as
 /// the edit intends); a note it added gets one, a note it deleted loses its own. Not while Push to
@@ -333,7 +338,7 @@ pub fn update_layer(h: &dyn Host, clip: Clip, st: &Stage, want: &Intended) {
     };
     let orig_keys: Vec<(f64, i64)> = st.orig.iter().map(|o| (o.s, layer::kp(o.pitch as i64, o.chan as i64))).collect();
     let rec_keys: Vec<(f64, i64)> = recs.iter().map(|r| (r.s, r.p)).collect();
-    let rec_of = layer::match_records(&rec_keys, &orig_keys, tolerance(h, clip));
+    let rec_of = layer::match_records(&rec_keys, &orig_keys, reach(h, clip));
     let as_meant = |n: &Note, mut rec: Rec| -> Rec {
         if let Some(m) = want.get(&note_key(n.s, n.pitch, n.chan)) {
             let g = |k: &str| m.get(k).and_then(serde_json::Value::as_f64);

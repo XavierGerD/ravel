@@ -18,7 +18,9 @@ fn each_menu_on_a_score() {
         Go to bar...\tCtrl+G||Settings...||Manual (in your browser)");
     assert_eq!(menu(&s, "score", 0), "Title, subtitle, composer, lyricist...|Instrument setup...|Transposed score|>Bar numbers|!Every bar|\
         At the start of each line (page mode)|Hidden||#<Back to their usual height|Infer key from notes|Technique and marking dictionary...||\
-        Differences|Push to MIDI|Pull from MIDI|Humanize...||Import MusicXML...|Export...|Export every part...");
+        Import MusicXML...|Export...|Export every part...");
+    assert_eq!(menu(&s, "midi", 0), "Differences|Push to MIDI|Pull from MIDI|Humanize...|Quantize score...||#Close every MIDI lane",
+               "the MIDI tab's: the score and its MIDI, then the lanes (none open: greyed out)");
     let got = menu(&s, "layout", 0);
     assert!(["Even layout", "Fit to page", "#Make into system", "#Make into page", "#Clear formatting", "Page setup...", "Hide empty staves"].iter().all(|x| items(&got).iter().any(|i| i == x))
             && !got.contains("hidden staff"), "no bars selected: what needs them greyed out, no Show a hidden staff: {got}");
@@ -44,8 +46,8 @@ fn what_s_checked_follows_what_s_picked() {
     assert!(s.data("bar_numbers") == "none" && got.contains("|!Hidden") && got.contains("|Every bar"), "kept with the project, checked: {got}");
     menu(&s, "score", "Transposed score");
     assert!(s.data("written") == "1" && menu(&s, "score", 0).contains("|!Transposed score"));
-    menu(&s, "score", "Differences");
-    assert!(s.st()["show_diff"] == true && s.setting("show_diff") == "1");
+    menu(&s, "midi", "Differences");
+    assert!(s.st()["show_diff"] == true && s.setting("show_diff") == "1" && menu(&s, "midi", 0).starts_with("!Differences|"));
 }
 
 #[test]

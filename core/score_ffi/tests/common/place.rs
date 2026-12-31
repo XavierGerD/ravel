@@ -70,7 +70,7 @@ impl Session {
     /// a button pressed as the user does (its tab shown for it, then the one that was)
     pub fn press(&self, name: &str) {
         let (was, mouse) = (str_of(&self.st()["ribbon_tab"]), self.win(|w| (w.mx, w.my)));
-        let at = [was.as_str(), "view", "score", "layout", "filter"].into_iter().find_map(|t| { self.tab(t); self.button(name) }).unwrap_or_else(|| panic!("no {name} on the ribbon"));
+        let at = [was.as_str(), "view", "score", "layout", "filter", "midi"].into_iter().find_map(|t| { self.tab(t); self.button(name) }).unwrap_or_else(|| panic!("no {name} on the ribbon"));
         self.press_at(at, LMB);
         self.tab(&was);
         self.win(|w| (w.mx, w.my) = mouse);

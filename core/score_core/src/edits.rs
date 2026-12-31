@@ -44,6 +44,7 @@ pub(crate) mod dynamics;
 pub mod humanize;
 pub mod import;
 pub(crate) mod push;
+pub mod quantize;
 pub(crate) mod tempo;
 pub mod split;
 pub mod tracks;
@@ -201,7 +202,7 @@ fn layered(h: &dyn Host, clip: Clip, notes: impl FnOnce() -> Vec<(f64, i64, i64)
         let ns: Vec<(f64, i64)> = all.iter().map(|&(s, p, c)| (s, layer::kp(p, c))).collect();
         let keys: Vec<String> = all.iter().map(|&(s, p, c)| note_key(s, p, c)).collect();
         let rk: Vec<(f64, i64)> = recs.iter().map(|r| (r.s, r.p)).collect();
-        let m = layer::match_records(&rk, &ns, notes::tolerance(h, clip));
+        let m = layer::match_records(&rk, &ns, notes::reach(h, clip));
         let mut l = HashMap::new();
         for (i, k) in keys.into_iter().enumerate() {
             if let Some(ri) = m[i] { l.insert(k, recs[ri].clone()); }
