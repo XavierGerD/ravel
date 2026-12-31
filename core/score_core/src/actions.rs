@@ -396,7 +396,8 @@ impl Act<'_> {
 /// playing, 1 smoother), rubato_timing (the notes' fine timing and velocities too) (once it's written); input (note input starts), letter (letter; start: note
 /// input starts first), rest, flip_stems (the selected notes' stems to their other side), input_note (staff, x, y: where a click is, layout units) and caret (dir: a
 /// step of the grid); with hear, transpose, steps and interval: the notes heard; select_staves (s1, s2:
-/// none, every one), filter (filter: every marking of that kind selected), move_passage (dir, extend), move_selection (dir), keep_chord_note (k), deselect,
+/// none, every one), select_page, select_system and select_instrument (every bar of the passage's pages, lines,
+/// instruments), filter (filter: every marking of that kind selected), move_passage (dir, extend), move_selection (dir), keep_chord_note (k), deselect,
 /// check_passage (after the score is built again), a press's click_break (brk), click_note (i, how, piece, anchor), click_barline (m, staff), click_row
 /// and click_mark (i) and click_band (staff, x, y), cursor_to_selection, go_to_bar, focus and unfocus, show_part (tracks: an instrument's places; none: the score),
 /// note_menu (i: a notehead), note_radial (i, x, y, ui, bounds, ctrl, shift: the radial one opened there),

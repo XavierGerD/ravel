@@ -86,6 +86,9 @@ Dialogs, the radial menu, Instrument Setup and text fields have keys of their ow
 | Keys | Action | When |
 |---|---|---|
 | <kbd data-key="select_all">Ctrl+A</kbd> | Select all |  |
+| <kbd data-key="select_system">Ctrl+Shift+A</kbd> | Select the entire system | Bars selected |
+| <kbd data-key="select_page">Ctrl+Alt+A</kbd> | Select the entire page | Bars selected |
+| <kbd data-key="select_instrument">Ctrl+Alt+Shift+A</kbd> | Select every bar of the instrument | Bars selected |
 | <kbd data-key="deselect">Esc</kbd> | Deselect |  |
 | <kbd data-key="move_selection">Left, Right</kbd> | Select the previous or next note | Notes selected |
 | <kbd data-key="copy">Ctrl+C</kbd> | Copy |  |

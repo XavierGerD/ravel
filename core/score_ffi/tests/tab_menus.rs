@@ -2,7 +2,7 @@
 //! score, what's checked and greyed out as things change, an item picked, a button pressed or right-clicked, its own
 //! menu under it, the » list of a narrow window; what's REAPER's (its console, a dialog) asked of it.
 mod common;
-use common::edit::scale;
+use common::edit::{scale, CTRL_A};
 use common::*;
 
 fn session() -> Session { let s = Session::new(scale()); s.idle(3); s }
@@ -22,7 +22,9 @@ fn each_menu_on_a_score() {
     let got = menu(&s, "layout", 0);
     assert!(["Even layout", "Fit to page", "#Make into system", "#Make into page", "#Clear formatting", "Page setup...", "Hide empty staves"].iter().all(|x| items(&got).iter().any(|i| i == x))
             && !got.contains("hidden staff"), "no bars selected: what needs them greyed out, no Show a hidden staff: {got}");
-    assert_eq!(menu(&s, "filter", 0), format!("Select all\tCtrl+A||>Filter by|{}|<{}", MARKINGS[..7].join("|"), MARKINGS[7]));
+    assert_eq!(menu(&s, "filter", 0), format!("Select all\tCtrl+A|#Select the entire page\tCtrl+Alt+A|#Select the entire system\tCtrl+Shift+A|\
+        #Select every bar of the instrument\tCtrl+Alt+Shift+A||\
+        >Filter by|{}|<{}", MARKINGS[..7].join("|"), MARKINGS[7]), "no bars selected: the page's, the line's, the instrument's greyed out");
 }
 
 #[test]
@@ -79,6 +81,73 @@ fn what_s_done_outside_the_core() {
     assert!(!s.st()["export"].is_null() && s.win(|w| w.last_input.is_none()), "the Export panel, nothing asked yet");
     s.keys(&[ENTER]);
     assert_eq!(s.win(|w| w.last_input.clone().map(|a| a.title)).as_deref(), Some("Export the full score as SVG"), "its Export...: the file asked for");
+}
+
+/// the bars selected: (first staff, last staff) from 1, (first bar, last bar) from 0; none: no bars
+fn selected(s: &Session) -> Option<((i64, i64), (i64, i64))> {
+    s.front();
+    let r = call!(ScoreCore_EditorBars, json!({ "id": s.id, "op": "range" }))["range"].clone();
+    let at = |k: &str| num(&r[k]) as i64;
+    (!r.is_null()).then(|| ((at("s1"), at("s2")), (at("m1"), at("m2"))))
+}
+
+#[test]
+fn the_page_the_line_the_instrument_selected() {
+    let _one = alone();
+    // (a flute and a piano's grand staff, 60 bars on the pages, a line break after bar 3; a quarter note at the head of each bar)
+    let bars = || {
+        let notes = |p: i32| (0..60).map(|b| n(b * 4 * Q, b * 4 * Q + Q, p)).collect::<Vec<_>>();
+        project(vec![track("Flute", vec![item(0.0, 120.0, &notes(72))]), track("Piano", vec![item(0.0, 120.0, &notes(48))])])
+            .data("breaks", "2:line").setting("space", "5").setting("page", "1").size(1400.0, 1000.0)
+    };
+    let s = Session::new(bars());
+    s.idle(4);
+    let lines: Vec<(i64, i64, i64)> = list(&s.pages()["systems"]).iter().map(|sy| (num(&sy["m1"]) as i64 - 1, num(&sy["m2"]) as i64 - 1, num(&sy["page"]) as i64)).collect();
+    let staves = list(&s.layout()["staves"]).len() as i64;
+    assert!(staves == 3 && lines.len() >= 3 && lines.last().unwrap().2 >= 2, "three staves, lines on two pages or more: {staves} {lines:?}");
+    let (pick, filter) = (|label: &str| { menu(&s, "filter", label); s.idle(2) }, || items(&menu(&s, "filter", 0)));
+    // a bar of the second line's flute, then the line's, the page's bars
+    let (l, last) = (lines[1], lines.last().unwrap().1);
+    s.select_bars((1, l.0 as usize + 1), (1, l.0 as usize + 1));
+    assert!(filter().iter().take(4).all(|i| !i.starts_with('#')), "a bar selected: none greyed out: {:?}", filter());
+    pick("Select the entire system");
+    assert_eq!(selected(&s), Some(((1, staves), (l.0, l.1))), "every staff's bars on that line");
+    let page: Vec<_> = lines.iter().filter(|x| x.2 == l.2).collect();
+    pick("Select the entire page");
+    assert_eq!(selected(&s), Some(((1, staves), (page[0].0, page.last().unwrap().1))), "...on that page");
+    // the piano's lower staff: both of the piano's, every bar
+    s.select_bars((3, 2), (3, 4));
+    pick("Select every bar of the instrument");
+    assert_eq!(selected(&s), Some(((2, 3), (0, last))), "the piano's grand staff, the whole score");
+    assert!(s.st()["input"] != true, "not in note input");
+    // nothing selected: greyed, nothing done; Select all: the whole score
+    s.no_bars();
+    pick("Select every bar of the instrument");
+    assert_eq!(selected(&s), None);
+    pick("Select all");
+    assert_eq!(selected(&s), Some(((1, staves), (0, last))), "Select all: every staff's every bar");
+    // Focus on staves (the flute's): its own lines, as shown
+    s.select_bars((1, 0), (1, 0));
+    s.act("focus", json!({}));
+    s.idle(3);
+    let focused: Vec<(i64, i64)> = list(&s.pages()["systems"]).iter().map(|sy| (num(&sy["m1"]) as i64 - 1, num(&sy["m2"]) as i64 - 1)).collect();
+    assert_eq!(s.st()["focus"], true, "focused");
+    assert_eq!(list(&s.layout()["staves"]).len(), 1, "the flute alone");
+    assert_ne!(focused, lines.iter().map(|x| (x.0, x.1)).collect::<Vec<_>>(), "laid out afresh: other lines");
+    let f = focused[1];
+    s.select_bars((1, f.0 as usize), (1, f.0 as usize));
+    pick("Select the entire system");
+    assert_eq!(selected(&s), Some(((1, 1), f)), "the focused line's bars");
+    // their keys: Ctrl+Shift+A the line, Ctrl+Alt+A the page, Ctrl+Alt+Shift+A the instruments; nothing with no bars
+    let s = Session::new(bars());
+    s.idle(4);
+    let key = |cap: i64| { s.keys_with(&[CTRL_A], cap); s.idle(2); selected(&s) };
+    assert_eq!(key(CTRL | SHIFT), None, "no bars selected: nothing");
+    s.select_bars((1, l.0 as usize + 1), (1, l.0 as usize + 1));
+    assert_eq!(key(CTRL | SHIFT), Some(((1, staves), (l.0, l.1))), "Ctrl+Shift+A: the line");
+    assert_eq!(key(CTRL | ALT), Some(((1, staves), (page[0].0, page.last().unwrap().1))), "Ctrl+Alt+A: the page");
+    s.select_bars((3, 2), (3, 2));
+    assert_eq!(key(CTRL | ALT | SHIFT), Some(((2, 3), (0, last))), "Ctrl+Alt+Shift+A: the instrument");
 }
 
 /// a button of the ribbon pressed (cap: which), an item of its menu picked: the menu's text
