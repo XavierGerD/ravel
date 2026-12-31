@@ -217,6 +217,7 @@ impl<'a> Under<'a> {
     /// the bar (0-based) whose break's mark is under the mouse: over the first staff, at the end of the line
     /// a break by hand ends
     pub fn a_break(&self) -> Option<i64> {
+        if self.ed.focus.is_some() { return None }      // (Focus on staves: none shown)
         let breaks = project::breaks(self.h);
         let (side, left, over) = BREAK_BOX;
         let top = self.lay.staves.first()?.top - over;

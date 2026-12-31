@@ -271,13 +271,16 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
     }
 
     // the page: the breaks after bar mi (1-based), the bars kept on its line with the next, those
-    // kept on its page with the next
+    // kept on its page with the next. Focus on staves lays its staves out afresh: none of the page's
+    // formatting (the breaks, the bars kept together, the staves hidden, the room set by hand or by
+    // Even layout and Fit to page), made for every staff, is read
+    let formatted = ed.focus.is_none();
     let (mut breaks, mut keep, mut hold) = (HashMap::new(), Vec::new(), Vec::new());
-    for (n, k) in project::breaks(h) {
+    for (n, k) in project::breaks(h).into_iter().filter(|_| formatted) {
         let Some(mi) = bar_after(n) else { continue };
         if k == b"keep" { keep.push(mi) } else { breaks.insert(mi, lossy(&k)); }
     }
-    for n in project::page_holds(h) { if let Some(mi) = bar_after(n) { hold.push(mi) } }
+    for n in project::page_holds(h).into_iter().filter(|_| formatted) { if let Some(mi) = bar_after(n) { hold.push(mi) } }
     keep.sort_unstable();
     keep.dedup();
     hold.sort_unstable();
@@ -292,10 +295,10 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
     let names = if credits.part.is_some() { 0.0 } else { -1.0 };
     lopts.repeats = crate::repeats::of(h);
     lopts.breaks = breaks.keys().copied().chain(crate::repeats::apart(&lopts.repeats)).collect();
-    let mut hide = project::hide_staves(h);
+    let mut hide = if formatted { project::hide_staves(h) } else { Vec::new() };
     hide.sort();
     hide.dedup();
-    let line_gaps = project::line_gaps(h).into_iter().filter_map(|(k, n)| finite(n).map(|g| (lossy(&k), g))).collect();
+    let line_gaps = project::line_gaps(h).into_iter().filter(|_| formatted).filter_map(|(k, n)| finite(n).map(|g| (lossy(&k), g))).collect();
     let page = PageIn {
         staff_mm: ed.staff_mm,
         paper: ed.paper(),
@@ -404,6 +407,13 @@ mod tests {
         assert!(s.mopts.written);
         let keys: Vec<(i64, i64)> = s.mopts.keys.unwrap().iter().map(|k| (k.bar, k.fifths)).collect();
         assert_eq!(keys, vec![(0, 3), (2, -1)]);
+        assert!(!s.page.line_gaps.is_empty() && s.lopts.breaks.contains(&1));
+        // (Focus on staves: the page's formatting not read; the rest as it was)
+        ed.set_focus(Some(HashSet::from(["{guid-1}".to_string()])));
+        let s = settings(&h, &mut ed, &[], &rd).unwrap();
+        assert!(s.page.breaks.is_empty() && s.page.keep.is_empty() && s.page.hold.is_empty());
+        assert!(s.page.hide.is_empty() && s.page.line_gaps.is_empty() && s.lopts.breaks.is_empty());
+        assert_eq!((s.lopts.bar_stretch, s.page.credits.title.as_deref()), (HashMap::from([(2, 1.5)]), Some("T")));
     }
 
     #[test]

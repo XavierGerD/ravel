@@ -48,6 +48,11 @@ use crate::track::Num;
 use crate::undo::{Undo, ITEMS, PROJECT, TRACKS};
 use crate::writes::Plan;
 
+/// the page's formatting tools: not done while Focus on staves is on, its lines laid out without it
+const FORMATS: [&str; 11] = ["even", "fit", "repair", "delete_break", "break", "make_system", "make_page", "clear", "hide_staves",
+                             "show_staff", "show_all_staves"];
+const FOCUSED: &str = "Focus on staves is on: turn it off to change the page's layout.";
+
 /// what an action is done on: the host, its undo, the editor, the score laid out now (shown: false
 /// when there's none, a message in its place)
 pub struct Act<'a> {
@@ -315,7 +320,13 @@ impl Act<'_> {
     }
     /// an action by its name, one that edits no notes: whether the score is to be read again
     pub(crate) fn run(&mut self, op: &Value) -> Result<bool, String> {
-        Ok(match text(op, "act").unwrap_or("") {
+        let act = text(op, "act").unwrap_or("");
+        // (Focus on staves lays its lines out without the page's formatting: none of it changed then)
+        if self.ed.focus.is_some() && FORMATS.contains(&act) {
+            if act != "repair" { self.say(FOCUSED) }
+            return Ok(false)
+        }
+        Ok(match act {
             "even" => self.even()?,
             "fit" => self.fit()?,
             "repair" => self.repair(),
@@ -517,6 +528,10 @@ mod tests {
         assert_eq!((r.h.at("breaks"), r.h.steps(), r.ed.others.brk), ("".into(), vec!["Score Editor: remove line break 9".to_string()], None));
         assert_eq!(r.act(json!({ "act": "delete_break" })), Ok(false), "none selected");
         assert!(r.act(json!({ "act": "break", "bar": 5, "kind": "hold" })).is_err() && r.act(json!({ "act": "nothing" })).is_err());
+        // (Focus on staves on: the page laid out without its formatting, none of it changed)
+        r.ed.set_focus(Some(["g".to_string()].into()));
+        assert_eq!(r.act(json!({ "act": "break", "bar": 3, "kind": "line" })), Ok(false));
+        assert_eq!((r.h.at("breaks"), r.h.steps(), r.notice().as_deref()), ("".into(), vec![], Some(FOCUSED)));
     }
 
     #[test]
