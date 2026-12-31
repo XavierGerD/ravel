@@ -180,10 +180,19 @@ impl Over<'_> {
                     let y2 = by + b.y2 * sp + if k + 1 == bands.len() { bleed } else { 0.0 };
                     draw(b.dy * sp, y1, y2 - y1, content, &|pen| {
                         self.entering(pen, &pane);
-                        self.at_ends(pen, &pane, at);
+                        self.at_ends(pen, &pane);
                     })?;
                 }
                 pane.fold = Fold::of(sy, lay);
+                // (the caret and the note a click would enter: once, moved with their own staff, not cut at its
+                // band's edge, nor drawn again in the band of the staff next to it)
+                let up = |si: usize| pane.fold.as_ref().and_then(|f| f.staff_dy(si.checked_sub(1)?));
+                if let Some(dy) = self.ed.caret.filter(|_| self.ed.input).and_then(|_| up(self.ed.caret_staff as usize)) {
+                    draw(dy * sp, top, height, content, &|pen| self.caret(pen, &pane))?;
+                }
+                if let Some(dy) = self.note.as_ref().filter(|n| n.3 && n.2 == at).and_then(|n| up(n.0.si)) {
+                    draw(dy * sp, top, height, content, &|pen| self.ghost(pen, &pane, at))?;
+                }
                 draw(0.0, top, height, content, &|pen| {
                     self.tempo(pen, &pane);
                     self.cursors(pen, &pane);
@@ -199,8 +208,10 @@ impl Over<'_> {
                     self.tempo(pen, &pane);
                     self.cursors(pen, &pane);
                     self.entering(pen, &pane);
+                    self.caret(pen, &pane);
                     self.passage(pen, &pane);
-                    self.at_ends(pen, &pane, at);
+                    self.at_ends(pen, &pane);
+                    self.ghost(pen, &pane, at);
                     self.velocities(pen, &pane);
                     self.marks(pen, &pane);
                 })?;
@@ -369,12 +380,16 @@ impl Over<'_> {
         if let Some(t) = self.edit { self.cursor(pen, p, t, 1.0, json!([0.5, 0.5, 0.5]), 0.8) }
         if let Some(t) = self.play { self.cursor(pen, p, t, 2.0, json!("accent"), 0.95) }
     }
-    /// note input's caret; recording rubato, where the playing got to (faint before it starts)
-    fn entering(&self, pen: &mut Pen, p: &Pane) {
+    /// note input's caret, on its staff
+    fn caret(&self, pen: &mut Pen, p: &Pane) {
         let (ed, sp) = (self.ed, self.ed.sp);
         if let (true, Some(t), Some(s)) = (ed.input, ed.caret, self.staff(ed.caret_staff)) {
             if let Some(x) = self.on(p, t) { pen.caret(x, p.oy + (s.top - 1.6) * sp, 7.2 * sp) }
         }
+    }
+    /// recording rubato, where the playing got to (faint before it starts)
+    fn entering(&self, pen: &mut Pen, p: &Pane) {
+        let ed = self.ed;
         if let Some(r) = &ed.recording { self.cursor(pen, p, r.tick(), 2.0, json!([0.85, 0.15, 0.15]), if r.at.is_some() { 0.9 } else { 0.4 }) }
     }
     /// the bars selected: a box from their first staff the line shows to their last
@@ -388,9 +403,8 @@ impl Over<'_> {
         let (Some((t1, up1)), Some((t2, up2))) = (shown().next(), shown().last()) else { return };
         pen.boxed(x1, (p.oy + (t1 - 1.0 - up1) * sp).floor(), x2, (p.oy + (t2 + 5.0 - up2) * sp).floor(), 0.1, 0.9);
     }
-    /// the note a click would enter, on the mouse's line; the barline selected, on its staff; the line's own
-    /// break set by hand, a faint mark over its end
-    fn at_ends(&self, pen: &mut Pen, p: &Pane, at: usize) {
+    /// the note a click would enter, on the mouse's line
+    fn ghost(&self, pen: &mut Pen, p: &Pane, at: usize) {
         let sp = self.ed.sp;
         if let Some((g, ..)) = self.note.as_ref().filter(|n| n.3 && n.2 == at) {
             let top = self.staff(g.si as f64).map_or(0.0, |s| s.top);
@@ -402,6 +416,10 @@ impl Over<'_> {
                                                              p.oy + (top + (8 - g.dot_pos) as f64 * 0.5 - 0.05) * sp)).collect();
             pen.ghost(x, y(g.pos), sp, g.head, &ledgers, &dots);
         }
+    }
+    /// the barline selected, on its staff; the line's own break set by hand, a faint mark over its end
+    fn at_ends(&self, pen: &mut Pen, p: &Pane) {
+        let sp = self.ed.sp;
         let b = self.ed.others.barline.as_ref();
         if let Some((m, s)) = b.and_then(|b| Some((self.bar(b.m)?, self.staff(b.staff)?))) {
             let x = (p.ox + (m.x + m.w) * sp + 0.5).floor();
@@ -605,12 +623,12 @@ pub(crate) mod tests {
         let at = |o: &str| { let n: Vec<f64> = o[2..].split(' ').map(|t| t.parse().unwrap()).collect(); ((n[1] - oy) / 4.0, n[3] / 4.0) };
         let ops = &lines[0].1;
         let clips: Vec<usize> = ops.iter().enumerate().filter(|(_, o)| o.starts_with('K')).map(|(i, _)| i).collect();
-        assert_eq!(clips.len(), 3, "each band, then across them: {ops:?}");
-        // (the caret, laid out 8.4 to 15.6 down: the second band's 8 spaces up; the same in the first's, cut away)
+        assert_eq!(clips.len(), 4, "each band, the caret, then across them: {ops:?}");
+        // (the caret, laid out 8.4 to 15.6 down: once, its staff's 8 spaces up, in no band)
         let near = |(a, b): (f64, f64), y: f64, h: f64| (a - y).abs() <= 0.3 && (b - h).abs() <= 0.3;
-        assert!(near(at(&ops[clips[2] - 1]), 0.4, 7.2) && near(at(&ops[clips[1] - 1]), 8.4, 7.2), "{ops:?}");
+        assert!(clips[1] == clips[0] + 1 && clips[2] == clips[1] + 1 && near(at(&ops[clips[3] - 1]), 0.4, 7.2), "{ops:?}");
         // (the cursor and the bars: from the staff shown, where it's drawn, 2 spaces down)
-        assert!(near(at(&ops[clips[2] + 1]), 0.0, 8.0) && near(at(&ops[clips[2] + 2]), 1.0, 6.0), "{ops:?}");
+        assert!(near(at(&ops[clips[3] + 1]), 0.0, 8.0) && near(at(&ops[clips[3] + 2]), 1.0, 6.0), "{ops:?}");
     }
 
     #[test]
@@ -631,6 +649,29 @@ pub(crate) mod tests {
         s.ed.set("input", Field::Bool(false)).unwrap();
         let (v, lines) = over(&s, &STILL, 21.0, -1.0);
         assert_eq!((v.get("hint"), glyphs(&lines)), (None, 0));
+    }
+
+    #[test]
+    fn the_note_a_click_would_enter_on_a_grand_staff_spaced_by_hand() {
+        // (the bass brought 4 spaces closer by hand: its band from 9 down, drawn 4 up; the treble's ends at 5)
+        let mut s = Sheet::new();
+        s.lay.staves[0].clef = "treble".into();
+        let (b, ..) = crate::pages::hide_bands(&[0.0, 10.0], 14.0, &|_| false, &|_| 1, &|j| if j == 1 { -4.0 } else { 0.0 }, 0.0, &[]);
+        let bands = b.unwrap().0;
+        assert_eq!((bands[1].y2, bands[2].y1, bands[2].dy), (5.0, 9.0, 4.0));
+        s.pages.systems[0].bands = Some(bands);
+        s.ed.set("input", Field::Bool(true)).unwrap();
+        // (under the treble, its middle C: on its band's edge, still nearer the treble's middle than the bass's)
+        let (v, lines) = over(&s, &STILL, 21.0, 4.9);
+        let ops = &lines[0].1;
+        let heads: Vec<usize> = ops.iter().enumerate().filter(|(_, o)| o.starts_with('E')).map(|(i, _)| i).collect();
+        assert_eq!((v["hint"].as_str(), heads.len()), (Some("C4"), 1), "one head, the treble's, none in the bass's band: {ops:?}");
+        // (drawn where the mouse is, in the line's clip, not its band's)
+        let oy = origin(&s).1;
+        let y: f64 = ops[heads[0]].split(' ').nth(2).unwrap().parse().unwrap();
+        let clip = ops[..heads[0]].iter().rev().find(|o| o.starts_with('K')).unwrap();
+        let k: Vec<f64> = clip[2..].split(' ').map(|t| t.parse().unwrap()).collect();
+        assert!(((y - oy) / 4.0 - 5.0).abs() < 0.3 && k[1] < y - 4.0 && k[1] + k[3] > y + 4.0, "{ops:?}");
     }
 
     #[test]
