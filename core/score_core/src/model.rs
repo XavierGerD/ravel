@@ -585,8 +585,38 @@ struct QNote<'a> {
     src: &'a InNote,
 }
 
+/// a place a value can start at: a 64th's, or a tuplet's (a tick off: TPQ / 7 isn't whole)
+fn on_a_value(t: i64) -> bool {
+    [16, 12, 10, 14, 6, 5, 7].iter().any(|&k| { let r = (t as f64 * k as f64 / TPQ as f64).round() * TPQ as f64 / k as f64; (t as f64 - r).abs() <= 1.0 })
+}
+/// a length that is one value: a value of VALUES, or one of a tuplet's (a tick off)
+fn one_value(d: i64) -> bool {
+    VALUES.iter().any(|&(v, _)| [(1, 1), (2, 3), (4, 6), (4, 5), (4, 7)].iter().any(|&(n, m)| (d * m - v * n).abs() <= m))
+}
+/// a note written as it was entered (each of its pieces, from cut to cut, one value, from a place a value starts
+/// at): it isn't snapped (snap_auto's tolerance is for notes as they were played), its pieces are what they were
+/// given (a quarter tied to a 16th isn't a dotted quarter, nor its tie anywhere else)
+fn as_entered(n: &InNote) -> bool {
+    if n.e <= n.s || !on_a_value(n.s) { return false }
+    let mut cuts: Vec<i64> = n.cuts.iter().copied().filter(|&c| c > n.s && c < n.e).collect();
+    cuts.sort();
+    cuts.dedup();
+    let mut at = n.s;
+    for c in cuts.into_iter().chain([n.e]) {
+        if !one_value(c - at) { return false }
+        at = c;
+    }
+    true
+}
+
 fn quantize<'a>(notes: &[&'a InNote], grid: i64, shift: i64) -> Vec<QNote<'a>> {
     let mut out: Vec<QNote> = notes.iter().map(|n| {
+        if grid <= 0 && as_entered(n) {
+            let mut cuts: Vec<i64> = n.cuts.iter().copied().filter(|&c| c > n.s && c < n.e).collect();
+            cuts.sort();
+            cuts.dedup();
+            return QNote { s: n.s, e: n.e, p: n.p + shift, cuts, src: n };
+        }
         let (s, mut e) = if grid > 0 {
             (idiv(n.s + idiv(grid, 2), grid) * grid, idiv(n.e + idiv(grid, 2), grid) * grid)
         } else {

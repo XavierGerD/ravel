@@ -19,8 +19,9 @@ use crate::undo::TRACKS;
 use crate::writes;
 
 /// a piece of a tied note selected on its own (a notehead of it clicked): its note (the take, its
-/// place), the note's first piece's tick, where the piece starts and ends
-pub(crate) struct Piece { pub take: score_host::Clip, pub index: usize, pub first: f64, pub from: f64, pub to: f64 }
+/// place), the note's first piece's tick, where the piece starts and ends, where each of the note's
+/// pieces starts (as drawn: what the other pieces keep)
+pub(crate) struct Piece { pub take: score_host::Clip, pub index: usize, pub first: f64, pub from: f64, pub to: f64, pub heads: Vec<f64> }
 
 /// what a tempo marking's removal is called
 fn tempo_label(kind: &str) -> &str {
@@ -55,7 +56,7 @@ impl Edits<'_> {
             d.desk.act().ed.change("piece_tick", Field::Nil)?;
             match piece {
                 Some(p) => d.undo("delete notes", |d| d.edit(&[p.take], &[], |h, env, v2| {
-                    edits::delete_piece(h, env, &[p.take], p.index, p.first, p.from, p.to, v2)
+                    edits::delete_piece(h, env, &[p.take], p.index, &p.heads, p.from, p.to, v2)
                 })).map(|_| ()),
                 None => d.delete_selected(true),
             }
@@ -99,7 +100,7 @@ impl Edits<'_> {
         if ticks.len() < 2 { return Ok(None) }
         let end = (self.desk.written_end(take, index as i64)? * TPQ as f64 + 0.5).floor();
         Ok(ticks.iter().enumerate().map(|(k, &from)| (from, ticks.get(k + 1).copied().unwrap_or(end)))
-            .find(|&(from, to)| from <= at && at < to).map(|(from, to)| Piece { take, index, first: ticks[0], from, to }))
+            .find(|&(from, to)| from <= at && at < to).map(|(from, to)| Piece { take, index, first: ticks[0], from, to, heads: ticks.clone() }))
     }
 
     /// The marking selected deleted: a change made there taken away (what was in force before it
