@@ -1654,8 +1654,7 @@ pub unsafe extern "C" fn ScoreCore_EditorPress(json: *const c_char) -> *const c_
 /// what an editor says (messages.rs's ops), its message answered (asks.rs)
 fn say(s: &mut State, op: &serde_json::Value) -> Result<serde_json::Value, String> {
     if op["op"] == "answer" { return score_core::asks::said(&mut desk(s)?, op["yes"] == true, op["held"] == true) }
-    let now = host().and_then(|h| h.now());
-    s.editor().say_call(op, now)
+    s.editor().say_call(op)
 }
 
 /// what the window shows over and around the pages at a frame (above.rs: op its facts)

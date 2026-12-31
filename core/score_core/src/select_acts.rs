@@ -525,7 +525,7 @@ impl Edits<'_> {
         let a = self.desk.act();
         let mut notes: Vec<String> = Vec::new();
         for g in rows.iter().filter_map(|n| a.h.track_guid(a.h.clip_track(takes[n.t])?)) { if !notes.contains(&g) { notes.push(g) } }
-        a.ed.toggle_focus(a.lay, a.ids, notes, a.h.now())
+        a.ed.toggle_focus(a.lay, a.ids, notes)
     }
     /// where the score shows the earliest note selected: its staff (1-based) and tick (none: no note is
     /// selected, or it's one the score doesn't show)

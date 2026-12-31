@@ -522,11 +522,12 @@ fn over_the_score_one_over_another() {
     let got = over_texts(&s, "W");
     assert!(raw.starts_with("K 0.000 94.000 80.000 ") && last.starts_with(&format!("\nK 0.000 0.000 {:.3} 94.000\n", w)) && last.ends_with("U\n")
             && ["Zoom out", "Score", "Layout"].iter().all(|t| got.iter().any(|g| g == t)), "the palette first, kept to its place, the toolbar last, kept to its own: {} {}", &raw[..80], &last[..60]);
-    say(&s, json!({ "op": "notice", "text": "Noticed.", "secs": 60 }));
+    say(&s, json!({ "op": "notice", "text": "Noticed." }));
     s.idle(2);
     let got = over_texts(&s, "W");
-    assert!(in_order(&got, &["Noticed.", "OK", "Zoom: "]) && banner_buttons(&s).iter().map(|b| str_of(&b["id"])).collect::<Vec<_>>() == ["notice_ok"],
-            "a notice with its OK, then the zoom box: {got:?}");
+    assert!(in_order(&got, &["Zoom: ", "Noticed.", "Zoom out"]) && !got.iter().any(|t| t == "OK")
+            && banner_buttons(&s).iter().map(|b| str_of(&b["id"])).all(|id| id.starts_with("toast_")) && banner_buttons(&s).len() == 1,
+            "a toast, no OK, over the zoom box: {got:?}");
     s.tab_menu("score", "Instrument setup");
     s.idle(2);
     s.win(|w| { w.input = Some("6".into()); w.by_hand = true });
@@ -534,16 +535,18 @@ fn over_the_score_one_over_another() {
     say(&s, json!({ "op": "say", "text": "Said." }));
     s.idle(2);
     let got = over_texts(&s, "W");
-    assert!(in_order(&got, &["Zoom: ", "Instrument Setup", "Said.", "Page setup", "Zoom out"]) && !got.iter().any(|t| t == "Noticed."),
-            "Instrument Setup over the notices, a message over it (the notice gone), the dialog over it: {got:?}");
-    let b = banner_buttons(&s);
-    assert_eq!(b.iter().map(|b| str_of(&b["id"])).collect::<Vec<_>>(), ["said_ok"], "the message's OK where it's drawn");
+    assert!(in_order(&got, &["Zoom: ", "Instrument Setup", "Page setup", "Noticed.", "Said.", "Zoom out"]),
+            "Instrument Setup over the zoom, the dialog over it, the toasts over it all: {got:?}");
+    let b: Vec<Value> = banner_buttons(&s).into_iter().filter(|b| str_of(&b["id"]).starts_with("toast_")).collect();
+    assert_eq!(b.len(), 2, "the toasts where they're drawn");
+    let b = vec![b[1].clone()];
     s.dialog(json!({ "op": "close" }));
     s.win(|w| { w.input = None; w.by_hand = false });
     s.click((num(&b[0]["x"]) + num(&b[0]["w"]) / 2.0, num(&b[0]["y"]) + num(&b[0]["h"]) / 2.0));
     s.idle(2);
     let got = over_texts(&s, "W");
-    assert!(banner_buttons(&s).is_empty() && !got.iter().any(|t| t == "Said.") && got.iter().any(|t| t == "Instrument Setup"), "clicked: the message gone, Instrument Setup still open: {got:?}");
+    assert!(banner_buttons(&s).len() == 1 && !got.iter().any(|t| t == "Said.") && got.iter().any(|t| t == "Noticed.") && got.iter().any(|t| t == "Instrument Setup"),
+            "clicked: that toast gone, the other kept, Instrument Setup still open: {got:?}");
     s.keys(&[ESC]);
     s.idle(4);
     let n = s.win(|w| w.called("SetOverlay"));

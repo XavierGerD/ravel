@@ -21,7 +21,7 @@ fn rubato_from_a_take(s: &Session) -> String {
     s.click(mid(0));
     s.click_with(mid(4), LMB | SHIFT);
     s.menu(mid(1), RUBATO);
-    s.win(|w| w.boxes.last().cloned()).or_else(|| s.said()).unwrap_or_default()
+    s.win(|w| w.boxes.last().cloned()).or_else(|| s.notice()).unwrap_or_default()
 }
 fn item_of(s: &Session, t: usize) -> ItemId { s.h.items(s.track(t)).unwrap()[0].id }
 

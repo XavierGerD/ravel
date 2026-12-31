@@ -1,8 +1,9 @@
-//! Messages in a card in the middle of the score (messages.rs, above.rs) until its OK, Enter or Esc (or the next message),
-//! the score usable meanwhile; the text wrapped in it, its own line breaks kept. What a dialog's entry can't be is
-//! said in the dialog itself, kept open to fix (the time signature's, the tempo's and the rit.'s: tempo_edits.rs); the
-//! exports' in the banner; a question's yes (Enter) and Cancel (Esc), clicked or typed (a MIDI profile deleted:
-//! asks.rs, setup.rs); the banner over Instrument Setup, its OK clicked there, not what's under it.
+//! Messages as toasts at the top of the score (messages.rs, above.rs) until clicked or 3 seconds go by, the score
+//! usable meanwhile, its keys its own; a long one a card in the middle until its OK, Enter or Esc, the text wrapped
+//! in it, its own line breaks kept. What a dialog's entry can't be
+//! is said in the dialog itself, kept open to fix (the time signature's, the tempo's and the rit.'s: tempo_edits.rs);
+//! the exports' in a toast; a question's yes (Enter) and Cancel (Esc), clicked or typed (a MIDI profile deleted:
+//! asks.rs, setup.rs), in a card in the middle; a toast over Instrument Setup, clicked there, not what's under it.
 mod common;
 use common::draw::Op;
 use common::*;
@@ -12,6 +13,13 @@ fn two() -> Project { flute(8.0, &[n(0, Q, 72), n(4 * Q, 5 * Q, 79)]).size(900.0
 fn session() -> Session { session_with(two()) }
 fn say(s: &Session, op: Value) { let mut op = op; op["id"] = json!(s.id); call!(ScoreCore_EditorSay, op); s.idle(1) }
 fn said(s: &Session) -> Option<String> { s.st()["said"]["text"].as_str().map(String::from) }
+/// the toasts shown, oldest first
+fn toasts(s: &Session) -> Vec<String> { list(&s.st()["toasts"]).iter().map(str_of).collect() }
+/// the toast saying `text`: its button (toast_<id>)
+fn toast_of(s: &Session, text: &str) -> String {
+    let at = toasts(s).iter().position(|t| t == text).expect(text);
+    str_of(&buttons(s).into_iter().filter(|b| str_of(&b["id"]).starts_with("toast_")).nth(at).expect("its button")["id"])
+}
 fn drawn(s: &Session) -> Vec<String> { s.idle(1); s.texts().into_iter().map(|o| o.s).collect() }
 /// whether a message is drawn, its lines as wrapped one after another
 fn says(d: &[String], text: &str) -> bool { d.join(" ").contains(text) }
@@ -46,21 +54,26 @@ const TIME_SIG: &str = "Write the time signature as two numbers, e.g. 7/8 (the l
 const TRANS: &str = "Enter a whole number of semitones, + up or - down (a B-flat instrument: 2).";
 
 #[test]
-fn a_message_and_its_ok() {
+fn a_message_a_toast() {
     let _one = alone();
     let s = session();
     say(&s, json!({ "op": "say", "text": TIME_SIG }));
     let d = drawn(&s);
-    assert!(says(&d, TIME_SIG) && d.iter().any(|t| t == "OK"), "the message and its OK drawn: {d:?}");
-    assert!(press(&s, "said_ok"), "its OK, the banner's button");
-    let d = drawn(&s);
-    assert!(said(&s).is_none() && !says(&d, TIME_SIG) && !d.iter().any(|t| t == "OK"), "OK clicked: gone");
+    assert!(says(&d, TIME_SIG) && !d.iter().any(|t| t == "OK") && said(&s).is_none(), "the message drawn, no OK, nothing to answer: {d:?}");
+    let first = s.texts().into_iter().find(|o| TIME_SIG.starts_with(&o.s) && !o.s.is_empty()).unwrap();
+    assert!(first.y > 94.0 && first.y < 94.0 + 40.0, "at the top of the score, under the toolbar: {}", first.y);
+    let id = toast_of(&s, TIME_SIG);
+    assert!(press(&s, &id), "clicked");
+    assert!(toasts(&s).is_empty() && !says(&drawn(&s), TIME_SIG), "clicked: gone");
     s.type_in("7/8");
     bar_item(&s, "Time signature at bar 1>Other...");
-    assert!(s.h.tempo_marker(0).is_some_and(|m| (m.num, m.den) == (7, 8)) && said(&s).is_none(), "the score's clicks as before");
+    assert!(s.h.tempo_marker(0).is_some_and(|m| (m.num, m.den) == (7, 8)), "the score's clicks as before");
     say(&s, json!({ "op": "say", "text": TIME_SIG }));
-    s.keys(&[ENTER]);
-    assert!(said(&s).is_none() && !says(&drawn(&s), TIME_SIG), "Enter: gone");
+    s.idle(10);
+    assert_eq!(toasts(&s), [TIME_SIG], "kept a while");
+    s.win(|w| w.now += 3.1);
+    s.idle(1);
+    assert!(toasts(&s).is_empty() && !says(&drawn(&s), TIME_SIG), "gone after 3 seconds");
 }
 
 #[test]
@@ -71,15 +84,13 @@ fn esc_the_next_message_and_the_score_under_it() {
     say(&s, json!({ "op": "say", "text": "One." }));
     say(&s, json!({ "op": "say", "text": "Two." }));
     let d = drawn(&s);
-    assert!(said(&s).as_deref() == Some("Two.") && d.iter().any(|t| t == "Two.") && !d.iter().any(|t| t == "One."), "the next message in the place of the one shown");
+    let at = |t: &str| d.iter().position(|x| x == t);
+    assert!(toasts(&s) == ["One.", "Two."] && at("One.").is_some() && at("Two.") > at("One."), "one under another: {d:?}");
     let selected = |s: &Session| s.notes().iter().any(|n| n.sel);
     s.keys(&[ESC]);
-    assert!(said(&s).is_none() && selected(&s), "Esc: the message gone, the note still selected");
-    s.keys(&[ESC]);
-    assert!(!selected(&s), "the next Esc deselects");
-    say(&s, json!({ "op": "say", "text": "Still here." }));
+    assert!(!selected(&s) && toasts(&s).len() == 2, "Esc the score's: deselected, the toasts kept");
     s.click(s.heads()[1]);
-    assert!(selected(&s) && said(&s).as_deref() == Some("Still here."), "a note clicked under a message: selected, the message kept");
+    assert!(selected(&s) && toasts(&s).len() == 2, "a note clicked under them: selected, the toasts kept");
 }
 
 #[test]
@@ -92,11 +103,14 @@ fn a_long_message_wrapped() {
     let ops = s.texts();
     // (its lines: under the toolbar, a few words each)
     let lines: Vec<&Op> = ops.iter().filter(|o| o.y > 94.0 && o.s.contains(' ') && long.contains(&o.s)).collect();
-    let ok = ops.iter().find(|o| o.s == "OK").expect("its OK");
+    let ok = ops.iter().find(|o| o.s == "OK").expect("its OK: a long one a card");
     let last = lines.last().expect("its lines");
     assert!(lines.len() >= 2 && lines.iter().map(|o| o.s.as_str()).collect::<Vec<_>>().join(" ") == long && lines.iter().all(|o| o.x == lines[0].x && o.x + o.w <= 560.0)
             && ok.x + ok.w <= 560.0 && ok.y > last.y, "every word drawn, within the window, its OK at its foot: {:?}", lines.iter().map(|o| (&o.s, o.x, o.y)).collect::<Vec<_>>());
     assert!(lines[0].x > 80.0 && lines[0].y > 94.0 + 100.0 && ok.y < 700.0 - 100.0, "in the middle, not under the toolbar's left: {} {} {}", lines[0].x, lines[0].y, ok.y);
+    assert!(toasts(&s).is_empty() && said(&s).as_deref() == Some(long));
+    s.keys(&[ENTER]);
+    assert!(said(&s).is_none(), "Enter: gone");
     say(&s, json!({ "op": "say", "text": "A path\n\nThis file already exists." }));
     let d = drawn(&s);
     let at = |t: &str| d.iter().position(|x| x == t);
@@ -163,33 +177,25 @@ fn over_instrument_setup() {
     assert!(s.track_data(0, "transposition").is_empty() && s.undo().len() == steps && said(&s).is_none(), "nothing set");
     say(&s, json!({ "op": "say", "text": TRANS }));
     let order: Vec<String> = drawn(&s).into_iter().filter_map(|t| match t.as_str() {
-        "Instrument Setup" | "OK" => Some(t),
+        "Instrument Setup" => Some(t),
         _ if t.contains(' ') && TRANS.contains(t.as_str()) => Some(TRANS.to_string()),
         _ => None,
     }).collect();
     let at = |t: &str| order.iter().position(|x| x == t);
-    assert!(at("Instrument Setup").is_some() && at(TRANS) > at("Instrument Setup") && order.last().map(String::as_str) == Some("OK"), "the banner over the setup, with its OK: {order:?}");
+    assert!(at("Instrument Setup").is_some() && at(TRANS) > at("Instrument Setup"), "the toast over the setup: {order:?}");
     s.win(|w| { w.last_menu.clear(); w.last_input = None });
-    assert!(press(&s, "said_ok"));
-    assert!(said(&s).is_none() && !s.st()["setup"].is_null() && s.win(|w| w.last_menu.is_empty() && w.last_input.is_none()) && !says(&drawn(&s), TRANS),
-            "its OK clicked: gone, the setup still open, nothing under it clicked");
+    let id = toast_of(&s, TRANS);
+    assert!(press(&s, &id));
+    assert!(toasts(&s).is_empty() && !s.st()["setup"].is_null() && s.win(|w| w.last_menu.is_empty() && w.last_input.is_none()) && !says(&drawn(&s), TRANS),
+            "clicked: gone, the setup still open, nothing under it clicked");
     say(&s, json!({ "op": "say", "text": "Kept." }));
     let cell = list(&s.st()["setup"]["cells"]).into_iter().find(|c| c["col"] == "clef").expect("a clef cell");
     s.win(|w| w.last_menu.clear());
     s.click((num(&cell["x"]) + num(&cell["w"]) / 2.0, num(&cell["y"]) + num(&cell["h"]) / 2.0));
     let text = s.win(|w| w.last_menu.clone());
-    assert!(text.contains("Treble") && said(&s).as_deref() == Some("Kept."), "a setting clicked under a message: its menu, the message kept: {text}");
-    s.keys(&[ENTER]);
+    assert!(text.contains("Treble") && toasts(&s) == ["Kept."], "a setting clicked under a toast: its menu, the toast kept: {text}");
     s.keys(&[ESC]);
-    assert!(s.st()["setup"].is_null(), "then Esc closes the setup");
-    setup_open(&s);
-    for k in [ENTER, ESC] {
-        say(&s, json!({ "op": "say", "text": TRANS }));
-        s.keys(&[k]);
-        assert!(said(&s).is_none() && !s.st()["setup"].is_null(), "{k}: the message first, the setup kept");
-    }
-    s.keys(&[ESC]);
-    assert!(s.st()["setup"].is_null());
+    assert!(s.st()["setup"].is_null() && toasts(&s) == ["Kept."], "Esc the setup's: closed");
 }
 
 #[test]
@@ -215,13 +221,12 @@ fn the_export_s() {
     s.type_in("");
     s.tab_menu("score", "Export...");
     s.keys(&[ENTER]);
-    assert_eq!(said(&s).as_deref(), Some("Give a file to export to."));
-    s.keys(&[ENTER]);
+    assert_eq!(s.notice().as_deref(), Some("Give a file to export to."));
     let gone = folder("banner-export").join("no such folder").join("Score");
     s.type_in(&gone.display().to_string());
     s.tab_menu("score", "Export...");
     s.keys(&[ENTER]);
-    let t = said(&s).unwrap_or_default();
+    let t = s.notice().unwrap_or_default();
     assert!(t.starts_with("Export failed: ") && t.contains("Score.svg"), "a file that can't be written: {t}");
 }
 
@@ -230,15 +235,13 @@ fn the_rubato_help() {
     let _one = alone();
     let s = session();
     bar_item(&s, "Tempo (rit., accel., a tempo...)>Rubato from a recorded take (its item selected in REAPER)");
-    let t = said(&s).unwrap_or_default();
+    let t = s.notice().unwrap_or_default();
     assert!(t.starts_with("No item is selected in REAPER.\n\nRubato from a recorded take gives") && t.contains("Record yourself playing"), "why, then how it goes: {t}");
     let w = s.win(|w| w.w);
-    let lines: Vec<Op> = s.texts().into_iter().filter(|o| !o.s.is_empty() && o.s != "OK" && t.contains(&o.s) && (94.0..400.0).contains(&o.y)).collect();
+    let lines: Vec<Op> = s.texts().into_iter().filter(|o| !o.s.is_empty() && t.contains(&o.s) && (94.0..400.0).contains(&o.y)).collect();
     assert!(lines.len() >= 6 && lines.iter().all(|o| o.x + o.w <= w) && lines.iter().any(|o| o.s.starts_with("1. Record yourself")) && lines.iter().any(|o| o.s.starts_with("2. Select")),
             "wrapped within the window, a line to each of its steps: {:?}", lines.iter().map(|o| &o.s).collect::<Vec<_>>());
-    s.keys(&[ENTER]);
-    assert!(said(&s).is_none());
     bar_item(&s, "Tempo (rit., accel., a tempo...)>Record rubato (play these bars on your keyboard)");
-    let t = said(&s).unwrap_or_default();
+    let t = s.notice().unwrap_or_default();
     assert!(t.starts_with("These bars have fewer than two notes to follow.\n\nRecord rubato gives") && s.st()["rubato"].is_null(), "{t}");
 }

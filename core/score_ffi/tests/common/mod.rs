@@ -675,7 +675,12 @@ impl Session {
         let (v, kind) = match v { Value::Null => (0.0, 0), Value::Bool(b) => (b as i32 as f64, 2), n => (n.as_f64().unwrap(), 1) };
         assert_ne!(unsafe { score_ffi::ScoreCore_EditorSet(c(k).as_ptr(), v, kind, self.id as c_int) }, 0, "{k}");
     }
-    pub fn notice(&self) -> Option<String> { self.st()["notice"]["text"].as_str().map(String::from) }
+    /// what was said that needs no answer (messages.rs): a long one's card (its OK alone), else the newest toast
+    pub fn notice(&self) -> Option<String> {
+        let st = self.st();
+        if st["said"].is_object() && st["said"]["yes"].is_null() { return st["said"]["text"].as_str().map(String::from) }
+        st["toasts"].as_array().and_then(|t| t.last()).and_then(Value::as_str).map(String::from)
+    }
     pub fn message(&self) -> Option<String> { self.st()["message"].as_str().map(String::from) }
     pub fn said(&self) -> Option<String> { self.st()["said"]["text"].as_str().map(String::from) }
     pub fn layout(&self) -> Value { self.front(); call!(ScoreCore_Layout) }

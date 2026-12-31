@@ -344,7 +344,7 @@ fn exported_subsets() {
     assert_eq!(s.notice().as_deref(), Some(format!("Exported: 2 parts: {} ...", to("some - Violas.musicxml")).as_str()), "in the score's order");
     export(&s, json!({ "subset": "chosen", "only": ["Oboe"] }), &format!("{}|svg", to("none")));
     assert!(files("none").is_empty(), "a part that isn't there: nothing");
-    assert_eq!(s.said().as_deref(), Some("Export failed: None of the parts chosen is in the score."));
+    assert_eq!(s.notice().as_deref(), Some("Export failed: None of the parts chosen is in the score."));
 
     assert_eq!(export(&s, json!({ "subset": "all" }), &format!("{}|svg", to("all"))).0, "Export the score and every part as SVG");
     assert_eq!(files("all"), ["all - Cellos.svg", "all - Piano.svg", "all - Violas.svg", "all - Violins I.svg", "all.svg"]);
@@ -399,9 +399,8 @@ fn export_panel() {
     let t = texts(&s);
     assert!(t.iter().any(|x| x == "Parts") && t.iter().any(|x| x == "Violas") && t.iter().any(|x| x == "Check the parts to export."), "{t:?}");
     s.key(ENTER);
-    assert_eq!(s.said().as_deref(), Some("Check the parts to export first."));
+    assert_eq!(s.notice().as_deref(), Some("Check the parts to export first."));
     assert!(!s.st()["export"].is_null() && s.win(|w| w.last_input.is_none()), "kept open, nothing asked");
-    s.say_yes(true);
     s.idle(1);
     s.click(at(&cell(&s, 4, "b")));                // (row 4: the parts, in the score's order; b: Violas, the second)
     s.click(at(&cell(&s, 4, "a")));
