@@ -57,6 +57,26 @@ fn the_voice_buttons() {
     assert!(!s.voice_2(0).iter().any(|n| n.0 == 7680), "V1: back");
 }
 
+fn the_arrows_keep_to_its_voice() {
+    // (voice 2 on the first beat and the third, a gap between: Right goes over it, then, none left, to voice 1)
+    let mut v = quarters(0, &[72, 74, 76, 77]);
+    v.extend([n(0, Q, 65).chan(1), n(2 * Q, 3 * Q, 64).chan(1)]);
+    let s = edit(flute(4.0, &v));
+    let sel = |s: &Session| s.notes().iter().filter(|n| n.sel).map(|n| (n.s, n.p)).collect::<Vec<_>>();
+    let h = s.hit(0, 65);
+    s.click(s.hit_center(&h));
+    s.keys(&[RIGHT]);
+    assert_eq!(sel(&s), [(2 * Q, 64)], "past the gap, in voice 2");
+    s.keys(&[LEFT]);
+    assert_eq!(sel(&s), [(0, 65)], "and back");
+    s.keys(&[RIGHT, RIGHT]);
+    assert_eq!(sel(&s), [(3 * Q, 77)], "none left in voice 2: voice 1's");
+    let h = s.hit(0, 72);
+    s.click(s.hit_center(&h));
+    s.keys(&[RIGHT]);
+    assert_eq!(sel(&s), [(Q, 74)], "voice 1's next");
+}
+
 fn transposed_in_its_voice() {
     let s = edit(scale());
     s.pick(1);

@@ -240,7 +240,8 @@ impl Edits<'_> {
         Ok(())
     }
     /// Left / Right with notes selected: the nearest note before the first of them, or after the last, on
-    /// the same staff (its chord's top one)
+    /// the same staff (its chord's top one), in its voice past any gap in it; none left in that voice that
+    /// way: in any voice
     fn move_selection(&mut self, dir: i64) -> Result<(), String> {
         let takes = self.takes();
         let rows = self.selected(&takes);
@@ -254,12 +255,16 @@ impl Edits<'_> {
             Sel::Grace(si, r, k) => a.staves[*si].ev(*r).graces.as_ref().map_or(0, |g| g[*k].pos),
             _ => 0,
         };
-        let mut best: Option<usize> = None;
+        let voice = |i: usize| { let (si, r) = a.lay.hits[i].ev; a.staves[si].ev(r).voice.unwrap_or(1) };
+        // (the nearest in its voice, and in any)
+        let (mut own, mut any): (Option<usize>, Option<usize>) = (None, None);
         for i in query::notes(a.lay, a.staves, &json!({ "staff": a.lay.hits[cur].staff, "ids": true, "starts": true })) {
             if (tick(i) - tick(cur)) * dir <= 0 { continue }
-            if best.is_none_or(|b| (tick(i) - tick(b)) * dir < 0 || tick(i) == tick(b) && pos(i) > pos(b)) { best = Some(i) }
+            let nearer = |b: Option<usize>| b.is_none_or(|b| (tick(i) - tick(b)) * dir < 0 || tick(i) == tick(b) && pos(i) > pos(b));
+            if nearer(any) { any = Some(i) }
+            if voice(i) == voice(cur) && nearer(own) { own = Some(i) }
         }
-        let Some(best) = best else { return Ok(()) };
+        let Some(best) = own.or(any) else { return Ok(()) };
         let to = tick(best);
         self.pick(&[best], false);
         self.reselected();
