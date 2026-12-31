@@ -178,3 +178,21 @@ fn a_trimmed_item_s_value_and_bar() {
     assert_eq!(kept(&s), "0+4 0-960:60 960-1920:61 1920-2880:62 2880-3840:63 | score 0:60 960:61 1920:62 2880:63",
                "a bar put in where the trimmed item ends: it a bar longer, the bar empty");
 }
+
+/// a note typed far past the score's end: shown once the bars it adds are laid out, not where the score ended
+/// before it (the caret's line found in the layout as it was)
+#[test]
+fn a_note_typed_kept_in_view() {
+    let _one = alone();
+    let s = Session::new(project(vec![track("Violin", vec![item(0.0, 2.0, &[n(0, Q, 60), n(Q, 2 * Q, 62)])])]).size(900.0, 500.0));
+    s.idle(3);
+    for (k, v) in [("input", json!(true)), ("caret", json!(160 * Q)), ("caret_staff", json!(1)), ("dur", json!(Q)), ("dots", json!(0))] { s.set(k, v) }
+    let before = s.placed().systems().len();
+    s.typed("g");
+    assert!(s.placed().systems().len() > before, "the bars up to it laid out on more lines");
+    let hits = s.find(json!({ "staff": 1, "ids": true }));
+    let (x, y) = s.hit_center(hits.last().unwrap());
+    let v = s.view();
+    let at = |k: &str| num(&v[k]);
+    assert!(x > at("gutter") && x < at("w") && y > at("toolbar") && y < at("h"), "the note in view: {x} {y} in {v}");
+}

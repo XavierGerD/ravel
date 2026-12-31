@@ -81,6 +81,9 @@ macro_rules! editor {
             pub press: Option<crate::press_view::Press>,
             /// when the view was last moved by hand (scroll.rs: following waits), by REAPER's clock
             pub hand: Option<f64>,
+            /// a tick to bring into view once the score is laid out after what put it there (scroll.rs's
+            /// reveal: a note entered, the caret after it, the line it's on maybe moved by it)
+            pub reveal: Option<f64>,
             /// the marking the press took hold of, as the layout had it then
             pub held: Option<crate::press_view::Held>,
             /// ...and drags up or down (lifts.rs)
@@ -108,7 +111,7 @@ macro_rules! editor {
         }
         impl Default for Editor {
             fn default() -> Self { Editor { $( $name: $default, )* version: 0, passage: None, mark: None, dialog: None, last_dialog: None, said: None, toasts: vec![], message: None, font_told: false, updated_seen: false, setup: None, export: None, export_choice: Default::default(), shortcuts: None, settings: None, keys: Default::default(), video: None, banner: vec![], recording: None, rubato_result: None, others: Default::default(), radial: None, menu: vec![],
-                                 ribbon_tab: "layout".into(), ribbon: Default::default(), palette_drawn: None, lyric: None, press: None, hand: None, held: None, lift: None, room: None, clip: None, score_key: None, drag: None, staff_extents: Default::default(), focus: None, playing: Default::default(), frame: Default::default() } }
+                                 ribbon_tab: "layout".into(), ribbon: Default::default(), palette_drawn: None, lyric: None, press: None, hand: None, reveal: None, held: None, lift: None, room: None, clip: None, score_key: None, drag: None, staff_extents: Default::default(), focus: None, playing: Default::default(), frame: Default::default() } }
         }
         impl Editor {
             /// the fields' names
