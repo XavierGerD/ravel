@@ -18,7 +18,7 @@ use crate::actions::{int, need, text};
 use crate::core::Core;
 use crate::desk::{Desk, Edits};
 use crate::editor::{Editor, Field, Window};
-use crate::layout::{tick_at, Layout, Sel};
+use crate::layout::{tick_at, Layout, Sel, StaffInfo};
 use crate::model::Staff;
 use crate::note_input;
 use crate::pages::System;
@@ -183,7 +183,30 @@ impl Edits<'_> {
         let at = |k: &str, d: usize| int(op, k).map_or(Some(d), |i| usize::try_from(i).ok()).filter(|&i| i >= 1 && i <= n);
         let (Some(s1), Some(s2)) = (at("s1", 1), at("s2", n)) else { return Ok(()) };
         if !a.shown || bars == 0 { return Ok(()) }
-        a.ed.set_passage(a.lay, (s1, 0), (s2, bars - 1))?;
+        self.select_block((s1, 0), (s2, bars - 1))
+    }
+    /// Select the entire page, the entire system, the instrument's bars (what: page, system,
+    /// instrument): every bar of every staff on the pages, or the lines, the passage is on (as laid
+    /// out now: Focus on staves' own pages; none in a scroll view), else every bar of its instruments.
+    /// Nothing selected: nothing done
+    fn select_around(&mut self, what: &str) -> Result<(), String> {
+        let a = self.desk.act();
+        let Some(r) = a.passage() else { return Ok(()) };
+        let (n, last) = (a.lay.staves.len(), a.lay.measures.len() as i64 - 1);
+        let (from, to) = match what {
+            "instrument" => { let (s1, s2) = instruments_of(&a.lay.staves, r.s1, r.s2); ((s1, 0), (s2, last)) }
+            _ => {
+                let pages = a.pages.filter(|_| a.ed.page);
+                let Some((m1, m2)) = pages.and_then(|pg| lines_around(&pg.systems, r.m1, r.m2, what == "page")) else { return Ok(()) };
+                ((1, m1), (n, m2.min(last)))
+            }
+        };
+        self.select_block(from, to)
+    }
+    /// staff a.0's bar a.1 to staff b.0's bar b.1 as the passage, its notes selected, nothing else
+    fn select_block(&mut self, from: (usize, i64), to: (usize, i64)) -> Result<(), String> {
+        let a = self.desk.act();
+        a.ed.set_passage(a.lay, from, to)?;
         a.ed.select_mark(a.lay, None)?;
         a.ed.change("input", Field::Bool(false))?;
         self.pick_passage()?;
@@ -544,6 +567,7 @@ impl Edits<'_> {
         let on = |d: &mut Self, f: &mut dyn FnMut(&mut Self) -> Result<(), String>| Some(if d.desk.act().shown { f(d).map(|_| false) } else { Ok(false) });
         match act {
             "select_staves" => on(self, &mut |d| d.select_staves(op)),
+            "select_page" | "select_system" | "select_instrument" => on(self, &mut |d| d.select_around(&act["select_".len()..])),
             "filter" => on(self, &mut |d| d.filter(op)),
             "check_passage" => on(self, &mut |d| d.check_passage()),
             "move_passage" => on(self, &mut |d| d.move_passage(need(op, "dir")?, flag(op, "extend"))),
@@ -558,6 +582,35 @@ impl Edits<'_> {
             _ => None,
         }
     }
+}
+
+/// the bars (0-based, first and last) of the lines bars m1 to m2 are on, or of the pages those lines
+/// are on (page). None: no line has them
+pub(crate) fn lines_around(systems: &[System], m1: i64, m2: i64, page: bool) -> Option<(i64, i64)> {
+    let bars = |sy: &System| (sy.m1 as i64 - 1, sy.m2 as i64 - 1);
+    let mut on = systems.iter().filter(|sy| { let (a, b) = bars(sy); a <= m2 && b >= m1 });
+    let first = on.next()?;
+    let last = on.last().unwrap_or(first);
+    let (p1, p2) = (first.page, last.page);
+    let (first, last) = if page {
+        (systems.iter().find(|sy| sy.page == p1)?, systems.iter().rfind(|sy| sy.page == p2)?)
+    } else { (first, last) };
+    Some((bars(first).0, bars(last).1))
+}
+
+/// staves s1 to s2 (1-based) widened to the whole of the instruments they are staves of: a grand
+/// staff's two (one track), a keyboard written as a folder's (its tracks grouped so); a brace the
+/// user put over several instruments doesn't make them one
+pub(crate) fn instruments_of(staves: &[StaffInfo], s1: usize, s2: usize) -> (usize, usize) {
+    fn folder(s: &StaffInfo) -> Option<&str> { s.group.as_deref().filter(|g| g.starts_with("folder:")) }
+    let one = |i: usize, j: usize| {
+        let (x, y) = (&staves[i - 1], &staves[j - 1]);
+        x.track.is_some() && x.track == y.track || folder(x).is_some() && folder(x) == folder(y)
+    };
+    let (mut a, mut b) = (s1.clamp(1, staves.len().max(1)), s2.min(staves.len()));
+    while a > 1 && one(a - 1, a) { a -= 1 }
+    while b >= 1 && b < staves.len() && one(b, b + 1) { b += 1 }
+    (a, b)
 }
 
 /// A left press on the note palette (palette.rs's press; op: the window and the mouse in it), on a score
@@ -646,6 +699,39 @@ pub(crate) mod tests {
         sy.bands = Some(vec![Band { y1: 0.0, y2: 7.0, dy: 0.0 }, Band { y1: 7.0, y2: 14.0, dy: 8.0 }]);
         assert_eq!(line_box(&lay, &staves, &sy, &r, 4.0, win_box(4.0, 3.0, 15.0, 5.0)), (vec![4, 5], vec![]));
         assert!(line_box(&lay, &staves, &sy, &r, 4.0, win_box(4.0, 0.0, 15.0, 2.0)).0.is_empty(), "a hidden staff's: none");
+    }
+
+    #[test]
+    fn the_lines_and_pages_around_bars() {
+        // (bars 1-3 and 4-6 on page 1, 7-8 and 9-12 on page 2; 0-based from here on)
+        let line = |m1, m2, page| System { m1, m2, page, ..System::default() };
+        let lines = [line(1, 3, 1), line(4, 6, 1), line(7, 8, 2), line(9, 12, 2)];
+        let around = |m1, m2, page| lines_around(&lines, m1, m2, page);
+        assert_eq!(around(4, 4, false), Some((3, 5)), "a bar: its line");
+        assert_eq!(around(4, 4, true), Some((0, 5)), "...its page");
+        assert_eq!(around(5, 6, false), Some((3, 7)), "bars across two lines: both");
+        assert_eq!(around(5, 6, true), Some((0, 11)), "...across two pages: both");
+        assert_eq!(around(7, 7, true), Some((6, 11)));
+        assert_eq!(around(11, 11, false), Some((8, 11)), "the last bar");
+        assert_eq!(around(12, 12, false), None, "past the last line");
+        assert_eq!(lines_around(&[], 0, 0, true), None, "no lines");
+    }
+
+    #[test]
+    fn the_instruments_of_staves() {
+        let on = |track: &str, group: Option<&str>| StaffInfo { track: Some(track.into()), group: group.map(String::from), ..StaffInfo::default() };
+        // flute; a piano's grand staff (one track); a harp written as a folder (two tracks); violins I and II under a brace
+        let staves = [on("fl", None), on("pno", None), on("pno", None), on("hp1", Some("folder:harp")), on("hp2", Some("folder:harp")),
+                      on("v1", Some("strings")), on("v2", Some("strings"))];
+        let of = |s1, s2| instruments_of(&staves, s1, s2);
+        assert_eq!(of(1, 1), (1, 1), "a staff of its own");
+        assert_eq!((of(2, 2), of(3, 3)), ((2, 3), (2, 3)), "either staff of a grand staff: both");
+        assert_eq!(of(5, 5), (4, 5), "a folder's: its staves");
+        assert_eq!(of(6, 6), (6, 6), "a brace over instruments: not one");
+        assert_eq!(of(1, 4), (1, 5), "from the first's first staff to the last's last");
+        assert_eq!(of(3, 7), (2, 7));
+        let untracked = [StaffInfo::default(), StaffInfo::default()];
+        assert_eq!(instruments_of(&untracked, 1, 1), (1, 1), "staves with no track: each its own");
     }
 
     #[test]

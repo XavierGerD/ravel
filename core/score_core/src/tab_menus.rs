@@ -52,6 +52,7 @@ pub(crate) fn act_of(item: &str) -> Option<Value> {
         "clear_format" => act("clear"),
         "unhide_staves" => act("show_all_staves"),
         "select_all" => act("select_staves"),
+        "select_page" | "select_system" | "select_instrument" => act(item),
         "close_lanes" => act("close_lanes"),
         "link" => act("link_menu"),
         _ if SETTINGS.iter().any(|s| s.0 == item) => json!({ "act": "setting", "name": item }),
@@ -146,7 +147,13 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
                 f.checked("unhide_staves", a.ed.page && !project::hide_staves(a.h).is_empty());
                 f.grayed("unhide_staves", !a.ed.page || a.ed.focus.is_some());
             }
-            "filter" => for item in ["select_all", "filter_by"] { f.grayed(item, !a.shown) },
+            "filter" => {
+                for item in ["select_all", "filter_by"] { f.grayed(item, !a.shown) }
+                // (the bars selected: their pages and lines as laid out now, none in a scroll view)
+                let bars = a.passage().is_some();
+                f.grayed("select_instrument", !bars);
+                for item in ["select_page", "select_system"] { f.grayed(item, !(bars && a.ed.page && a.pages.is_some())) }
+            }
             "midi" => f.grayed("close_lanes", !a.shown || a.lay.lanes.iter().all(Option::is_none)),
             _ => {}
         }
@@ -209,6 +216,8 @@ mod tests {
         for i in ITEMS.iter().filter(|i| i.kind != Kind::Sub) { assert!(act_of(i.id).is_some(), "{}", i.id) }
         for t in TRANSPORT { assert_eq!(act_of(t), Some(json!({ "act": "own", "run": t }))) }
         for (k, _) in FILTERS { assert_eq!(act_of(&format!("filter_by:{k}")), Some(json!({ "act": "filter", "filter": k }))) }
+        assert_eq!(act_of("select_all"), Some(json!({ "act": "select_staves" })), "the whole score: every staff's every bar");
+        for id in ["select_page", "select_system", "select_instrument"] { assert_eq!(act_of(id), Some(json!({ "act": id }))) }
         assert_eq!(act_of("show_staff:2:3:4"), Some(json!({ "act": "show_staff", "line": 2, "first": 3, "last": 4 })));
         for no in ["show_staff:2:3", "nope", "nope:1", "show_staff", "view"] { assert_eq!(act_of(no), None, "{no}") }
     }

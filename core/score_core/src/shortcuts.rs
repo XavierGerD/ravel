@@ -194,6 +194,12 @@ pub const SHORTCUTS: &[Shortcut] = &[
       "delete_break"),
     // Selection and clipboard
     s("select_all", "Ctrl+A", "Select all", Editing, "Selection and clipboard", &[(ctrl(b'a'), CTRL)], "select_all"),
+    s("select_system", "Ctrl+Shift+A", "Select the entire system", Bars, "Selection and clipboard",
+      &[(ctrl(b'a'), CTRL | SHIFT)], "select_system"),
+    s("select_page", "Ctrl+Alt+A", "Select the entire page", Bars, "Selection and clipboard",
+      &[(ctrl(b'a'), CTRL | ALT)], "select_page"),
+    s("select_instrument", "Ctrl+Alt+Shift+A", "Select every bar of the instrument", Bars, "Selection and clipboard",
+      &[(ctrl(b'a'), CTRL | ALT | SHIFT)], "select_instrument"),
     s("deselect", "Esc", "Deselect", Editing, "Selection and clipboard", &[(27, 0)], "deselect"),
     s("move_selection", "Left, Right", "Select the previous or next note", Notes, "Selection and clipboard",
       &[(KEY_LEFT, 0), (KEY_RIGHT, 0)], "move_selection"),

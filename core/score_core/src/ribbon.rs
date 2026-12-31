@@ -83,7 +83,10 @@ pub const ITEMS: &[Item] = &[
     it("show_staff", "Show a hidden staff", "Show staff", Sub, "layout", "Staves", "eye"),
     it("unhide_staves", "Unhide staves", "Unhide all", Toggle, "layout", "Staves", "list-plus"),
     // Filter
-    key(it("select_all", "Select all", "Select all", Action, "filter", "Filter", "square-dashed")),
+    key(it("select_all", "Select all", "Select all", Action, "filter", "Select", "square-dashed")),
+    key(it("select_page", "Select the entire page", "Page", Action, "filter", "Select", "file-text")),
+    key(it("select_system", "Select the entire system", "System", Action, "filter", "Select", "stretch-horizontal")),
+    key(it("select_instrument", "Select every bar of the instrument", "Instrument", Action, "filter", "Select", "rectangle-horizontal")),
     it("filter_by", "Filter by", "Filter by", Sub, "filter", "Filter", "funnel"),
     // MIDI (while this tab is shown, each instrument's name, with a + before it, opens its lane: over.rs, under.rs)
     it("close_lanes", "Close every MIDI lane", "Close all", Action, "midi", "Lanes", "eye-off"),
@@ -110,6 +113,7 @@ pub const ICONS: &[(&str, char)] = &[
     ("file-input", '\u{e0c5}'),
     ("file-music", '\u{e55e}'),
     ("file-output", '\u{e0c8}'),
+    ("file-text", '\u{e0cc}'),
     ("files", '\u{e0cf}'),
     ("focus", '\u{e29e}'),
     ("funnel", '\u{e0dc}'),
@@ -119,11 +123,13 @@ pub const ICONS: &[(&str, char)] = &[
     ("move-right", '\u{e490}'),
     ("panel-bottom", '\u{e42c}'),
     ("piano", '\u{e561}'),
+    ("rectangle-horizontal", '\u{e376}'),
     ("settings", '\u{e154}'),
     ("replace", '\u{e3db}'),
     ("separator-horizontal", '\u{e1c8}'),
     ("shrink", '\u{e220}'),
     ("square-dashed", '\u{e1cb}'),
+    ("stretch-horizontal", '\u{e27c}'),
     ("type", '\u{e198}'),
     ("upload", '\u{e19e}'),
     ("wand-sparkles", '\u{e357}'),
@@ -174,7 +180,7 @@ const MENUS: &[(&str, &[&str])] = &[
     ("score", &["credits", "setup", "transposed", "bar_numbers", "infer_key", "dictionary", "-", "diff", "push", "pull", "humanize",
                 "-", "import", "export", "export_parts"]),
     ("layout", &["optimize", "fit_page", "make_system", "make_page", "clear_format", "page_setup", "hide_staves", "show_staff"]),
-    ("filter", &["select_all", "-", "filter_by"]),
+    ("filter", &["select_all", "select_page", "select_system", "select_instrument", "-", "filter_by"]),
 ];
 
 pub fn item(id: &str) -> Option<&'static Item> { ITEMS.iter().find(|i| i.id == id) }
@@ -812,9 +818,17 @@ mod tests {
     #[test]
     fn filter_menu_ids() {
         let (text, acts) = shown(&menu("filter", &st(json!({ "items": [] }))).unwrap());
-        assert!(text.starts_with("Select all\tCtrl+A||>Filter by|Dynamics|"));
-        assert_eq!(acts.len(), 1 + FILTERS.len());
-        assert_eq!(acts[1], json!({ "act": "filter", "filter": "dynamics" }));
+        assert!(text.starts_with("Select all\tCtrl+A|Select the entire page\tCtrl+Alt+A|Select the entire system\tCtrl+Shift+A|\
+                                    Select every bar of the instrument\tCtrl+Alt+Shift+A||>Filter by|Dynamics|"), "{text}");
+        assert_eq!(acts.len(), 4 + FILTERS.len());
+        assert_eq!(acts[..4], [json!({ "act": "select_staves" }), json!({ "act": "select_page" }), json!({ "act": "select_system" }), json!({ "act": "select_instrument" })]);
+        assert_eq!(acts[4], json!({ "act": "filter", "filter": "dynamics" }));
+        let (text, _) = shown(&menu("filter", &st(json!({ "items": { "select_page": { "grayed": true }, "select_system": { "grayed": true } } }))).unwrap());
+        assert!(text.contains("|#Select the entire page\tCtrl+Alt+A|#Select the entire system\tCtrl+Shift+A|Select every bar"), "{text}");
+        // (on the ribbon: the four in their group, before Filter by)
+        let (f, s) = frame(json!({ "w": 1400, "tab": "filter" }));
+        let ids: Vec<_> = bar(&f, &s, &MockFonts).boxes.iter().filter_map(|x| match &x.hit { Hit::Item(i) => Some(i.clone()), _ => None }).collect();
+        assert_eq!(ids, ["select_all", "select_page", "select_system", "select_instrument", "filter_by"]);
         assert_eq!(*acts.last().unwrap(), json!({ "act": "filter", "filter": "ornaments" }));
     }
 

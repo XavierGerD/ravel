@@ -86,6 +86,10 @@ fn chain(c: i64, cap: i64, st: &State) -> Value {
     if c == 5 && ed { return act("dynamics_menu", vec![]) }
     if c == 6 && ed { return act("focus", vec![]) }
     if c == 2 && shift && ed { return act("insert_bar", vec![]) }
+    if c == 1 && ctrl && (shift || alt) && ed {   // the bars selected's line (Shift), page (Alt), instruments (both)
+        if !st.bars || st.input { return none() }
+        return act(match (alt, shift) { (false, _) => "select_system", (true, false) => "select_page", _ => "select_instrument" }, vec![]);
+    }
     if c == 1 && ctrl && ed { return act("select_all", vec![]) }
     if c == 7 && ctrl && ed { return act("go_to_bar", vec![]) }
     if c == 3 && ed { return act("copy", vec![]) }
