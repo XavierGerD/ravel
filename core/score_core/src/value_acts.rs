@@ -54,7 +54,7 @@ impl Edits<'_> {
     /// The selected notes given a value: the one being entered, a menu's (dur: it's entered then),
     /// or the first one's own with other dots (dots: "dot" the next of none, one and two,
     /// "single-dot", "double-dot"; a tied note's, the one entered). A piece of a tied note selected on
-    /// its own: that piece alone. In a tuplet, a value of the tuplet's (an 8th of a quintuplet made a
+    /// its own: that piece alone (its own value dotted), the others keeping theirs. In a tuplet, a value of the tuplet's (an 8th of a quintuplet made a
     /// 16th: a 16th of it), unless one is being entered.
     fn set_value(&mut self, op: &Value) -> Result<bool, String> {
         let a = self.desk.act();
@@ -73,12 +73,18 @@ impl Edits<'_> {
         self.guarded(|d| {
             let takes = d.takes();
             let notes = d.selected(&takes);
+            let piece = if notes.is_empty() { None } else { d.piece(&takes)? };
             let heads = d.heads(&takes, &notes[..notes.len().min(1)]).into_values().next().unwrap_or_default();
             let a = d.desk.act();
-            let first = heads.first().map(|&i| { let (si, r) = a.lay.hits[i].ev; a.staves[si].ev(r) });
+            let evs: Vec<_> = heads.iter().map(|&i| { let (si, r) = a.lay.hits[i].ev; a.staves[si].ev(r) }).collect();
+            // (the note's own value: a piece's, when one is selected on its own)
+            let first = match &piece {
+                Some(p) => evs.iter().copied().find(|ev| ev.tick as f64 == p.from),
+                None => evs.first().copied(),
+            };
             if let Some(to) = dots {
                 let next = |now: f64| to.unwrap_or((now + 1.0) % 3.0);
-                let (dur, dots) = match first.filter(|_| heads.len() == 1) {
+                let (dur, dots) = match first.filter(|_| heads.len() == 1 || piece.is_some()) {
                     Some(ev) => (ev.base as f64, next(ev.dots as f64)),
                     None => (a.ed.dur, next(a.ed.dots)),
                 };
@@ -88,9 +94,8 @@ impl Edits<'_> {
             let mut ticks = note_input::entered(a.ed) as f64;
             if let Some(tp) = first.and_then(|ev| ev.tuplet).filter(|_| a.ed.tuplet.is_none()) { ticks = ticks * tp.normal as f64 / tp.num as f64 }
             if notes.is_empty() { return Ok(()) }
-            let piece = d.piece(&takes)?;
             let out = d.undo("note value", |d| match &piece {
-                Some(p) => d.edit(&[p.take], &[], |h, env, v2| edits::piece_duration(h, env, &[p.take], p.index, p.first, p.from, p.to, ticks, v2)),
+                Some(p) => d.edit(&[p.take], &[], |h, env, v2| edits::piece_duration(h, env, &[p.take], p.index, &p.heads, p.from, p.to, ticks, v2)),
                 None => d.edit(&takes, &[], |h, env, v2| edits::set_duration(h, env, &takes, ticks, v2)),
             })?;
             if out.cut > 0 {
@@ -119,10 +124,11 @@ impl Edits<'_> {
             match tie_of(&heads, clicked) {
                 Tie::Off(at) => {
                     let mut own: Vec<Clip> = Vec::new();
-                    let splits: Vec<(usize, usize, f64)> = at.iter().map(|&(i, tick)| {
+                    let splits: Vec<(usize, usize, f64, Vec<f64>)> = at.iter().map(|&(i, tick)| {
                         let take = takes[notes[i].t];
                         let t = own.iter().position(|o| *o == take).unwrap_or_else(|| { own.push(take); own.len() - 1 });
-                        (t, notes[i].index, tick as f64 / TPQ as f64)
+                        let pieces = heads[i].iter().skip(1).map(|h| h.0 as f64 / TPQ as f64).collect();
+                        (t, notes[i].index, tick as f64 / TPQ as f64, pieces)
                     }).collect();
                     d.undo("untie", |d| d.edit(&own, &[], |h, env, _| edits::untie(h, env, &own, &splits)))
                 }

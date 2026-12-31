@@ -922,6 +922,30 @@ fn taken_over(h: &dyn Host, env: &mut dyn Env, maps: &mut WMaps, takes: &[Clip],
     Ok((out, gone))
 }
 
+/// the notes a longer value takes over (taken_over's): gone, a longer one again from where the new value
+/// ends (deleted last, highest index first)
+fn take_over(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], out: &mut Out, over: &mut [Over]) {
+    over.sort_by(|a, b| a.n.t.cmp(&b.n.t).then(b.n.index.cmp(&a.n.index)));
+    for o in over.iter() { env.stage(takes[o.n.t]).delete(o.n.index); }
+    for o in over.iter() {
+        let clip = takes[o.n.t];
+        if o.stop > o.at + notes::tolerance(h, clip) / 2.0 {
+            env.insert(clip, false, false, o.at, o.stop, o.n.chan as i32, o.n.pitch as i32, o.n.vel as i32, true);
+            out.intends.push(Intend::len(o.n.t, note_key(o.at, o.n.pitch, o.n.chan), (o.stop - o.at + 0.5).floor()));
+        }
+    }
+}
+
+/// a written length and where its ties are (ppq from the note's start: cuts as a record keeps them,
+/// whole, none at either end)
+fn tied_len(t: usize, key: String, len: f64, cuts: &[f64]) -> Intend {
+    let len = (len + 0.5).floor();
+    let mut keep: Vec<f64> = cuts.iter().map(|c| (c + 0.5).floor()).filter(|&c| c > 0.0 && c < len - 0.5).collect();
+    keep.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    keep.dedup();
+    Intend { cuts: (!keep.is_empty()).then_some(keep), ..Intend::len(t, key, len) }
+}
+
 /// E.set_duration: the selected notes `ticks` long (a quarter: TPQ); a longer value takes over the
 /// notes after it (taken_over): one ending within it goes, a longer one starts where it ends. A note
 /// playing longer or shorter than written keeps doing so, in proportion. `cut`: how many run into
@@ -956,17 +980,7 @@ pub fn set_duration(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], ticks: f64,
         let e = env.stage(clip).notes.get(n.index).map_or(0.0, |x| x.e);
         if !fit_item(h, takes, &mut out, n.t, (n.s + written).max(e))? { out.cut += 1 }
     }
-    // the notes taken over: gone, a longer one again from where the new value ends (deleted last,
-    // highest index first)
-    over.sort_by(|a, b| a.n.t.cmp(&b.n.t).then(b.n.index.cmp(&a.n.index)));
-    for o in &over { env.stage(takes[o.n.t]).delete(o.n.index); }
-    for o in &over {
-        let clip = takes[o.n.t];
-        if o.stop > o.at + notes::tolerance(h, clip) / 2.0 {
-            env.insert(clip, false, false, o.at, o.stop, o.n.chan as i32, o.n.pitch as i32, o.n.vel as i32, true);
-            out.intends.push(Intend::len(o.n.t, note_key(o.at, o.n.pitch, o.n.chan), (o.stop - o.at + 0.5).floor()));
-        }
-    }
+    take_over(h, env, takes, &mut out, &mut over);
     sort_takes(env, takes, &notes);
     maps.save(h, env)?;
     Ok(out)
@@ -1064,26 +1078,34 @@ pub fn tie(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], sel: usize, hold: Op
     Ok(out)
 }
 
-/// E.untie: notes split in two where their first tie is ((take, index, QN) each); the first part
-/// keeps the selection
-pub fn untie(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], splits: &[(usize, usize, f64)]) -> Result<Out, String> {
+/// E.untie: notes split in two at a tie ((take, index, QN, and where each of its pieces starts, QN)
+/// each); the first part keeps the selection. Both keep the other ties where they were: each piece
+/// the value it was.
+pub fn untie(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], splits: &[(usize, usize, f64, Vec<f64>)]) -> Result<Out, String> {
+    let mut out = Out::default();
     let mut maps = WMaps::default();
     let mut touched = Vec::new();
-    for &(t, index, at_qn) in splits {
+    for (t, index, at_qn, heads) in splits {
+        let (t, index, at_qn) = (*t, *index, *at_qn);
         let clip = *takes.get(t).ok_or("edits: no take to untie in")?;
         let x = env.stage(clip).notes.get(index).cloned().ok_or("edits: no note to untie")?;
         let n = found(t, index, &x, 0);                        // (no channel: the Lua's has none)
         let stop = x.s + written_of(maps.get(h, env, clip), &n);
         let at = ppq_of(h, clip, at_qn)?;
         if at > x.s + 0.5 && at < stop - 0.5 {
+            let mut cuts = Vec::new();
+            for &q in heads { cuts.push(ppq_of(h, clip, q)?) }
+            let (before, after): (Vec<f64>, Vec<f64>) = cuts.into_iter().partition(|&c| c < at);
             played(h, env, &mut maps, clip, &n, at - x.s, None);
+            out.intends.push(tied_len(t, note_key(x.s, n.pitch, x.chan as i64), at - x.s, &before.iter().map(|c| c - x.s).collect::<Vec<_>>()));
             env.insert(clip, false, false, at, stop, x.chan, x.pitch, x.vel, true);
+            out.intends.push(tied_len(t, note_key(at, n.pitch, x.chan as i64), stop - at, &after.iter().map(|c| c - at).collect::<Vec<_>>()));
             touched.push(n);
         }
     }
     sort_takes(env, takes, &touched);
     maps.save(h, env)?;
-    Ok(Out::default())
+    Ok(out)
 }
 
 /// a tied note's notehead (edit.lua's piece_note): the note (the edit's one take, at `index`) and
@@ -1094,30 +1116,59 @@ fn piece_note(h: &dyn Host, env: &mut dyn Env, clip: Clip, index: usize) -> Resu
     Ok((found(0, index, &x, x.chan as i64), q0))
 }
 
-/// E.set_piece_duration: a piece of a tied note (from `from` to `to`, score ticks; the note's
-/// first at `first`) gets the value `ticks`: the last one ends the note there; an earlier one made
-/// shorter unties the note after it (a rest, then the rest of the tie where it was); made longer,
-/// the note holds at least that long
+/// a tied note's pieces as they're drawn (`heads`: where each starts, score ticks, the first the note's),
+/// those starting after tick `a` and before `b`, as cuts of a part of it starting at ppq `s`
+fn heads_as_cuts(heads: &[f64], a: f64, b: f64, s: f64, ppq_at: &dyn Fn(f64) -> Result<f64, String>) -> Result<Vec<f64>, String> {
+    let mut out = Vec::new();
+    for &t in heads.iter().filter(|&&t| t > a + 0.5 && t < b - 0.5) { out.push(ppq_at(t)? - s) }
+    Ok(out)
+}
+
+/// E.set_piece_duration: a piece of a tied note (from `from` to `to`, score ticks; `heads`, where
+/// each of its pieces starts) gets the value `ticks`, and the note's other pieces keep theirs: never
+/// a value the note's new length is written as by itself. The last one ends the note there; an
+/// earlier one made shorter unties the note after it (a rest, then the rest of the tie where it
+/// was); made longer, it takes over the pieces after it as a longer value takes over the notes after
+/// it (one ending within it goes, a longer one starts where it ends), and past the note's end the
+/// notes after it.
 #[allow(clippy::too_many_arguments)]
-pub fn piece_duration(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], index: usize, first: f64, from: f64, to: f64, ticks: f64, chan2: bool) -> Result<Out, String> {
+pub fn piece_duration(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], index: usize, heads: &[f64], from: f64, to: f64, ticks: f64, chan2: bool) -> Result<Out, String> {
     let clip = *takes.first().ok_or("edits: no take")?;
+    let first = *heads.first().ok_or("edits: no piece")?;
     let mut out = Out::default();
     let mut maps = WMaps::default();
     maps.get(h, env, clip);
-    let (n, q0) = piece_note(h, env, clip, index)?;
+    let (mut n, q0) = piece_note(h, env, clip, index)?;
     let ppq_at = |tick: f64| ppq_of(h, clip, q0 + (tick - first) / TPQ);
     let stop = n.s + written_of(maps.get(h, env, clip), &n);
-    let (split, mut new_end) = (ppq_at(to)?, ppq_at(from + ticks)?);
-    if split < stop - 0.5 {                                   // an earlier piece
-        if new_end < split - 0.5 {
-            env.insert(clip, false, false, split, stop, n.chan as i32, n.pitch as i32, n.vel as i32, true);
-        } else {
-            new_end = new_end.max(stop);
+    let (split, end) = (ppq_at(to)?, ppq_at(from + ticks)?);
+    let mut cuts = heads_as_cuts(heads, first, from + 1.0, n.s, &ppq_at)?;   // (the pieces before it, and its own start)
+    let mut rest = None;
+    let new_end = if split < stop - 0.5 && end < split - 0.5 {
+        rest = Some((split, heads_as_cuts(heads, to, f64::INFINITY, split, &ppq_at)?));
+        end
+    } else {
+        let new_end = if split < stop - 0.5 { end.max(stop) } else { end };
+        if end < new_end - 0.5 { cuts.push(end - n.s) }
+        for &t in heads.iter().filter(|&&t| t > from + 0.5) {
+            let c = ppq_at(t)?;
+            if c > end + 0.5 { cuts.push(c - n.s) }
         }
+        new_end
+    };
+    let mut over = Vec::new();
+    if new_end > stop + notes::tolerance(h, clip) / 2.0 {
+        n.qs = q0;
+        over = taken_over(h, env, &mut maps, takes, std::slice::from_ref(&n), from + ticks - first)?.0;
     }
     let factor = length_factor(h, env, clip, n.s, chan2);
     played(h, env, &mut maps, clip, &n, new_end - n.s, factor);
-    out.intends.push(Intend::len(0, note_key(n.s, n.pitch, n.chan), (new_end - n.s + 0.5).floor()));
+    out.intends.push(tied_len(0, note_key(n.s, n.pitch, n.chan), new_end - n.s, &cuts));
+    take_over(h, env, takes, &mut out, &mut over);
+    if let Some((at, rest)) = rest {
+        env.insert(clip, false, false, at, stop, n.chan as i32, n.pitch as i32, n.vel as i32, true);
+        out.intends.push(tied_len(0, note_key(at, n.pitch, n.chan), stop - at, &rest));
+    }
     if !fit_item(h, takes, &mut out, 0, new_end)? { out.cut = 1 }
     env.sort(clip);
     maps.save(h, env)?;
@@ -1125,10 +1176,12 @@ pub fn piece_duration(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], index: us
 }
 
 /// E.delete_piece: a piece of a tied note deleted (a rest in its place): the note ends where it
-/// starts, the rest of the tie after it stays where it was, as a note of its own
+/// starts, the rest of the tie after it stays where it was, as a note of its own; the other pieces
+/// keep their values
 #[allow(clippy::too_many_arguments)]
-pub fn delete_piece(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], index: usize, first: f64, from: f64, to: f64, chan2: bool) -> Result<Out, String> {
+pub fn delete_piece(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], index: usize, heads: &[f64], from: f64, to: f64, chan2: bool) -> Result<Out, String> {
     let clip = *takes.first().ok_or("edits: no take")?;
+    let first = *heads.first().ok_or("edits: no piece")?;
     let mut out = Out::default();
     let mut maps = WMaps::default();
     maps.get(h, env, clip);
@@ -1141,10 +1194,13 @@ pub fn delete_piece(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], index: usiz
         let end = ppq_at(from)?;
         let factor = length_factor(h, env, clip, n.s, chan2);
         played(h, env, &mut maps, clip, &n, end - n.s, factor);
-        out.intends.push(Intend::len(0, note_key(n.s, n.pitch, n.chan), (end - n.s + 0.5).floor()));
+        out.intends.push(tied_len(0, note_key(n.s, n.pitch, n.chan), end - n.s, &heads_as_cuts(heads, first, from, n.s, &ppq_at)?));
         env.stage(clip).set(n.index, Some(false), None, None, None, None, None, None, true);
     }
-    if split < stop - 0.5 { env.insert(clip, false, false, split, stop, n.chan as i32, n.pitch as i32, n.vel as i32, true) }
+    if split < stop - 0.5 {
+        env.insert(clip, false, false, split, stop, n.chan as i32, n.pitch as i32, n.vel as i32, true);
+        out.intends.push(tied_len(0, note_key(split, n.pitch, n.chan), stop - split, &heads_as_cuts(heads, to, f64::INFINITY, split, &ppq_at)?));
+    }
     env.sort(clip);
     maps.save(h, env)?;
     Ok(out)
