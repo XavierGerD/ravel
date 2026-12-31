@@ -15,7 +15,7 @@ case "${1:-}" in
     --no-build) ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
 esac
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$host/Cargo.toml" | head -1)
+version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' "$repo/Cargo.toml")    # (the workspace's: Ravel's one version)
 name="Ravel-$version-Linux-$(uname -m)"
 
 work=$(mktemp -d)

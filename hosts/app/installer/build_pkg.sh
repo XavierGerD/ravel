@@ -13,7 +13,7 @@ case "${1:-}" in
     --no-build) ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
 esac
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$host/Cargo.toml" | head -1)
+version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' "$host/../../Cargo.toml")    # (the workspace's: Ravel's one version)
 [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ] ||
     { echo "the app in build is another version than $version: leave out --no-build" >&2; exit 1; }
 archs=" $(lipo -archs "$app/Contents/MacOS/Ravel") "
