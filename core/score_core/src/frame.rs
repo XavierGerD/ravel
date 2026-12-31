@@ -325,9 +325,18 @@ impl Step<'_> {
         for chord in a.live.steps(a.h, on) {
             let r = act(self.desk, &json!({ "act": "played", "pitches": chord }))?;
             self.look()?;
-            if let Some(to) = r.get("to") { self.scroll("show", json!({ "tick": to }))? }
+            if let Some(to) = r.get("to") { self.scroll("reveal", json!({ "tick": to }))? }
         }
         Ok(())
+    }
+
+    /// the tick an act left to keep in view (scroll.rs's reveal) shown, once the score is laid out after it: not
+    /// while it's still to be read again (an edit since, the look given up for a repair)
+    fn reveal(&mut self) -> Result<(), String> {
+        let ed = &mut *self.desk.act().ed;
+        if ed.frame.sig.is_none() { return Ok(()) }
+        let Some(tick) = ed.reveal.take() else { return Ok(()) };
+        self.scroll("show", json!({ "tick": tick }))
     }
 
     /// while playing with whole bars selected (the box, not some notes), their instruments soloed; paused or
@@ -388,6 +397,7 @@ impl Step<'_> {
             self.scroll("zoom", json!({ "by": pinch, "mouse": { "x": self.num("mx"), "y": self.num("my") } }))?;
         }
         self.step_input()?;
+        self.reveal()?;
         self.hear()?;
         self.solo()?;
         let a = self.desk.act();

@@ -1,9 +1,11 @@
 //! The view's scroll and zoom, made on the editor's state (editor.rs): the play position followed while
-//! playing, the play or edit cursor shown on open, a tick kept in view (note input's caret...), the scroll
-//! kept within the pages, the zoom about the mouse or the view's middle, the view as it was moved in the
-//! native one. The script gives its window alone (editor::Window: its size, where the score's area starts,
-//! its density); the pages, a tick's line, the play position and the clock are asked here. (Was follow.rs,
-//! which decided from what the script worked out: PV.follow_view, PV.follow_fact, PV.system_rect...)
+//! playing, the play or edit cursor shown on open, a tick kept in view (note input's caret...), once the
+//! score is laid out again after what put it there (frame.rs: a note entered can move its bar to another
+//! line, another page), the scroll kept within the pages, the zoom about the mouse or the view's middle,
+//! the view as it was moved in the native one. The script gives its window alone (editor::Window: its size,
+//! where the score's area starts, its density); the pages, a tick's line, the play position and the clock
+//! are asked here. (Was follow.rs, which decided from what the script worked out: PV.follow_view,
+//! PV.follow_fact, PV.system_rect...)
 //!
 //! Following brings the line playing into view, just as far as it takes. It waits while the view is being
 //! moved by hand (it took the view back each frame, the two fighting: a flicker): a pan drag held (the
@@ -59,12 +61,21 @@ fn into(a: f64, n: f64, lo: f64, hi: f64) -> f64 {
     lmin(a - lo, a + n - hi)
 }
 
-/// the line showing a tick brought into view
-fn show(ed: &mut Editor, win: &Window, lay: &Layout, pages: &Pages, tick: f64) -> Result<(), String> {
+/// how far either side of a tick is kept in view with it, when its line is wider than the view (spaces)
+const ROOM: f64 = 6.0;
+
+/// the line showing a tick brought into view; exact: across, where the tick is on it when the line is wider
+/// than the view (a note entered at its far end)
+fn show(ed: &mut Editor, win: &Window, lay: &Layout, pages: &Pages, tick: f64, exact: bool) -> Result<(), String> {
     let x = x_at(&lay.timemap, tick);
     let Some(sy) = pages.systems.iter().find(|s| x < s.xb).or(pages.systems.last()) else { return Ok(()) };
     let r = ed.line_rect(win, lay, sy);
-    let sx = ed.scroll_x + into(r.x, r.w, win.gutter + win.pad, win.w - win.pad);
+    let (lo, hi) = (win.gutter + win.pad, win.w - win.pad);
+    let (a, n) = if exact && r.w > hi - lo {
+        let room = lmin(ROOM * ed.sp, (hi - lo) / 2.0);
+        (r.ox + x.clamp(sy.xa, sy.xb) * ed.sp - room, 2.0 * room)
+    } else { (r.x, r.w) };
+    let sx = ed.scroll_x + into(a, n, lo, hi);
     let sy = ed.scroll_y + into(r.y, r.h, win.toolbar + win.pad, win.h - win.pad);
     to(ed, Some(win), sx, sy)
 }
@@ -76,7 +87,8 @@ fn tick(h: &dyn Host, t: Option<f64>) -> Option<f64> { h.time_qn(t?).map(|q| q *
 /// - play (each frame; cap the mouse's buttons, panning: the native view's being dragged, radial: the radial
 ///   menu open): the play position followed, when following is on
 /// - cursor (on open): the play position, else the edit cursor, shown
-/// - show (tick): a tick kept in view
+/// - show (tick): a tick kept in view (where it is on its line, when the line's wider than the view)
+/// - reveal (tick): ...once the score is laid out after what was just done (frame.rs's end: `reveal`)
 /// - clamp: the scroll kept within the pages (the window or the score changed)
 /// - zoom (dir: a step in, 1, or out, -1; or by: a factor; mouse: { x, y }, kept where it is when it's over
 ///   the score, else the view's middle)
@@ -88,6 +100,7 @@ pub fn run(op: &Value, ed: &mut Editor, h: &dyn Host, lay: &Layout, pages: Optio
     let win = Window::of(op.get("view").unwrap_or(&Value::Null), pages)?;
     let playing = || h.play_state().unwrap_or(0) & 1 == 1;
     if name == "clamp" { return clamp(ed, win.as_ref()) }
+    if name == "reveal" { ed.reveal = Some(need("tick")?); return Ok(()) }
     if name == "moved" {
         let (x, y, sp) = (need("x")?, need("y")?, need("sp")?);
         by_hand(ed, h);
@@ -120,7 +133,7 @@ pub fn run(op: &Value, ed: &mut Editor, h: &dyn Host, lay: &Layout, pages: Optio
         }
         other => return Err(format!("view: no op {other:?}")),
     };
-    to_show.map_or(Ok(()), |t| show(ed, &win, lay, pages, t))
+    to_show.map_or(Ok(()), |t| show(ed, &win, lay, pages, t, name == "show"))
 }
 
 #[cfg(test)]

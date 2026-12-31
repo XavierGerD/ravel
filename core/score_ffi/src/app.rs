@@ -340,14 +340,14 @@ impl App {
         let r = self.core(|s| asks::act(&mut desk(s)?, &facts))?;
         self.acted(r, name, t)
     }
-    /// what an act's answer leaves to do: the score laid out within it taken, a tick kept in view, something
-    /// done here (run), a menu to pick from at the mouse
+    /// what an act's answer leaves to do: the score laid out within it taken, a tick kept in view (at the frame's
+    /// end, once what it did is laid out: frame.rs's reveal), something done here (run), a menu to pick from at the mouse
     fn acted(&mut self, r: Value, name: &str, t: Instant) -> R<Value> {
         if on(&r["edited"]) {
             self.slow.took(&format!("edit: {}", r["did"].as_str().unwrap_or(name)), t);
             if on(&r["laid"]) { self.tick("look", json!({}))?; }
         }
-        if on(&r["to"]) { self.scroll("show", json!({ "tick": r["to"] }))? }
+        if on(&r["to"]) { self.scroll("reveal", json!({ "tick": r["to"] }))? }
         if let Some(run) = r["run"].as_str() { self.run(run, &r["on"])? }
         if on(&r["pick"]) {
             let picked = self.menu(self.win.mx, self.win.my, r["pick"]["menu"].as_str().unwrap_or(""));
