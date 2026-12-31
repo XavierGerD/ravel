@@ -141,9 +141,8 @@ To add a key signature:
 To take a key change out, choose *Remove this key change* from the same menu. A bar's right-click menu has the same
 choices, under *Key signature at bar 1* for the first bar.
 
-You can also right-click a barline to set either signature for the bar after it. To work out the keys from the notes,
-click *Infer key* on the Score tab. An instrument can have its own key, too. Right-click its name and choose *Key
-signature*.
+You can also right-click a barline to set either signature for the bar after it. An instrument can have its own key,
+too. Right-click its name and choose *Key signature*.
 
 ![The score in 3/4 and G major](images/signatures.png)
 
