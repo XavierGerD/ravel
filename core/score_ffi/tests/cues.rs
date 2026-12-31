@@ -86,7 +86,7 @@ fn cue_notes() {
     assert!(multi[1..3] == [0, 0] && multi[4] == 4, "...its bars not in a multi-bar rest, the empty ones after the entrance still one: {multi:?}");
 
     let (offered, _) = page_setup(&s, None);
-    assert!(offered.ends_with("|0.5"), "Page setup: the cue notes' size, 0.5 unless set: {offered}");
+    assert!(offered.ends_with("|0.5|0"), "Page setup: the cue notes' size, 0.5 unless set (the bar numbers' after it): {offered}");
     let (_, said) = page_setup(&s, Some("7|0|3|||0.6"));
     let heads = sizes(&s);
     assert!(s.data("cue_scale") == "0.6" && s.setting("cue_scale") == "0.6" && heads.iter().filter(|h| (*h / normal - 0.6).abs() < 0.05).count() == 16,

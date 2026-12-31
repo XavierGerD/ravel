@@ -63,7 +63,6 @@ pub const ITEMS: &[Item] = &[
     it("setup", "Instrument setup...", "Instruments", Action, "score", "Info", "piano"),
     it("dictionary", "Technique and marking dictionary...", "Dictionary", Action, "score", "Info", "book-open-text"),
     it("transposed", "Transposed score", "Transposed", Toggle, "score", "Notation", "replace"),
-    it("bar_numbers", "Bar numbers", "Bar numbers", Sub, "score", "Notation", "list-ordered"),
     it("import", "Import MusicXML...", "Import", Action, "score", "Output", "file-input"),
     it("export", "Export...", "Export", Action, "score", "Output", "file-output"),
     it("export_parts", "Export every part...", "Parts", Action, "score", "Output", "files"),
@@ -118,7 +117,6 @@ pub const ICONS: &[(&str, char)] = &[
     ("focus", '\u{e29e}'),
     ("funnel", '\u{e0dc}'),
     ("grid-3x2", '\u{e66f}'),
-    ("list-ordered", '\u{e1d1}'),
     ("list-plus", '\u{e23f}'),
     ("magnet", '\u{e2b5}'),
     ("move-right", '\u{e490}'),
@@ -166,17 +164,11 @@ pub fn filter_kinds(key: &str) -> &'static [&'static str] {
     }
 }
 
-/// the bar numbers' submenu: (id, label); None a separator
-const BAR_NUMBERS: &[Option<(&str, &str)>] = &[
-    Some(("numbers_all", "Every bar")), Some(("numbers_system", "At the start of each line (page mode)")),
-    Some(("numbers_none", "Hidden")), None, Some(("numbers_height", "Back to their usual height")),
-];
-
 /// each menu's items in its order ("-": a separator)
 const MENUS: &[(&str, &[&str])] = &[
     ("view", &["radial_menu", "palette", "focus", "part", "go_to_bar", "-",
                "settings", "-", "manual"]),
-    ("score", &["credits", "setup", "transposed", "bar_numbers", "dictionary", "-", "import", "export", "export_parts"]),
+    ("score", &["credits", "setup", "transposed", "dictionary", "-", "import", "export", "export_parts"]),
     ("layout", &["optimize", "fit_page", "make_system", "make_page", "clear_format", "page_setup", "hide_staves", "show_staff"]),
     ("filter", &["select_all", "select_page", "select_system", "select_instrument", "-", "filter_by"]),
     ("midi", &["diff", "push", "pull", "humanize", "quantize", "-", "close_lanes"]),
@@ -243,10 +235,6 @@ fn leaf(id: &str, label: impl Into<String>, s: &State) -> Entry {
 /// a submenu's entries
 pub fn sub_entries(id: &str, s: &State) -> Vec<Entry> {
     match id {
-        "bar_numbers" => BAR_NUMBERS.iter().map(|e| match e {
-            Some((id, label)) => leaf(id, *label, s),
-            None => Entry::line(),
-        }).collect(),
         "show_staff" | "part" => s.listed(id).into_iter().map(|(label, id)| leaf(&id, label, s)).collect(),
         "filter_by" => FILTERS.iter().map(|(k, label)| leaf(&format!("filter_by:{k}"), *label, s)).collect(),
         _ => Vec::new(),
@@ -716,10 +704,15 @@ mod tests {
         assert_eq!(press(at(Hit::Item("transposed".into())), "right", json!({})), None);
         assert_eq!(press(at(Hit::Transport("t_play".into())), "left", json!({})), act(json!({ "act": "own", "run": "t_play" })));
         assert_eq!(press(at(Hit::Link), "left", json!({})), act(json!({ "act": "link_menu" })));
-        let sub = press(at(Hit::Item("bar_numbers".into())), "left", json!({ "numbers_all": { "checked": true } }));
-        let Some(Press::Menu { items, .. }) = sub else { panic!("no list") };
-        assert!(shown(&items).0.starts_with("!Every bar|"));
         assert_eq!(press((5.0, 200.0), "left", json!({})), None);
+        // (a drop-down pressed: its list)
+        let (f, s) = frame(json!({ "w": 1400, "tab": "filter" }));
+        let b = bar(&f, &s, &MockFonts);
+        let x = b.boxes.iter().find(|x| x.hit == Hit::Item("filter_by".into())).unwrap();
+        let (f, s) = frame(json!({ "w": 1400, "tab": "filter", "items": { "filter_by:dynamics": { "checked": true } },
+                                   "mouse": { "x": x.x + 3.0, "y": x.y + 3.0, "click": "left" } }));
+        let Some(Press::Menu { items, .. }) = super::press(&f, &s, &b) else { panic!("no list") };
+        assert!(shown(&items).0.starts_with("!Dynamics|Hairpins|"));
     }
 
     #[test]
@@ -777,10 +770,10 @@ mod tests {
 
     #[test]
     fn submenus_close_on_their_last_item() {
-        let s = st(json!({ "items": { "numbers_none": { "checked": true }, "numbers_height": { "grayed": true } } }));
-        let (text, acts) = shown(&menu("score", &s).unwrap());
-        assert!(text.contains("|>Bar numbers|Every bar|At the start of each line (page mode)|!Hidden||#<Back to their usual height|"));
-        assert_eq!(acts[5], json!({ "act": "bar_numbers", "mode": "none" }));
+        let s = st(json!({ "items": { "filter_by:pedal": { "checked": true }, "filter_by:ornaments": { "grayed": true } } }));
+        let (text, acts) = shown(&menu("filter", &s).unwrap());
+        assert!(text.ends_with("|>Filter by|Dynamics|Hairpins|Slurs|Articulations|Techniques and text|!Pedal|Tempo marks|#<Ornaments"), "{text}");
+        assert_eq!(acts[9], json!({ "act": "filter", "filter": "pedal" }));
     }
 
     #[test]

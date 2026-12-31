@@ -99,11 +99,10 @@ fn the_bar_menu() {
 fn the_ribbon_s_drop_down() {
     let _one = alone();
     let s = session(scale());
-    s.click(s.button("tab:score").unwrap());
-    let b = s.button("bar_numbers").expect("Bar numbers ▼");
-    s.win(|w| { w.menu_log.clear(); w.menu = Pick::Named("Hidden".into()) });
+    s.click(s.button("tab:filter").unwrap());
+    let b = s.button("filter_by").expect("Filter by ▼");
+    s.win(|w| { w.menu_log.clear(); w.menu = Pick::None });
     s.click(b);
-    s.win(|w| w.menu = Pick::None);
-    once(&s, "!Every bar|At the start of each line (page mode)|Hidden|");
-    assert!(s.data("bar_numbers") == "none" && s.win(|w| w.menu_log[0].2) as f64 > b.1, "shown below its button, not at the mouse");
+    once(&s, "Dynamics|Hairpins|");
+    assert!(s.win(|w| w.menu_log[0].2) as f64 > b.1, "shown below its button, not at the mouse");
 }
