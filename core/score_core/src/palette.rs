@@ -346,7 +346,8 @@ pub fn hit(f: &Frame) -> Option<&'static Item> {
 /// voice of what's entered next), the rest is the act the script runs (its op), or null:
 /// - a value: the selected notes take it (outside note input: `value`, the dots cleared), else
 ///   note input starts with it (`input`), or goes on with it;
-/// - a dot, two: the selected notes' (`value`, dots "single-dot", "double-dot"), else the next notes';
+/// - a dot, two: the selected notes' (`value`, dots "single-dot", "double-dot", toggle: off if they
+///   have it already), else the next notes' (pressed again: off);
 /// - the triplet: on or off for the next notes, the selected notes' value again (`value`);
 /// - a rest: at the caret (`rest`), else the selected notes made rests (`delete_notes`);
 /// - a voice: the next notes', and the selected notes into it (`voice`, v);
@@ -357,8 +358,8 @@ pub fn press(item: &Item, selection: bool, dyn_target: bool, ed: &mut Editor) ->
     let editing = !ed.input && selection;           // (the selected notes take it: not in note input)
     let value = || json!({ "act": "value" });
     let dots = |ed: &mut Editor, n: f64, name: &str| -> Result<Value, String> {
-        if editing { return Ok(json!({ "act": "value", "dots": name })) }
-        ed.change("dots", Num(n))?;
+        if editing { return Ok(json!({ "act": "value", "dots": name, "toggle": true })) }
+        ed.change("dots", Num(if ed.dots == n { 0.0 } else { n }))?;
         Ok(Value::Null)
     };
     Ok(match item.kind {
@@ -439,13 +440,19 @@ mod tests {
         ed.dots = 1.0;
         assert_eq!(press(item(Kind::Value(TPQ)), true, false, &mut ed).unwrap(), json!({ "act": "value" }));
         assert_eq!((ed.dur, ed.dots), (960.0, 0.0));
-        assert_eq!(press(item(Kind::Dot), true, false, &mut ed).unwrap(), json!({ "act": "value", "dots": "single-dot" }));
+        assert_eq!(press(item(Kind::Dot), true, false, &mut ed).unwrap(), json!({ "act": "value", "dots": "single-dot", "toggle": true }));
         assert_eq!(ed.dots, 0.0);                                  // (the selected notes', not the next)
         // in note input: the next notes' value and dots, nothing to run
         ed.input = true;
         assert_eq!(press(item(Kind::Value(TPQ * 2)), true, false, &mut ed).unwrap(), Value::Null);
         assert_eq!(press(item(Kind::DoubleDot), true, false, &mut ed).unwrap(), Value::Null);
         assert_eq!((ed.dur, ed.dots), (1920.0, 2.0));
+        // pressed again: off; the other one instead
+        press(item(Kind::DoubleDot), true, false, &mut ed).unwrap();
+        assert_eq!(ed.dots, 0.0);
+        press(item(Kind::Dot), true, false, &mut ed).unwrap();
+        press(item(Kind::DoubleDot), true, false, &mut ed).unwrap();
+        assert_eq!(ed.dots, 2.0);
         assert_eq!(press(item(Kind::Rest), false, false, &mut ed).unwrap(), json!({ "act": "rest" }));
         // the triplet: on, off
         assert_eq!(press(item(Kind::Triplet), false, false, &mut ed).unwrap(), Value::Null);

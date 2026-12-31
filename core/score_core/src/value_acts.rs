@@ -53,7 +53,7 @@ fn tie_of(notes: &[Vec<Head>], clicked: Option<(usize, i64)>) -> Tie {
 impl Edits<'_> {
     /// The selected notes given a value: the one being entered, a menu's (dur: it's entered then),
     /// or the first one's own with other dots (dots: "dot" the next of none, one and two,
-    /// "single-dot", "double-dot"; a tied note's, the one entered). A piece of a tied note selected on
+    /// "single-dot", "double-dot"; a tied note's, the one entered; toggle: none if it has those already). A piece of a tied note selected on
     /// its own: that piece alone (its own value dotted), the others keeping theirs. In a tuplet, a value of the tuplet's (an 8th of a quintuplet made a
     /// 16th: a 16th of it), unless one is being entered.
     fn set_value(&mut self, op: &Value) -> Result<bool, String> {
@@ -66,6 +66,7 @@ impl Edits<'_> {
             Some("double-dot") => Some(Some(2.0)),
             Some(other) => return Err(format!("act: no dots {other:?}")),
         };
+        let toggle = op["toggle"].as_bool().unwrap_or(false);
         if let Some(dur) = int(op, "dur") {
             a.ed.change("dur", Field::Num(dur as f64))?;
             a.ed.change("dots", Field::Num(0.0))?;
@@ -83,7 +84,11 @@ impl Edits<'_> {
                 None => evs.first().copied(),
             };
             if let Some(to) = dots {
-                let next = |now: f64| to.unwrap_or((now + 1.0) % 3.0);
+                let next = |now: f64| match to {
+                    None => (now + 1.0) % 3.0,
+                    Some(n) if toggle && now == n => 0.0,
+                    Some(n) => n,
+                };
                 let (dur, dots) = match first.filter(|_| heads.len() == 1 || piece.is_some()) {
                     Some(ev) => (ev.base as f64, next(ev.dots as f64)),
                     None => (a.ed.dur, next(a.ed.dots)),

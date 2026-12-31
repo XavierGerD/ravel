@@ -183,7 +183,10 @@ fn dots() {
     s.pick(0);
     s.palette(1, 7, 1);
     assert_eq!((one(&s), s.glyphs_of(glyph::DOT).len()), ((0, 1680), 2), "two dots drawn");
-    for _ in 0..2 { s.palette(1, 5, 1); assert_eq!(one(&s), (0, 1440), "the single dot's button: one, pressed again too") }
+    s.palette(1, 5, 1);
+    assert_eq!(one(&s), (0, 1440), "the single dot's button: one");
+    s.palette(1, 5, 1);
+    assert_eq!(one(&s), (0, 960), "pressed again: none");
 }
 
 fn the_next_note_s_value() {
