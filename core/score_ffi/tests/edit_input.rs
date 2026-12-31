@@ -85,6 +85,20 @@ fn lengths_and_ties_across_items() {
     assert!(items(&s).starts_with("1440-5760:60 len 2 |") && said.starts_with("The new value runs into the next item"), "a tied note's last piece's: the same: {} {said}", items(&s));
 }
 
+#[test]
+fn a_dot_pressed_again_taken_off() {
+    let _one = alone();
+    // (a dotted quarter selected: the palette's dot takes it off, then puts it back; the double dot over it: double-dotted)
+    let s = two_items(&[n(0, 1440, 60).vel(90).sel()], &[]);
+    let press = |name: &str| act(&s, "value", json!({ "dots": name, "toggle": true }));
+    press("single-dot");
+    assert!(items(&s).starts_with("0-960:60 len 2 |"), "the dot pressed on a dotted note: off: {}", items(&s));
+    press("single-dot");
+    assert!(items(&s).starts_with("0-1440:60 len 2 |"), "pressed again: on: {}", items(&s));
+    press("double-dot");
+    assert!(items(&s).starts_with("0-1680:60 len 2 |"), "the double dot: double-dotted: {}", items(&s));
+}
+
 // ---- an item trimmed in the DAW, then made longer by the editor ----
 // Dragging an item's end in, REAPER keeps the MIDI past it in the take: the score no longer shows it. An edit that
 // makes the item longer again (a note put in past its end, a longer value, a bar put in) leaves only what the edit
