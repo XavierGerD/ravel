@@ -24,7 +24,7 @@ fn drawn_as_something_opens_then_not() {
         ("a dialog", &|s| { s.act("page_setup", json!({})); }),
         ("Instrument Setup", &|s| s.tab_menu("score", "Instrument setup")),
         ("a message", &|s| { call!(ScoreCore_EditorSay, json!({ "id": s.id, "op": "say", "text": "Hello" })); }),
-        ("a notice", &|s| { call!(ScoreCore_EditorSay, json!({ "id": s.id, "op": "notice", "text": "x", "secs": 100 })); }),
+        ("a notice", &|s| { call!(ScoreCore_EditorSay, json!({ "id": s.id, "op": "notice", "text": "x" })); }),
     ];
     for (what, open) in opens {
         let was = s.win(|w| w.draws);
@@ -32,7 +32,7 @@ fn drawn_as_something_opens_then_not() {
         s.idle(30);
         let n = s.win(|w| w.draws) - was;
         let st = s.st();
-        assert!((1..=3).contains(&n) && ["dialog", "setup", "said", "notice"].iter().any(|k| !st[*k].is_null()), "{what} open: drawn as it opens, then not: {n}");
+        assert!((1..=3).contains(&n) && ["dialog", "setup", "said", "toasts"].iter().any(|k| !st[*k].is_null()), "{what} open: drawn as it opens, then not: {n}");
         s.keys(&[ESC]);
     }
 }

@@ -48,9 +48,6 @@ use crate::track::Num;
 use crate::undo::{Undo, ITEMS, PROJECT, TRACKS};
 use crate::writes::Plan;
 
-/// how long a notice stays (the script's notice(), seconds)
-const NOTICE: f64 = 4.0;
-
 /// what an action is done on: the host, its undo, the editor, the score laid out now (shown: false
 /// when there's none, a message in its place)
 pub struct Act<'a> {
@@ -101,7 +98,7 @@ impl Act<'_> {
     }
     /// the undo step of what was just written
     pub(crate) fn step(&mut self, name: &str, flags: i32) { self.undo.point(self.h, self.live, &format!("Score Editor: {name}"), flags) }
-    pub(crate) fn say(&mut self, text: &str) { self.ed.notice(text, NOTICE, self.h.now()) }
+    pub(crate) fn say(&mut self, text: &str) { self.ed.toast(text) }
     /// a selected passage keeps its notes selected once the score is laid out again
     pub(crate) fn keep_passage(&mut self) -> Result<(), String> {
         if self.ed.passage.is_some() { self.ed.change("reselect", Field::Bool(true))? }
@@ -501,7 +498,7 @@ mod tests {
                               pages: Some(&self.pg), ids: &self.ids, shown: true };
             a.run(&op)
         }
-        fn notice(&mut self) -> Option<String> { self.ed.notice.take().map(|n| n.text) }
+        fn notice(&mut self) -> Option<String> { self.ed.toasts.pop().map(|n| n.text) }
     }
 
     #[test]

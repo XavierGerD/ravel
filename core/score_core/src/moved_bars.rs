@@ -288,7 +288,7 @@ pub fn follow(desk: &mut dyn Desk) {
         let step = moves.iter_mut().rev().find_map(|m| if m.ids[0] == last && m.ids[1] == id { Some((m, true)) } else if m.ids[1] == last && m.ids[0] == id { Some((m, false)) } else { None });
         if let Some((m, on)) = step { moved_marks::follow(&mut a, m, on, true); }
     }
-    if let Some(said) = look(&mut a, &mut moves, &mut id, was) { a.ed.notice(&said, 6.0, h.now()) }
+    if let Some(said) = look(&mut a, &mut moves, &mut id, was) { a.ed.toast(&said) }
     a.ed.frame.bars_at = Some(id);
     a.ed.frame.moves = moves;
 }

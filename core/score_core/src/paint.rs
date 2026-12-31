@@ -65,6 +65,9 @@ fn area(rec: &mut Rec, pts: &[f64]) {
 }
 /// a box with rounded corners, filled or its outline
 fn rounded(rec: &mut Rec, (x, y, w, h): (f64, f64, f64, f64), r: f64, filled: bool) {
+    // (pixels: its edges on the pixel grid, else its pieces' antialiased edges meet at a fraction of a pixel, a seam
+    // drawn lighter between them)
+    let (x, y, w, h) = if rec.px { let (x, y) = (x.round(), y.round()); (x, y, (x + w).round() - x, (y + h).round() - y) } else { (x, y, w, h) };
     let r = r.min((w / 2.0).floor()).min((h / 2.0).floor());
     if filled {
         rec.rect(x + r, y, w - 2.0 * r, h);
@@ -221,6 +224,11 @@ mod tests {
         assert_eq!(l[1..10], ["R 10.000 20.000 21.000 1.000", "R 10.000 20.000 1.000 6.000", "L 0.500 0.500 4.500 4.500 1.000", "R 0.000 0.000 10.000 1.000",
                               "R 0.000 5.000 10.000 1.000", "R 0.000 0.000 1.000 6.000", "R 9.000 0.000 1.000 6.000", "R 1.000 2.000 3.000 4.000", "G 3 0.500 0.500 4.500 0.500 0.500 3.500"]);
         assert!(l[10].starts_with("G 24 15.000 20.500 ") && l[11].starts_with("L 14.500 20.500 "), "{l:?}");
+        // (a card a fraction of a pixel wide: its pieces meet on the pixel grid, no seam between them)
+        let mut rec = Rec::pixels();
+        paint(&mut rec, &[json!(["rrect", 10, 20, 40.4, 30.6, 4, "bg", true])]).unwrap();
+        let l: Vec<&str> = rec.out.lines().collect();
+        assert_eq!(l[1..4], ["R 14.000 20.000 32.000 31.000", "R 10.000 24.000 4.000 23.000", "R 46.000 24.000 4.000 23.000"]);
     }
 
     #[test]

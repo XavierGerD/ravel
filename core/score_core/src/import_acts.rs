@@ -48,7 +48,7 @@ impl Edits<'_> {
         let kept = if fresh { "" } else { " The project has its own bars: its tempo and time signatures are kept." };
         let what = format!("Imported {name}: {n} {}.{kept}{}", if n == 1 { "instrument" } else { "instruments" }, left_out(&score.left));
         let a = self.desk.act();
-        a.ed.notice(&what, 10.0, a.h.now());
+        a.ed.toast(&what);
         Ok(true)
     }
 

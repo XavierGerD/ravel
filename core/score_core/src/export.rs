@@ -494,7 +494,7 @@ impl Edits<'_> {
         self.answer.insert("run".into(), json!(run));
         self.answer.insert("on".into(), on);
     }
-    pub(crate) fn tell(&mut self, what: &str) { let a = self.desk.act(); a.ed.notice(what, 6.0, a.h.now()) }
+    pub(crate) fn tell(&mut self, what: &str) { let a = self.desk.act(); a.ed.toast(what) }
 }
 
 #[cfg(test)]

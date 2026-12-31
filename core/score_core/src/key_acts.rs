@@ -65,7 +65,7 @@ pub fn press(desk: &mut dyn Desk, op: &Value) -> Result<Value, String> {
         }
         "input_voice" => {
             let e = desk.act();
-            e.ed.notice(&format!("Note input in voice {a}."), 4.0, e.h.now());
+            e.ed.toast(&format!("Note input in voice {a}."));
             ("", json!({}))
         }
         "zoom" => {

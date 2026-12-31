@@ -156,7 +156,7 @@ impl Edits<'_> {
         self.rewrite(&on)?;
         Ok(true)
     }
-    fn said(&mut self, what: &str) -> Result<bool, String> { let a = self.desk.act(); a.ed.notice(what, 6.0, a.h.now()); Ok(false) }
+    fn said(&mut self, what: &str) -> Result<bool, String> { let a = self.desk.act(); a.ed.toast(what); Ok(false) }
 
     /// these acts by their names (None: another's)
     pub(crate) fn share_act(&mut self, act: &str, op: &Value) -> Option<Result<bool, String>> {

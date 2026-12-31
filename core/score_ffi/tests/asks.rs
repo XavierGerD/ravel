@@ -93,8 +93,9 @@ fn a_question_s_yes_does_what_it_asks() {
     assert!(path.exists() && s.st()["said"].is_null(), "Esc: kept");
     ask(&s);
     say_it(&s, "Another.");
-    s.keys(&[ENTER]);
-    assert!(path.exists() && s.st()["said"].is_null(), "another message said in its place: kept");
+    assert!(s.st()["said"]["yes"] == "Delete" && s.notice().as_deref() == Some("Another."), "another message a toast: the question kept");
+    s.keys(&[ESC]);
+    assert!(path.exists() && s.st()["said"].is_null(), "Esc: kept");
     ask(&s);
     s.keys(&[ENTER]);
     assert!(!path.exists() && s.st()["said"].is_null(), "Enter: deleted");

@@ -53,9 +53,8 @@ impl Editor {
 
     /// Focus on staves turned off, or on: the staves of the bars selected in the score laid out now,
     /// else those of `notes` (the selected notes' tracks), their keyboards' other hands too. False,
-    /// with a notice, when nothing is selected. ids: the staves' (their track's GUID and grand part);
-    /// now: the host's clock
-    pub fn toggle_focus(&mut self, lay: &Layout, ids: &[String], notes: Vec<String>, now: Option<f64>) -> bool {
+    /// with a toast, when nothing is selected. ids: the staves' (their track's GUID and grand part)
+    pub fn toggle_focus(&mut self, lay: &Layout, ids: &[String], notes: Vec<String>) -> bool {
         if self.focus.is_some() { self.set_focus(None); return true }
         // each staff's track (by GUID) and its keyboard's folder
         let staves: Vec<(Option<&str>, Option<&String>)> = lay.staves.iter().enumerate().map(|(i, s)| {
@@ -72,7 +71,7 @@ impl Editor {
             if folder.is_some() { set.extend(staves.iter().filter(|s| s.1 == folder).filter_map(|s| s.0.map(String::from))); }
             set.insert(t);
         }
-        if set.is_empty() { self.notice(NOTHING_TO_KEEP, 4.0, now); return false }
+        if set.is_empty() { self.toast(NOTHING_TO_KEEP); return false }
         self.set_focus(Some(set));
         true
     }
@@ -153,9 +152,9 @@ mod tests {
     fn toggled_by_the_selected_bars_or_notes() {
         let (lay, ids) = score();
         let mut ed = Editor::default();
-        let toggle = |ed: &mut Editor, notes: &[&str]| ed.toggle_focus(&lay, &ids, notes.iter().map(|g| g.to_string()).collect(), None);
+        let toggle = |ed: &mut Editor, notes: &[&str]| ed.toggle_focus(&lay, &ids, notes.iter().map(|g| g.to_string()).collect());
         assert!(!toggle(&mut ed, &[]), "nothing selected");
-        assert!(ed.focus.is_none() && ed.notice.as_ref().unwrap().text.starts_with("Focus on staves: first select bars"));
+        assert!(ed.focus.is_none() && ed.toasts[0].text.starts_with("Focus on staves: first select bars"));
         assert!(toggle(&mut ed, &["a"]));
         assert_eq!(ed.focus, focus(&["a"]), "a selected note's instrument");
         assert!(toggle(&mut ed, &["b"]));

@@ -5,8 +5,8 @@
 //! radial note menu, Instrument Setup and MIDI Setup, a message or a question, the dialog open, what follows
 //! the mouse in a drag, the ribbon toolbar. Each is laid out where it was (palette.rs, dialogs.rs,
 //! radial.rs, setup_view.rs, view_dialog.rs, ribbon.rs); here which are shown, in their order, recorded as
-//! the native view takes them, which covers the window. Where the banner's buttons are is kept for the
-//! mouse (`Editor::banner`).
+//! the native view takes them, which covers the window; the toasts over them all. Where the banner's buttons
+//! (and the toasts) are is kept for the mouse (`Editor::banner`).
 
 use score_host::Host;
 use serde_json::{json, Value};
@@ -88,14 +88,15 @@ fn shapes(op: &Value, ed: &mut Editor, lay: &Layout, win: Option<&Window>, over:
         if let Some(t) = &s.title { c["title"] = json!(t) }
         c
     });
-    let message = ed.message.as_deref().or((shown && !fonts.has("Leland")).then_some("The Leland music font was not found.")).filter(|_| !ed.message_seen);
-    // (the notices, the message and the one said, one over another in the middle of the score's room; with a
-    // table open, it over them on its own, and theirs under it not to be pressed)
+    // (what needs no answer: toasts; the font missing and a newer version installed said once)
+    if shown && !fonts.has("Leland") && !ed.font_told { ed.font_told = true; ed.say("The Leland music font was not found.") }
+    if op["updated"] == true && !ed.updated_seen { ed.updated_seen = true; ed.toast(dialogs::UPDATED) }
+    // (recording rubato's and the one said, one over another in the middle of the score's room; with a table
+    // open, it over them on its own, and theirs under it not to be pressed)
     let open = !tables.is_empty();
     let spec = at(json!({
-        "hint": over["hint"], "updated": op["updated"] == true && !ed.updated_seen, "banner": banner,
-        "notice": ed.notice.as_ref().filter(|_| ed.said.is_none()).map(|x| &x.text), "said": if open { None } else { said.clone() },
-        "message": message, "gutter": shown, "zoom": ed.sp / ui, "right": right, "bottom": bottom,
+        "hint": over["hint"], "banner": banner, "said": if open { None } else { said.clone() },
+        "gutter": shown, "zoom": ed.sp / ui, "right": right, "bottom": bottom,
     }));
     let room = dialogs::room(&spec);
     let mut notices = dialogs::notices(&spec, fonts);
@@ -113,6 +114,9 @@ fn shapes(op: &Value, ed: &mut Editor, lay: &Layout, win: Option<&Window>, over:
     // (over them: a message can be said while one is open)
     if let Some(r) = said { take(r) }
     if ed.dialog.is_some() { take(ed.draw_dialog(&room, fonts)) }
+    // (the toasts at the top of the score's room, over all of it: pressed first)
+    let list: Vec<(u64, &str)> = ed.toasts.iter().map(|t| (t.id, t.text.as_str())).collect();
+    if !list.is_empty() { take(dialogs::toasts(&room, &list, fonts)) }
     take(json!({ "draw": over["drag"].take() }));
     ed.banner = buttons;
     Ok(out)
@@ -151,33 +155,39 @@ mod tests {
         let mut e = Editor::default();
         e.sp = 9.0;
         e.set_message(Some("No score."));
-        e.notice("Copied.", 4.0, None);
-        assert_eq!(over(&ask(&mut e, json!({}))), ["Copied.", "OK", "No score.", "OK", "Zoom: 9.00"], "each with its OK");
+        e.say("Copied.");
+        let t = ask(&mut e, json!({}));
+        assert_eq!(over(&t), ["Zoom: 9.00", "No score.", "Copied."], "toasts, no OK, over the rest");
         let ids = |e: &Editor| e.banner.iter().map(|b| b.0.as_str()).collect::<Vec<_>>().join(" ");
-        assert_eq!(ids(&e), "notice_ok message_ok");
-        // (in the middle of the window, no score shown: 0 to 900 across, the toolbar's 94 to 600 down)
-        assert!(e.banner.iter().all(|(_, b)| b.x > 450.0 && b.x + b.w < 700.0 && b.y > 94.0 + 150.0 && b.y + b.h < 600.0 - 150.0), "{:?}", e.banner);
+        let (no_score, copied) = (e.toasts[0].id, e.toasts[1].id);
+        assert_eq!(ids(&e), format!("toast_{no_score} toast_{copied}"));
+        // (at the top of the window, no score shown: in the middle across 0 to 900, under the toolbar's 94, one
+        // under another)
+        let (a, b) = (&e.banner[0].1, &e.banner[1].1);
+        assert!(a.y == 104.0 && b.y > a.y + a.h && b.y < a.y + a.h + 10.0, "{:?}", e.banner);
+        assert!(e.banner.iter().all(|(_, c)| (c.x + c.w / 2.0 - 450.0).abs() <= 1.0), "{:?}", e.banner);
+        // a question in the middle, the toasts kept; a newer version installed: said once
         e.ask("Replace it?", "Replace", None);
         let t = over(&ask(&mut e, json!({ "updated": true })));
-        assert_eq!(t.join(" "), format!("{} OK No score. OK Zoom: 9.00 Replace it? Replace (Enter) Cancel (Esc)", dialogs::UPDATED),
-                   "a message in the notice's place, over the rest");
-        assert_eq!(ids(&e), "updated_ok message_ok said_yes said_no");
-        let y = |id: &str| e.banner.iter().find(|b| b.0 == id).unwrap().1.y;
-        assert!(y("updated_ok") < y("said_yes") && y("said_yes") < y("message_ok") && y("said_yes") == y("said_no"), "one over another: {:?}", e.banner);
+        assert_eq!(t.join(" "), format!("Zoom: 9.00 Replace it? Replace (Enter) Cancel (Esc) No score. Copied. {}", dialogs::UPDATED));
+        assert!(ids(&e).starts_with("said_yes said_no toast_"), "the toasts over it, pressed first: {}", ids(&e));
         e.answer(false);
-        let v = e.version;
-        ask(&mut e, json!({}));
-        assert!(ids(&e) == "notice_ok message_ok" && e.version == v, "gone, the notice back; drawing it changes nothing to draw again");
-        // their OKs (mouse_acts.rs's): let go; the same message said again stays gone, another shows
-        e.clear_notice();
-        e.dismiss_message();
-        e.dismiss_updated();
+        let n = e.toasts.len();
+        ask(&mut e, json!({ "updated": true }));
+        assert_eq!(e.toasts.len(), n, "said once");
+        // clicked (mouse_acts.rs's): gone; the same message again: none, another: a toast
+        for id in e.toasts.iter().map(|t| t.id).collect::<Vec<_>>() { e.dismiss_toast(id) }
         assert_eq!(over(&ask(&mut e, json!({ "updated": true }))), ["Zoom: 9.00"]);
         assert!(e.banner.is_empty());
         e.set_message(Some("No score."));
         assert_eq!(over(&ask(&mut e, json!({}))), ["Zoom: 9.00"]);
         e.set_message(Some("Error: x"));
-        assert_eq!(over(&ask(&mut e, json!({}))), ["Error: x", "OK", "Zoom: 9.00"]);
+        assert_eq!(over(&ask(&mut e, json!({}))), ["Zoom: 9.00", "Error: x"]);
+        // past the gutter when the score shows
+        let v = e.version;
+        ask(&mut e, json!({ "native": false, "view": { "layout": true, "w": 900, "h": 600, "gutter": 80, "toolbar": 94, "ui": 1 } }));
+        let c = &e.banner.last().unwrap().1;
+        assert!((c.x + c.w / 2.0 - 490.0).abs() <= 1.0 && e.version == v, "{c:?}");
     }
 
     #[test]
@@ -213,11 +223,12 @@ mod tests {
         let mut e = Editor::default();
         e.set_message(Some("No score."));
         let t = ask(&mut e, json!({}));
-        assert!(t.starts_with("W\nC 1.000 1.000 1.000 1.000\nR 0.000 0.000 900.000 600.000\n") && over(&t)[..2] == ["No score.", "OK"],
-                "no pages: the message on the paper, in its card, no palette: {t}");
+        assert!(t.starts_with("W\nC 1.000 1.000 1.000 1.000\nR 0.000 0.000 900.000 600.000\n") && over(&t) == ["Zoom: 9.00", "No score."],
+                "no pages: the message on the paper, a toast, no palette: {t}");
         assert!(t.ends_with("U\n") && texts(&t).iter().any(|t| t == "Layout"), "the toolbar last");
         // a score shown: the palette under what goes over the score, its paper the pages'
         e.set_message(None);
+        e.clear_toasts();
         let shown = json!({ "native": false, "view": { "layout": true, "w": 900, "h": 600, "gutter": 80, "toolbar": 94, "ui": 1 } });
         let t = ask(&mut e, shown.clone());
         assert!(t.contains("K 0.000 94.000 80.000 506.000\n") && over(&t)[..2] == ["V1", "V2"] && over(&t).last().unwrap() == "Zoom: 9.00", "{:?}", over(&t));
