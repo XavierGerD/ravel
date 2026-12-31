@@ -1,7 +1,7 @@
 //! What is done to whole takes and tracks
 //! (was Score Editor.lua's guarded and edit.lua's E.push_to_midi, E.pull_from_midi,
 //! E.insert_bar, E.split_hands, E.rerender and E.voices_to_channels): Push to MIDI and Pull from MIDI,
-//! an empty bar put in, a keyboard written on one track split into its hands' tracks, an instrument's
+//! Humanize, the score quantized (its MIDI as it is), an empty bar put in, a keyboard written on one track split into its hands' tracks, an instrument's
 //! MIDI rendered again once its MIDI profile has changed, an earlier project's second voice put on its
 //! channel. Each is one undo step.
 
@@ -12,6 +12,7 @@ use crate::actions::need;
 use crate::bar_acts::typed;
 use crate::desk::Edits;
 use crate::edits::humanize::{humanize, How, FIELDS};
+use crate::edits::quantize::{quantize, Done, REACHES};
 use crate::edits::{self, cc, dynamics, push, retime, split, tracks, Out};
 use crate::editor::SECTION;
 use crate::theory::TPQ;
@@ -139,6 +140,47 @@ impl Edits<'_> {
         Ok(true)
     }
 
+    /// Quantize score (edits/quantize.rs): the selected notes, else every note of the tracks given, else of
+    /// the score (asked first: whole); how far from the grid a note may be and be caught asked (as last
+    /// time: the user's setting; a 16th at first); those notes written on the grid, the MIDI as it is.
+    /// What was done said
+    fn quantize(&mut self, op: &Value) -> Result<bool, String> {
+        let tracks = self.given(op)?;
+        if !self.desk.act().shown { return Ok(false) }
+        let whole = tracks.is_none() && self.count_selected() == 0;
+        if whole && op.get("whole") != Some(&json!(true)) {
+            self.answer.insert("confirm".into(), json!({ "act": "quantize", "facts": { "whole": true }, "yes": "OK", "title": "Quantize",
+                                                       "text": "No notes are selected: the whole score will be quantized." }));
+            return Ok(false)
+        }
+        let h = self.desk.act().h;
+        let Some(t) = typed(op) else {
+            let saved = h.setting_get(SECTION, "quantize").and_then(|v| v.trim().parse::<usize>().ok()).filter(|&k| k < REACHES.len());
+            let stops: Vec<&str> = REACHES.iter().map(|r| r.0).collect();
+            let field = json!(["Tolerance", saved.unwrap_or(REACHES.len() - 1).to_string(), 0, stops]);
+            let facts = match op.get("tracks") { Some(t) => json!({ "tracks": t }), None => json!({ "whole": whole }) };
+            return self.ask(json!({ "act": "quantize", "facts": facts, "title": "Quantize", "fields": [field] }))
+        };
+        let Some(k) = t.first().and_then(|v| v.trim().parse::<usize>().ok()).filter(|&k| k < REACHES.len()) else { return self.problem("Pick a tolerance.") };
+        h.setting_set(SECTION, "quantize", &k.to_string());
+        let reach = REACHES[k].1;
+        let only = tracks.is_none() && self.count_selected() > 0;
+        // (a take the score hasn't written a layer for yet gets one first: what it now plays)
+        let shown = match &tracks { Some(t) => t.clone(), None => self.desk.tracks() };
+        self.desk.sync_layers(&shown, None);
+        let mut done = edits::quantize::Done::default();
+        self.guarded(|d| {
+            let takes = match &tracks { Some(t) => d.takes_of(t), None => d.takes() };
+            // (the written layer leads, as when it's pushed)
+            d.restoring = true;
+            let r = d.undo("quantize score", |d| d.edit(&takes, &[], |h, env, _| { done = quantize(h, env, &takes, only, reach)?; Ok(Out::default()) }));
+            d.restoring = false;
+            r.map(|_| ())
+        })?;
+        self.desk.act().say(&said(&done, REACHES[k].0));
+        Ok(true)
+    }
+
     /// an empty bar put in after the last bar selected, else after the edit cursor's (edits/tracks.rs);
     /// bars selected: it is the selection
     fn insert_bar(&mut self) -> Result<bool, String> {
@@ -232,6 +274,7 @@ impl Edits<'_> {
         Some(match act {
             "push" | "pull" => self.settle(op, act == "push"),
             "humanize" => self.humanize(op),
+            "quantize" => self.quantize(op),
             "insert_bar" => self.insert_bar(),
             "split_hands" => self.split_hands(op),
             "split_articulations" => self.split_articulations(op),
@@ -239,5 +282,20 @@ impl Edits<'_> {
             "old_voices" => self.old_voices(),
             _ => return None,
         })
+    }
+}
+
+/// what Quantize score did, said (reach: how far off the grid it caught notes, as the dialog names it)
+fn said(done: &Done, reach: &str) -> String {
+    let far = match done.far {
+        0 => String::new(),
+        n if reach == REACHES[0].0 => format!(" {n} off the grid stay as they're played."),
+        n => format!(" {n} further off the grid than {} stay as they're played.", reach.to_lowercase()),
+    };
+    let kept = match done.kept { 0 => String::new(), n => format!(" {n} stay where they're written, so that their markings stay on them.") };
+    match done.moved {
+        0 if done.far + done.kept == 0 => "Quantize score: the notes are on the grid already.".into(),
+        0 => format!("Quantize score: no note written anew.{far}{kept}"),
+        n => format!("Quantize score: {n} note(s) written on the grid. The MIDI plays as before.{far}{kept}"),
     }
 }

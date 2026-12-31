@@ -11,7 +11,7 @@ fn initialized(h: &dyn Host, clip: Clip) -> bool { h.clip_get(clip, notes::LAYER
 fn matched(h: &dyn Host, clip: Clip, notes: &[notes::Note], recs: &[Rec]) -> Vec<Option<usize>> {
     let rk: Vec<(f64, i64)> = recs.iter().map(|r| (r.s, r.p)).collect();
     let ns: Vec<(f64, i64)> = notes.iter().map(|n| (n.s, layer::kp(n.pitch as i64, n.chan as i64))).collect();
-    layer::match_records(&rk, &ns, notes::tolerance(h, clip))
+    layer::match_records(&rk, &ns, notes::reach(h, clip))
 }
 
 /// edit.lua's record_of_playing: a note written as it plays (a staccato note's played length read

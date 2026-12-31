@@ -78,6 +78,7 @@ from it. An entry with no file yet, [Name](), shows greyed out; write it as manu
 - [Keyswitch, CC and program changes]()
 - [Profile import and export]()
 - [Humanized timing and velocity]()
+- [Quantize the score](midi/quantize.md)
 - [Rubato recorded from your playing]()
 - [Tracks split by hand or articulation]()
 - [Notes heard as you write]()

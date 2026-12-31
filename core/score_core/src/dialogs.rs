@@ -1,7 +1,7 @@
 //! What the editor shows over the score (Score Editor.lua): cards in the middle of
 //! the score's room (a question with its yes and Cancel, recording rubato's, a
-//! popup with its title) and a dialog in the view, there too (PV.input: its title with OK and Cancel,
-//! a row to each field, the problem its OK answered). Here their layout and drawing as shapes (colours
+//! popup with its title) and a dialog in the view, there too (PV.input: its title,
+//! a row to each field, the problem its OK answered, OK and Cancel in the middle under them). Here their layout and drawing as shapes (colours
 //! by name: paint.rs's; "mix:a:b:t" a colour between two of the theme's, t of the way, "divider" the
 //! theme's divider amount), what can be clicked, and the character a press in a field puts the caret
 //! before. Typing into a field is field.rs's. And the notices over the score (PV.notices): the note
@@ -230,34 +230,51 @@ pub fn dialog(v: &Value, fonts: &dyn Fonts) -> Value {
     let fields: Vec<&Value> = v.get("fields").and_then(Value::as_array).map_or(vec![], |a| a.iter().collect());
     let focus = num(v, "focus", 1.0) as usize;
     let (mut lw, mut fw) = (0f64, 0f64);
+    let stops = |f: &Value| -> Option<Vec<String>> { f.get("stops")?.as_array().map(|a| a.iter().map(|s| s.as_str().unwrap_or("").to_owned()).collect()) };
+    let widest = |pen: &Pen, s: &[String]| s.iter().map(|t| pen.measure(t, size).0).fold(0f64, f64::max);
     for f in &fields {
         lw = lw.max(pen.measure(text(f, "label"), size).0);
         fw = fw.max(pen.p(220.0 + num(f, "extra", 0.0))).max(pen.measure(text(f, "text"), size).0 + pen.p(16.0));
+        if let Some(s) = stops(f) { fw = fw.max(pen.p(160.0) + gap + widest(&pen, &s)) }
     }
     fw = fw.min(pen.p(120.0).max(ww - left - 2.0 * pad - lw - gap));
     let title = text(v, "title");
-    let inner = (lw + gap + fw).max(pen.measure(title, size).0 + pen.p(20.0) + bw);
+    let inner = (lw + gap + fw).max(pen.measure(title, size).0).max(bw);
     let problem = match v.get("error").and_then(Value::as_str) { Some(e) => pen.wrap(e, inner, size).0, None => vec![] };
     let w = inner + 2.0 * pad;
-    let h = row + fields.len() as f64 * row + problem.len() as f64 * th + pen.p(8.0);
+    // (its title, a row to each field, the problem, the buttons)
+    let h = row + fields.len() as f64 * row + problem.len() as f64 * th + pen.p(6.0) + row + pen.p(4.0);
     let x0 = (left + (ww - left - w) / 2.0).max(left).floor();
     let y0 = (top + (num(v, "h", top + h) - top - h) / 2.0).max(top).floor();
     pen.rect(x0, y0, w, h, bg);
     pen.frame(x0, y0, w, h, "accent_700");
     pen.text(x0 + pad, y0 + (row - th) / 2.0, title, size, fg);
     let mut hits = Vec::new();
-    let mut bx = x0 + w - pad - bw + pen.p(6.0);
-    for (b, bw1) in list.iter().zip(widths) {
-        let (by, bh) = (y0 + pen.p(3.0), row - pen.p(6.0));
-        pen.button(&b.1, bx, by, bw1, bh, mx >= bx && mx < bx + bw1 && my >= by && my < by + bh, bg);
-        hits.push(json!({ "id": b.0, "x": bx, "y": by, "w": bw1, "h": bh }));
-        bx += bw1 + pen.p(6.0);
-    }
     for (i, f) in fields.iter().enumerate() {
         let k = i + 1;
         let y = y0 + row * k as f64;
         pen.text(x0 + pad, y + (row - th) / 2.0, text(f, "label"), size, fg);
         let (fx, fy, fh) = (x0 + pad + lw + gap, y + pen.p(2.0), row - pen.p(4.0));
+        if let Some(s) = stops(f).filter(|s| !s.is_empty()) {
+            // (a slider: its track, the part up to its knob filled, a tick at each stop; the stop's name after it)
+            let at = text(f, "text").trim().parse::<usize>().unwrap_or(0).min(s.len() - 1);
+            let r = pen.p(7.0);
+            let (tx, tw, mid) = (fx + r, fw - widest(&pen, &s) - gap - 2.0 * r, y + row / 2.0);
+            let kx = tx + if s.len() > 1 { tw * at as f64 / (s.len() - 1) as f64 } else { 0.0 };
+            let bh = pen.p(4.0);
+            pen.rrect(tx, mid - bh / 2.0, tw, bh, bh / 2.0, "mix:accent_900:text:divider", true);
+            pen.rrect(tx, mid - bh / 2.0, kx - tx, bh, bh / 2.0, "accent", true);
+            for j in 0..s.len() {
+                let sx = tx + if s.len() > 1 { tw * j as f64 / (s.len() - 1) as f64 } else { 0.0 };
+                pen.rect((sx - pen.p(0.5)).floor(), mid + r + pen.p(1.0), 1f64.max(pen.p(1.0)), pen.p(3.0), "mix:accent_900:text:divider");
+            }
+            if k == focus { pen.rrect(kx - r - pen.p(2.0), mid - r - pen.p(2.0), 2.0 * r + pen.p(4.0), 2.0 * r + pen.p(4.0), r + pen.p(2.0), "accent", false) }
+            pen.rrect(kx - r, mid - r, 2.0 * r, 2.0 * r, r, "accent_100", true);
+            let wx = fx + fw - widest(&pen, &s);
+            pen.text(wx, y + (row - th) / 2.0, &s[at], size, fg);
+            hits.push(json!({ "id": "slider", "k": k, "x": tx - r, "y": fy, "w": tw + 2.0 * r, "h": fh, "tx": tx }));
+            continue
+        }
         pen.rect(fx, fy, fw, fh, "surface");
         pen.frame(fx, fy, fw, fh, if k == focus { "accent" } else { "mix:accent_900:text:divider" });
         let (tx, ty) = (fx + pen.p(6.0), y + (row - th) / 2.0);
@@ -277,6 +294,15 @@ pub fn dialog(v: &Value, fonts: &dyn Fonts) -> Value {
     }
     for (i, line) in problem.iter().enumerate() {
         pen.text(x0 + pad, y0 + row * (fields.len() + 1) as f64 + i as f64 * th, line, size, "red");
+    }
+    // (OK and Cancel at the bottom, in the middle)
+    let mut bx = (x0 + (w - (bw - pen.p(6.0))) / 2.0).floor();
+    let by = y0 + row * (fields.len() + 1) as f64 + problem.len() as f64 * th + pen.p(6.0) + pen.p(3.0);
+    for (b, bw1) in list.iter().zip(widths) {
+        let bh = row - pen.p(6.0);
+        pen.button(&b.1, bx, by, bw1, bh, mx >= bx && mx < bx + bw1 && my >= by && my < by + bh, bg);
+        hits.push(json!({ "id": b.0, "x": bx, "y": by, "w": bw1, "h": bh }));
+        bx += bw1 + pen.p(6.0);
     }
     json!({ "draw": pen.out, "hits": hits })
 }
@@ -487,7 +513,12 @@ mod tests {
                         "fields": [{ "label": "Name", "text": "abcd", "caret": 3, "anchor": 1 }, { "label": "Other", "text": "x", "caret": 1, "anchor": 1 }] });
         let r = dialog(&v, &MockFonts);
         let ids: Vec<&str> = r["hits"].as_array().unwrap().iter().map(|h| h["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["ok", "cancel", "field", "field"]);
+        assert_eq!(ids, ["field", "field", "ok", "cancel"]);
+        let hit = |k: usize| [0, 1, 2, 3].map(|i| r["hits"][k][["x", "y", "w", "h"][i]].as_f64().unwrap());
+        let (ok, cancel, other, frame) = (hit(2), hit(3), hit(1), [1, 2, 3, 4].map(|i| r["draw"][0][i].as_f64().unwrap()));
+        assert!(ok[1] > other[1] + other[3] && ok[1] == cancel[1], "the buttons under the fields, side by side: {ok:?} {cancel:?}");
+        assert!(((ok[0] + cancel[0] + cancel[2]) / 2.0 - (frame[0] + frame[2] / 2.0)).abs() <= 1.0, "...in the middle: {ok:?} {cancel:?} {frame:?}");
+        assert!(ok[1] + ok[3] < frame[1] + frame[3], "...inside it");
         let draw = r["draw"].as_array().unwrap();
         assert!(draw.iter().any(|o| o[0] == "rect" && o[5] == "mix:surface:accent:0.45" && o[3].as_f64() == Some(14.0)), "the selection: 2 characters");
         assert!(draw.iter().any(|o| o[0] == "frame" && o[5] == "accent"), "the focused field outlined");
@@ -500,7 +531,7 @@ mod tests {
         room["h"] = json!(600);
         let mid = b(&dialog(&room, &MockFonts));
         assert!(mid[0] == at_top[0] && (mid[1] + mid[3] / 2.0 - 315.0).abs() <= 1.0, "{mid:?}");
-        let tx = r["hits"][2]["tx"].as_f64().unwrap();
+        let tx = r["hits"][0]["tx"].as_f64().unwrap();
         assert_eq!(caret_at(&json!({ "scale": 1, "text": "abcd", "tx": tx, "at": tx + 15.0 }), &MockFonts), 2);
         assert_eq!(caret_at(&json!({ "scale": 1, "text": "abcd", "tx": tx, "at": tx - 50.0 }), &MockFonts), 0);
         assert_eq!(caret_at(&json!({ "scale": 1, "text": "abcd", "tx": tx, "at": tx + 500.0 }), &MockFonts), 4);

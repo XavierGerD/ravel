@@ -16,16 +16,53 @@ use crate::editor::Editor;
 use crate::field::{self, Field};
 use crate::render::Fonts;
 
-/// a field of the dialog: its label, what's typed in it, the room it's given past the usual
+/// a field of the dialog: its label, what's typed in it, the room it's given past the usual; a slider's
+/// stops (its text: the stop it's at, from 0)
 #[derive(Clone, Debug, PartialEq)]
-pub struct DField { pub label: String, pub field: Field, pub extra: f64 }
+pub struct DField { pub label: String, pub field: Field, pub extra: f64, pub stops: Option<Vec<String>> }
 
-/// where the dialog was drawn: OK, Cancel and the fields (k: 1-based; tx: where its text starts)
+impl DField {
+    /// a slider's stop
+    fn stop(&self) -> usize { self.field.string().trim().parse().unwrap_or(0) }
+    /// a slider put at a stop (one it has)
+    fn set_stop(&mut self, k: usize) {
+        let Some(n) = self.stops.as_ref().map(Vec::len).filter(|&n| n > 0) else { return };
+        let t = k.min(n - 1).to_string();
+        let c = t.chars().count();
+        self.field = Field::new(&t, c, 0);
+    }
+}
+
+/// where the dialog was drawn: OK, Cancel and the fields (k: 1-based; tx: where its text starts; a
+/// slider's: where its track starts, as far in from the hit's edges as the track's end from them)
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit { pub id: String, pub k: usize, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub tx: f64 }
 
 impl Hit {
     fn inside(&self, x: f64, y: f64) -> bool { x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h }
+    /// a slider's stop nearest x (n stops along its track)
+    fn stop_at(&self, x: f64, n: usize) -> usize {
+        let (from, w) = (self.tx, self.w - 2.0 * (self.tx - self.x));
+        if n < 2 || w <= 0.0 { return 0 }
+        (((x - from) / w * (n - 1) as f64).round().max(0.0) as usize).min(n - 1)
+    }
+}
+
+/// key c in a slider: Left and Down a stop down, Right and Up one up, Home and End to the ends; Enter,
+/// Esc and Tab as in a field (field.rs's answers)
+fn slider_key(f: &mut DField, c: i64, cap: i64) -> (&'static str, Option<String>) {
+    use crate::keys::{KEY_DOWN, KEY_HOME, KEY_LEFT, KEY_RIGHT, KEY_UP};
+    let k = f.stop();
+    match c {
+        13 => ("ok", None),
+        27 => ("cancel", None),
+        9 => (if cap & 8 == 8 { "prev" } else { "next" }, None),
+        KEY_LEFT | KEY_DOWN => { f.set_stop(k.saturating_sub(1)); ("edit", None) }
+        KEY_RIGHT | KEY_UP => { f.set_stop(k + 1); ("edit", None) }
+        KEY_HOME => { f.set_stop(0); ("edit", None) }
+        field::KEY_END => { f.set_stop(usize::MAX); ("edit", None) }
+        _ => ("none", None),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,10 +118,11 @@ impl Dialog {
                                                                    "anchor": f.field.anchor, "extra": f.extra })).collect();
         let hits: Vec<Value> = self.hits.iter().map(|h| {
             let mut v = json!({ "id": h.id, "x": h.x, "y": h.y, "w": h.w, "h": h.h });
-            if h.id == "field" { v["k"] = json!(h.k); v["tx"] = json!(h.tx) }
+            if h.id == "field" || h.id == "slider" { v["k"] = json!(h.k); v["tx"] = json!(h.tx) }
             v
         }).collect();
         let mut v = json!({ "title": self.title, "focus": self.focus, "fields": fields, "hits": hits });
+        for (k, f) in self.fields.iter().enumerate() { if let Some(s) = &f.stops { v["fields"][k]["stops"] = json!(s) } }
         if let Some(e) = &self.error { v["error"] = json!(e) }
         v
     }
@@ -111,7 +149,7 @@ impl Editor {
     pub fn open_dialog(&mut self, title: &str, fields: Vec<(String, String, f64)>, left: bool, asked: Option<Asked>) {
         let fields = fields.into_iter().map(|(label, value, extra)| {
             let n = value.chars().count();
-            DField { label, field: Field::new(&value, n, 0), extra }
+            DField { label, field: Field::new(&value, n, 0), extra, stops: None }
         }).collect();
         self.answer(false);
         self.last_dialog = None;
@@ -125,6 +163,16 @@ impl Editor {
         self.last_dialog = Some(d);
         self.put_dialog(None);
         Act::Ok(v)
+    }
+
+    /// a field of the dialog opened made a slider with these stops (k: 1-based), at the stop its value
+    /// names (none: the first)
+    pub fn dialog_slider(&mut self, k: usize, stops: Vec<String>) {
+        self.with_dialog(|d| if let Some(f) = d.fields.get_mut(k.wrapping_sub(1)) {
+            let at = f.stop();
+            f.stops = Some(stops);
+            f.set_stop(at);
+        });
     }
 
     pub fn close_dialog(&mut self) { self.last_dialog = None; self.put_dialog(None) }
@@ -144,6 +192,7 @@ impl Editor {
     pub fn dialog_key(&mut self, c: i64, cap: i64) -> Act {
         let Some(r) = self.with_dialog(|d| {
             let Some(f) = d.fields.get_mut(d.focus.wrapping_sub(1)) else { return ("none", None) };
+            if f.stops.is_some() { return slider_key(f, c, cap) }
             field::key(&mut f.field, c, cap)
         }) else { return Act::None };
         match r {
@@ -183,7 +232,9 @@ impl Editor {
         d.left = left;
         if let Some(k) = d.drag {
             if left {
-                if let (Some(f), Some(h)) = (d.fields.get(k - 1), d.hits.iter().find(|h| h.id == "field" && h.k == k)) {
+                if let Some(h) = d.hits.iter().find(|h| h.id == "slider" && h.k == k).cloned() {
+                    if let Some(f) = d.fields.get_mut(k - 1) { f.set_stop(h.stop_at(x, f.stops.as_ref().map_or(1, Vec::len))) }
+                } else if let (Some(f), Some(h)) = (d.fields.get(k - 1), d.hits.iter().find(|h| h.id == "field" && h.k == k)) {
                     let at = caret_at(&f.field.string(), h.tx);
                     d.fields[k - 1].field.caret = at;
                 }
@@ -198,6 +249,15 @@ impl Editor {
         match h.id.as_str() {
             "ok" => { self.dialog_held = true; self.put_dialog(Some(d)); self.dialog_ok() }
             "cancel" => { self.dialog_held = true; self.close_dialog(); Act::Cancel }
+            "slider" => {
+                if let Some(f) = d.fields.get_mut(h.k.wrapping_sub(1)) {
+                    f.set_stop(h.stop_at(x, f.stops.as_ref().map_or(1, Vec::len)));
+                    d.focus = h.k;
+                    d.drag = Some(h.k);
+                }
+                self.put_dialog(Some(d));
+                Act::None
+            }
             _ => {
                 if let Some(f) = d.fields.get_mut(h.k.wrapping_sub(1)) {
                     f.field.caret = caret_at(&f.field.string(), h.tx);
@@ -216,8 +276,11 @@ impl Editor {
     pub fn draw_dialog(&mut self, v: &Value, fonts: &dyn Fonts) -> Value {
         let Some(d) = &self.dialog else { return json!({ "draw": [] }) };
         let mut spec = v.clone();
-        let fields: Vec<Value> = d.fields.iter().map(|f| json!({ "label": f.label, "text": f.field.string(), "caret": f.field.caret,
-                                                                "anchor": f.field.anchor, "extra": f.extra })).collect();
+        let fields: Vec<Value> = d.fields.iter().map(|f| {
+            let mut v = json!({ "label": f.label, "text": f.field.string(), "caret": f.field.caret, "anchor": f.field.anchor, "extra": f.extra });
+            if let Some(s) = &f.stops { v["stops"] = json!(s) }
+            v
+        }).collect();
         spec["title"] = json!(d.title);
         spec["fields"] = json!(fields);
         spec["focus"] = json!(d.focus);
@@ -324,6 +387,38 @@ mod tests {
         let ok = hits.iter().find(|h| h.id == "ok").unwrap();
         assert_eq!(e.dialog_mouse(ok.x + 1.0, ok.y + 1.0, true, false, 1.0, &MockFonts), Act::Ok(vec!["3".into(), "4".into()]));
         assert!(e.lua().find("dialog=").is_none());
+    }
+
+    #[test]
+    fn a_slider() {
+        use crate::keys::{KEY_LEFT, KEY_RIGHT};
+        let mut e = Editor::default();
+        e.open_dialog("Quantize", vec![("Reach".into(), "4".into(), 0.0)], false, None);
+        e.dialog_slider(1, ["none", "64th", "32nd", "dotted 32nd", "16th"].map(String::from).to_vec());
+        let stop = |e: &Editor| e.dialog.as_ref().unwrap().fields[0].field.string();
+        assert_eq!(stop(&e), "4");
+        assert_eq!(e.dialog_key(KEY_RIGHT, 0), Act::None);
+        assert_eq!(stop(&e), "4", "the last stop: no further");
+        e.dialog_key(KEY_LEFT, 0);
+        e.dialog_key(KEY_LEFT, 0);
+        assert_eq!(stop(&e), "2");
+        assert_eq!(e.dialog_key('7' as i64, 0), Act::None);
+        assert_eq!(stop(&e), "2", "nothing typed into it");
+        e.dialog_key(field::KEY_END, 0);
+        assert_eq!(stop(&e), "4");
+        let r = e.draw_dialog(&json!({ "scale": 1.0, "x": 0.0, "y": 0.0, "w": 800.0, "mouse": { "x": -1, "y": -1 } }), &MockFonts);
+        assert!(r["draw"].as_array().unwrap().iter().any(|o| o[0] == "text" && o[3] == "16th"), "the stop's name shown");
+        let h = e.dialog.as_ref().unwrap().hits.iter().find(|h| h.id == "slider").unwrap().clone();
+        let w = h.w - 2.0 * (h.tx - h.x);
+        let mid = h.y + h.h / 2.0;
+        e.dialog_mouse(h.tx + w * 0.26, mid, true, false, 1.0, &MockFonts);
+        assert_eq!(stop(&e), "1", "pressed on the track: the stop nearest");
+        e.dialog_mouse(h.tx + w * 0.70, mid, true, false, 1.0, &MockFonts);
+        assert_eq!(stop(&e), "3", "dragged");
+        e.dialog_mouse(-500.0, mid, true, false, 1.0, &MockFonts);
+        assert_eq!(stop(&e), "0", "past its start: the first");
+        e.dialog_mouse(-500.0, mid, false, false, 1.0, &MockFonts);
+        assert_eq!(e.dialog_key(13, 0), Act::Ok(vec!["0".into()]), "OK: the stop");
     }
 
     #[test]

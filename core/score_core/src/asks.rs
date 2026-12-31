@@ -35,9 +35,17 @@ pub fn act(desk: &mut dyn Desk, op: &Value) -> Result<Value, String> {
         let text = |v: &Value| v.as_str().unwrap_or("").to_string();
         let fields = d["fields"].as_array().into_iter().flatten().map(|f| (text(&f[0]), text(&f[1]), f[2].as_f64().unwrap_or(0.0))).collect();
         ed.open_dialog(&text(&d["title"]), fields, op.get("held").is_some_and(|v| v == true), Asked::of(&d));
+        // (a field with stops after its room: a slider)
+        for (k, f) in d["fields"].as_array().into_iter().flatten().enumerate() {
+            if let Some(s) = f[3].as_array() { ed.dialog_slider(k + 1, s.iter().map(text).collect()) }
+        }
         map.insert("asked".into(), json!(true));
     }
-    if let Some(q) = confirm { ed.ask(q["text"].as_str().unwrap_or(""), q["yes"].as_str().unwrap_or("OK"), Asked::of(&q)) }
+    // (with a title: a popup in the middle of the score's room)
+    if let Some(q) = confirm {
+        let (text, yes) = (q["text"].as_str().unwrap_or(""), q["yes"].as_str().unwrap_or("OK"));
+        match q["title"].as_str() { Some(t) => ed.ask_popup(t, text, yes, Asked::of(&q)), None => ed.ask(text, yes, Asked::of(&q)) }
+    }
     // (what was typed for it, or picked after that, can't be: said in its dialog)
     if let Some(e) = map.get("problem").and_then(Value::as_str) { ed.reopen_dialog(e) }
     Ok(r)

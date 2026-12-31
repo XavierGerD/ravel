@@ -118,7 +118,7 @@ fn play(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], only_selected: bool, of
         let rk: Vec<(f64, i64)> = recs.iter().map(|r| (r.s, r.p)).collect();
         let ns: Vec<(f64, i64)> = notes.iter().map(|n| (n.s, layer::kp(n.pitch as i64, n.chan as i64))).collect();
         let tol = notes::tolerance(h, clip);
-        let matches = layer::match_records(&rk, &ns, tol);
+        let matches = layer::match_records(&rk, &ns, notes::reach(h, clip));
         let mut map = staccato_map(h, clip);
         let mut vels = given(h, clip);
         let mut held = kept_at(h, clip);

@@ -42,7 +42,7 @@ pub(crate) fn act_of(item: &str) -> Option<Value> {
         "diff" => switch("show_diff"),
         "settings" => act("settings"),
         "focus" | "go_to_bar" | "credits" | "transposed" | "numbers_height" | "infer_key"
-        | "dictionary" | "humanize" | "make_system" | "make_page" | "page_setup" | "hide_staves" => act(item),
+        | "dictionary" | "humanize" | "quantize" | "make_system" | "make_page" | "page_setup" | "hide_staves" => act(item),
         "numbers_all" => numbers(""),
         "numbers_system" => numbers("system"),
         "numbers_none" => numbers("none"),
@@ -122,8 +122,7 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
                 f.checked("numbers_none", numbers == b"none");
                 f.checked("numbers_all", numbers != b"system" && numbers != b"none");
                 f.grayed("numbers_height", tonumber(&kept("bar_numbers_dy")).map_or(0.0, |n| n.f()) == 0.0);
-                f.checked("diff", a.ed.show_diff);
-                for item in ["infer_key", "push", "pull", "humanize"] { f.grayed(item, !a.shown) }
+                f.grayed("infer_key", !a.shown);
                 for item in ["export", "export_parts"] { f.grayed(item, !(a.ed.page && a.pages.is_some())) }
             }
             "layout" => {
@@ -154,7 +153,11 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
                 f.grayed("select_instrument", !bars);
                 for item in ["select_page", "select_system"] { f.grayed(item, !(bars && a.ed.page && a.pages.is_some())) }
             }
-            "midi" => f.grayed("close_lanes", !a.shown || a.lay.lanes.iter().all(Option::is_none)),
+            "midi" => {
+                f.checked("diff", a.ed.show_diff);
+                for item in ["push", "pull", "humanize", "quantize"] { f.grayed(item, !a.shown) }
+                f.grayed("close_lanes", !a.shown || a.lay.lanes.iter().all(Option::is_none));
+            }
             _ => {}
         }
     }
@@ -218,8 +221,9 @@ mod tests {
         for (k, _) in FILTERS { assert_eq!(act_of(&format!("filter_by:{k}")), Some(json!({ "act": "filter", "filter": k }))) }
         assert_eq!(act_of("select_all"), Some(json!({ "act": "select_staves" })), "the whole score: every staff's every bar");
         for id in ["select_page", "select_system", "select_instrument"] { assert_eq!(act_of(id), Some(json!({ "act": id }))) }
+        assert_eq!(act_of("quantize"), Some(json!({ "act": "quantize" })));
         assert_eq!(act_of("show_staff:2:3:4"), Some(json!({ "act": "show_staff", "line": 2, "first": 3, "last": 4 })));
-        for no in ["show_staff:2:3", "nope", "nope:1", "show_staff", "view"] { assert_eq!(act_of(no), None, "{no}") }
+        for no in ["show_staff:2:3", "nope", "nope:1", "show_staff", "view", "quantize:auto"] { assert_eq!(act_of(no), None, "{no}") }
     }
 
     #[test]

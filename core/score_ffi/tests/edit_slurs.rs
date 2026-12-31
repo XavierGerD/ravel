@@ -102,7 +102,7 @@ fn slurs_side_by_side() {
     assert_eq!(as_written(&s)[..4], [0, 1, 2, 3].map(|i| (i * 960, 960, false)), "written as before");
     slur(&s, 2, 3);
     assert_eq!((ends(&s)[1], s.slurs(0)), (1882, vec![(0, 1900)]), "the second taken away: the first's last short now");
-    s.tab_menu("score", 0);
+    s.tab_menu("midi", 0);
     let m = s.win(|w| w.last_menu.clone());
     assert!(m.contains("Push to MIDI") && !m.contains("Break between slurs"), "{m}");
     drop(s);

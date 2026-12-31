@@ -30,10 +30,10 @@ fn played_otherwise_than_written() {
     s.typed_with("6", ALT);
     assert_eq!((of(s.layered(0), 74), s.midi_at(990)), (vec![(960, 1920, 74, true)], vec![(1440, 74)]), "a half note: played late, 3/4 of it, still");
     assert_eq!(play_bars(&s).len(), 0);
-    s.tab_menu("score", "Differences");
+    s.tab_menu("midi", "Differences");
     s.idle(2);
     assert_eq!(play_bars(&s).len(), 1, "Differences: a faint bar where it plays");
-    s.tab_menu("score", "Differences");
+    s.tab_menu("midi", "Differences");
     s.keys(&[ESC]);
     s.click(s.bar_point_at(1, 0.98, 1, 2.0));
     assert_eq!(s.boxes().len(), 1);
