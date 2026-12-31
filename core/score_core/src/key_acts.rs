@@ -1,5 +1,5 @@
 //! A key typed in an editor's window, done whole (was Score Editor.lua's
-//! PV.handle_key and PV.key_run). keys.rs decides what it does; here it's done: the lyrics being typed
+//! PV.handle_key and PV.key_run). keys.rs decides what it does, with the keys the user gave (bindings.rs); here it's done: the lyrics being typed
 //! offered it first, what changes only the editor's state made there, the act it's for run (actions.rs)
 //! with its facts. Not for the keys of what's open over the score (the dialog, the radial menu,
 //! Instrument Setup: app.rs, in score_ffi).
@@ -35,7 +35,7 @@ pub fn press(desk: &mut dyn Desk, op: &Value) -> Result<Value, String> {
     let num = |k: &str| op[k].as_f64().unwrap_or(0.0);
     let cap = num("cap") as i64;
     let st = state(desk);
-    let k = keys::decide(num("c") as i64, cap, &st);
+    let k = desk.act().ed.keys.decide(num("c") as i64, cap, &st);      // (the user's keys: bindings.rs)
     let mut acts = Vec::new();
     let run = |desk: &mut dyn Desk, acts: &mut Vec<Value>, name: &str, mut facts: Value| -> Result<Value, String> {
         facts["act"] = json!(name);

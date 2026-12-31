@@ -1666,6 +1666,10 @@ fn overlays(s: &mut State, op: &serde_json::Value) -> Result<serde_json::Value, 
             score_core::setup_acts::tables(&mut StateDesk { s: &mut *s, h, shown }, op)?
         } else if s.editor().export.is_some() {
             score_core::export_panel::tables(&mut StateDesk { s: &mut *s, h, shown }, op)?
+        } else if s.editor().shortcuts.is_some() {
+            score_core::shortcuts_panel::tables(&mut StateDesk { s: &mut *s, h, shown }, op)?
+        } else if s.editor().settings.is_some() {
+            score_core::settings_panel::tables(&mut StateDesk { s: &mut *s, h, shown }, op)?
         } else { vec![] };
         score_core::above::Given { tables, ribbon: ribbon_state(s, op, false) }
     };

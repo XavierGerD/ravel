@@ -149,11 +149,19 @@ fn the_window_s_place() {
 fn the_view_menu() {
     let _one = alone();
     let s = Session::new(orchestra());
-    s.tab_menu("view", "Open at startup");
-    assert_eq!(s.setting("autostart"), "0");
+    s.tab_menu("view", 0);
     let menu = s.win(|w| w.last_menu.clone());
-    for item in ["Smooth", "Button in REAPER's main toolbar", "drawn on the GPU"] { assert!(!menu.contains(item), "no {item} in {menu}") }
-    s.tab_menu("view", "Shortcut to open/close");
+    for item in ["Smooth", "drawn on the GPU", "Open at startup", "Button in REAPER"] { assert!(!menu.contains(item), "no {item} in {menu}") }
+    // (Settings: open at startup turned off; no button in REAPER's toolbar to be had there)
+    s.settings_click("autostart");
+    assert_eq!(s.setting("autostart"), "0");
+    assert!(!list(&s.st()["settings"]["items"]).iter().any(|i| i == "toolbar_button"));
+    // (the Shortcuts panel's first row: REAPER's dialog for the editor's shortcut)
+    s.settings_click("shortcuts");
+    let p = s.st()["shortcuts"].clone();
+    let row = list(&p["ids"]).iter().position(|i| i == "toggle").expect("REAPER's row") as u64 + 1;
+    let c = list(&p["cells"]).into_iter().find(|c| c["row"] == row && c["col"] == "k1").expect("its key, to be pressed");
+    s.click((num(&c["x"]) + num(&c["w"]) / 2.0, num(&c["y"]) + num(&c["h"]) / 2.0));
     assert_eq!(s.win(|w| w.shortcut_for), Some(CMD));
     drop(s);
     // the button in REAPER's toolbar, where the extension has it, with Ravel's icon where REAPER finds it
@@ -162,10 +170,9 @@ fn the_view_menu() {
     std::fs::create_dir_all(&res).unwrap();
     let icons = ["", "150/", "200/"].map(|f| res.join(format!("Data/toolbar_icons/{f}ravel.png")));
     let s = Session::with(orchestra(), |w, _| { w.toolbar = Some(String::new()); w.resources = res.to_str().unwrap().into() });
-    s.tab_menu("view", "Button in REAPER");
-    assert!(s.win(|w| w.last_menu.contains("Button in REAPER's main toolbar")));
+    s.settings_click("toolbar_button");
     assert_eq!((s.win(|w| w.toolbar.clone().unwrap()).as_str(), s.setting("toolbar_button").as_str()), ("55555- ", "0"));
-    s.tab_menu("view", "Button in REAPER");
+    s.settings_click("toolbar_button");
     assert_eq!((s.win(|w| w.toolbar.clone().unwrap()).as_str(), s.setting("toolbar_button").as_str()), ("55555- 55555+ ", "1"));
     for at in &icons { assert!(std::fs::read(at).is_ok_and(|png| png.starts_with(b"\x89PNG")), "{}", at.display()) }
     drop(s);
@@ -521,11 +528,11 @@ fn over_the_score_one_over_another() {
     let last = &raw[raw.rfind("\nK ").unwrap()..];
     let got = over_texts(&s, "W");
     assert!(raw.starts_with("K 0.000 94.000 80.000 ") && last.starts_with(&format!("\nK 0.000 0.000 {:.3} 94.000\n", w)) && last.ends_with("U\n")
-            && ["Zoom out", "Score", "Layout"].iter().all(|t| got.iter().any(|g| g == t)), "the palette first, kept to its place, the toolbar last, kept to its own: {} {}", &raw[..80], &last[..60]);
+            && ["Unhide all", "Score", "Layout"].iter().all(|t| got.iter().any(|g| g == t)), "the palette first, kept to its place, the toolbar last, kept to its own: {} {}", &raw[..80], &last[..60]);
     say(&s, json!({ "op": "notice", "text": "Noticed." }));
     s.idle(2);
     let got = over_texts(&s, "W");
-    assert!(in_order(&got, &["Zoom: ", "Noticed.", "Zoom out"]) && !got.iter().any(|t| t == "OK")
+    assert!(in_order(&got, &["Zoom: ", "Noticed.", "Unhide all"]) && !got.iter().any(|t| t == "OK")
             && banner_buttons(&s).iter().map(|b| str_of(&b["id"])).all(|id| id.starts_with("toast_")) && banner_buttons(&s).len() == 1,
             "a toast, no OK, over the zoom box: {got:?}");
     s.tab_menu("score", "Instrument setup");
@@ -535,7 +542,7 @@ fn over_the_score_one_over_another() {
     say(&s, json!({ "op": "say", "text": "Said." }));
     s.idle(2);
     let got = over_texts(&s, "W");
-    assert!(in_order(&got, &["Zoom: ", "Instrument Setup", "Page setup", "Noticed.", "Said.", "Zoom out"]),
+    assert!(in_order(&got, &["Zoom: ", "Instrument Setup", "Page setup", "Noticed.", "Said.", "Unhide all"]),
             "Instrument Setup over the zoom, the dialog over it, the toasts over it all: {got:?}");
     let b: Vec<Value> = banner_buttons(&s).into_iter().filter(|b| str_of(&b["id"]).starts_with("toast_")).collect();
     assert_eq!(b.len(), 2, "the toasts where they're drawn");
@@ -561,6 +568,6 @@ fn over_no_score() {
     s.idle(4);
     let (w, h) = s.win(|w| (w.w, w.h));
     let raw = overlay(&s);
-    assert!(raw.starts_with(&format!("W\nC 1.000 1.000 1.000 1.000\nR 0.000 0.000 {w:.3} {h:.3}")) && in_order(&over_texts(&s, "W"), &["No instrument tracks", "View", "Zoom out"])
+    assert!(raw.starts_with(&format!("W\nC 1.000 1.000 1.000 1.000\nR 0.000 0.000 {w:.3} {h:.3}")) && in_order(&over_texts(&s, "W"), &["No instrument tracks", "View", "Unhide all"])
             && !raw.contains("K 0.000 94.000"), "the message on the window's paper, the toolbar over it, no palette: {}", &raw[..90.min(raw.len())]);
 }

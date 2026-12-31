@@ -25,9 +25,11 @@ const OWN: [&str; 9] = ["setup", "import", "export", "export_parts", "shortcut",
 /// toolbar, slow frames logged (for diagnostics: in no menu)
 const SETTINGS: [(&str, bool); 3] = [("autostart", true), ("toolbar_button", true), ("perf_log", false)];
 
-fn setting(a: &Act, name: &str) -> Option<bool> {
+fn setting(a: &Act, name: &str) -> Option<bool> { setting_on(a.h, name) }
+/// a setting of SETTINGS, whether it's on (None: no such setting)
+pub(crate) fn setting_on(h: &dyn score_host::Host, name: &str) -> Option<bool> {
     let on = SETTINGS.iter().find(|s| s.0 == name)?.1;
-    Some(match a.h.setting_get(SECTION, name).as_deref() { Some("0") => false, Some("1") => true, _ => on })
+    Some(match h.setting_get(SECTION, name).as_deref() { Some("0") => false, Some("1") => true, _ => on })
 }
 
 /// the act an item does, with its facts (None: no such item)
@@ -38,6 +40,7 @@ pub(crate) fn act_of(item: &str) -> Option<Value> {
     Some(match item {
         "radial_menu" | "palette" | "follow" => switch(item),
         "diff" => switch("show_diff"),
+        "settings" => act("settings"),
         "focus" | "go_to_bar" | "credits" | "transposed" | "numbers_height" | "infer_key"
         | "dictionary" | "humanize" | "make_system" | "make_page" | "page_setup" | "hide_staves" => act(item),
         "numbers_all" => numbers(""),
@@ -94,6 +97,8 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
                 f.checked("palette", a.ed.palette);
                 f.checked("focus", a.ed.focus.is_some());
                 f.grayed("go_to_bar", !a.shown);
+                f.checked("follow", a.ed.follow);
+                f.set("dock", "hidden", told("app"));
                 if subs {
                     // (the score, and each instrument's part)
                     let part = !parts::shown(a.h).is_empty();
@@ -106,12 +111,6 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
                     }
                     listed.insert("part".into(), json!(list));
                 }
-                for (name, _) in SETTINGS { f.checked(name, setting(a, name) == Some(true) && (name != "toolbar_button" || told("button"))) }
-                f.set("toolbar_button", "hidden", !told("button"));
-                f.grayed("toolbar_button", !told("cmd"));
-                f.grayed("shortcut", !(told("cmd") && told("dialog")));
-                for item in ["autostart", "shortcut"] { f.set(item, "hidden", told("app")) }
-                state["shortcut"] = given.get("shortcut").cloned().unwrap_or(Value::Null);
             }
             "score" => {
                 f.checked("transposed", kept("written") == b"1");
@@ -144,8 +143,6 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
                 }
                 f.checked("unhide_staves", a.ed.page && !project::hide_staves(a.h).is_empty());
                 f.grayed("unhide_staves", !a.ed.page);
-                f.checked("follow", a.ed.follow);
-                f.set("dock", "hidden", told("app"));
             }
             "filter" => for item in ["select_all", "filter_by"] { f.grayed(item, !a.shown) },
             "midi" => f.grayed("close_lanes", !a.shown || a.lay.lanes.iter().all(Option::is_none)),
@@ -154,6 +151,12 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
     }
     if !listed.is_empty() { state["subs"] = Value::Object(listed) }
     state["items"] = Value::Object(f.0);
+    // (the keys the menus name, the user's where they gave others)
+    if !a.ed.keys.is_empty() {
+        let keys: Map<String, Value> = crate::ribbon::ITEMS.iter().filter(|i| i.shortcut)
+            .filter_map(|i| Some((i.id.to_owned(), json!(a.ed.keys.keys_of(i.id)?)))).collect();
+        state["keys"] = Value::Object(keys);
+    }
 }
 
 fn all_tabs() -> Vec<&'static str> { TABS.iter().map(|t| t.0).collect() }

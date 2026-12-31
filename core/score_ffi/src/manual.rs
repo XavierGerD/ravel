@@ -1,11 +1,12 @@
 //! The manual, built in (build.rs: manual/, by mdBook), opened from the user's own folder: View's Manual writes it
 //! out, to ScoreEditor/Manual in REAPER's resource folder (the app's own folder, in the app), once a book (a new
 //! Ravel's replaces it), then its shortcuts (js/shortcuts.js, as shortcuts.rs's `script` writes them: the system's
-//! names for the keys, the shortcut REAPER has for the editor) every time, and the browser opens it there. No
+//! names for the keys, the user's own where they gave others, the shortcut REAPER has for the editor) every time, and the browser opens it there. No
 //! manual built in, or none written: the one online (update::MANUAL).
 
 use std::path::{Path, PathBuf};
 
+use score_core::bindings::Bindings;
 use score_core::shortcuts;
 
 include!(concat!(env!("OUT_DIR"), "/manual.rs"));
@@ -19,16 +20,16 @@ fn system() -> &'static str {
 }
 
 /// the manual opened in the browser: written out under `resources` (REAPER's resource folder), with the shortcut
-/// REAPER has for the editor (`toggle`: none, not set or not in REAPER), else the one online
-pub fn open(resources: &str, toggle: Option<&str>) {
+/// REAPER has for the editor (`toggle`: none, not set or not in REAPER) and the user's keys, else the one online
+pub fn open(resources: &str, toggle: Option<&str>, keys: &Bindings) {
     let dir = Path::new(resources).join("ScoreEditor").join("Manual");
-    let at = (!resources.is_empty() && Path::new(resources).is_dir()).then(|| write(&dir, FILES, BUILT, toggle)).flatten();
+    let at = (!resources.is_empty() && Path::new(resources).is_dir()).then(|| write(&dir, FILES, BUILT, toggle, keys)).flatten();
     crate::update::open(&at.map_or_else(|| crate::update::MANUAL.to_owned(), |p| url(&p)));
 }
 
 /// the book written in dir (its files, again if it has another book or none), its shortcuts too: its first page
 /// (None: no book, or it couldn't be written)
-pub fn write(dir: &Path, files: &[(&str, &[u8])], built: &str, toggle: Option<&str>) -> Option<PathBuf> {
+pub fn write(dir: &Path, files: &[(&str, &[u8])], built: &str, toggle: Option<&str>, keys: &Bindings) -> Option<PathBuf> {
     if files.is_empty() { return None }
     if std::fs::read_to_string(dir.join(MARK)).ok().as_deref() != Some(built) {
         // (a folder of ours only, with an older book in it: what it no longer has goes)
@@ -41,7 +42,7 @@ pub fn write(dir: &Path, files: &[(&str, &[u8])], built: &str, toggle: Option<&s
         std::fs::write(dir.join(MARK), built).ok()?;
     }
     // (mdBook names it js/shortcuts-<its hash>.js)
-    let script = shortcuts::script(Some(system()), toggle.filter(|t| !t.is_empty()));
+    let script = shortcuts::script(Some(system()), toggle.filter(|t| !t.is_empty()), keys);
     for (rel, _) in files.iter().filter(|(rel, _)| is_shortcuts(rel)) { std::fs::write(dir.join(rel), &script).ok()? }
     Some(dir.join("index.html"))
 }
@@ -75,7 +76,7 @@ mod tests {
     fn written_out_once_a_book_its_shortcuts_every_time() {
         let d = dir("write");
         let files: &[(&str, &[u8])] = &[("index.html", b"<p>1</p>"), ("files/a.html", b"a"), ("js/shortcuts-0a1b.js", b"old")];
-        let at = write(&d, files, "one", Some("Cmd+Shift+S")).unwrap();
+        let at = write(&d, files, "one", Some("Cmd+Shift+S"), &Bindings::default()).unwrap();
         assert_eq!(at, d.join("index.html"));
         assert_eq!(std::fs::read(d.join("files/a.html")).unwrap(), b"a");
         let js = std::fs::read_to_string(d.join("js/shortcuts-0a1b.js")).unwrap();
@@ -84,12 +85,12 @@ mod tests {
 
         // (the same book: not written again, its shortcuts are)
         std::fs::write(d.join("index.html"), "kept").unwrap();
-        write(&d, files, "one", None).unwrap();
+        write(&d, files, "one", None, &Bindings::default()).unwrap();
         assert_eq!(std::fs::read_to_string(d.join("index.html")).unwrap(), "kept");
         assert!(std::fs::read_to_string(d.join("js/shortcuts-0a1b.js")).unwrap().contains("\"toggle\": null"));
 
         // (another book: the old one's files gone)
-        write(&d, &[("index.html", b"<p>2</p>"), ("js/shortcuts-ff.js", b"")], "two", None).unwrap();
+        write(&d, &[("index.html", b"<p>2</p>"), ("js/shortcuts-ff.js", b"")], "two", None, &Bindings::default()).unwrap();
         assert_eq!(std::fs::read_to_string(d.join("index.html")).unwrap(), "<p>2</p>");
         assert!(!d.join("files/a.html").exists() && d.join("js/shortcuts-ff.js").is_file());
         let _ = std::fs::remove_dir_all(&d);
@@ -98,7 +99,7 @@ mod tests {
     #[test]
     fn no_book_nothing_written() {
         let d = dir("none");
-        assert_eq!(write(&d, &[], "", None), None);
+        assert_eq!(write(&d, &[], "", None, &Bindings::default()), None);
         assert!(!d.exists());
     }
 

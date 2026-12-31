@@ -8,13 +8,14 @@ buttons and menu items are in italics. Keys are named the way your system names 
 On macOS and Linux, Ravel opens when REAPER starts. Ravel's button is at the end of REAPER's main toolbar. Click it to
 open or close Ravel: <img src="images/toolbar-button.png" width="30" height="30" alt="Ravel's icon" style="vertical-align: middle">
 
-The View tab of Ravel's ribbon has more options:
+*Settings* on the View tab of Ravel's ribbon has more options:
 
-- *At startup* opens Ravel every time REAPER starts.
-- *REAPER button* adds Ravel's button to REAPER's main toolbar, or removes it.
-- *Shortcut* sets a key that opens and closes Ravel. Right now it's <kbd data-key="toggle">None set</kbd>.
+- *Open at startup* opens Ravel every time REAPER starts.
+- *Button in REAPER's main toolbar* adds Ravel's button to REAPER's main toolbar, or removes it.
+- *Shortcuts...* lists Ravel's keys. Its first row sets a key that opens and closes Ravel. Right now it's
+  <kbd data-key="toggle">None set</kbd>.
 
-To dock Ravel in REAPER's window, click *Dock* on the Layout tab. Click it again to float Ravel.
+To dock Ravel in REAPER's window, click *Dock* on the View tab. Click it again to float Ravel.
 
 ## Make the tracks
 

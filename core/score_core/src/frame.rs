@@ -402,8 +402,9 @@ impl Step<'_> {
     }
 }
 
-/// whether something open in the view takes the mouse (the radial menu, a Setup, the Export panel, a dialog)
-fn busy(ed: &Editor) -> bool { ed.radial.is_some() || ed.setup.is_some() || ed.export.is_some() || ed.dialog.is_some() }
+/// whether something open in the view takes the mouse (the radial menu, a Setup, the Export or the Shortcuts panel,
+/// Settings, a dialog)
+fn busy(ed: &Editor) -> bool { ed.radial.is_some() || ed.setup.is_some() || ed.export.is_some() || ed.shortcuts.is_some() || ed.settings.is_some() || ed.dialog.is_some() }
 
 /// A frame of an editor (ScoreCore_EditorFrame), by op:
 /// - open (before the first): the page's settings (a new project given the user's), the undo's steps from now
