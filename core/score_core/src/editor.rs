@@ -48,6 +48,12 @@ macro_rules! editor {
             /// the Export panel while it's open (export_panel.rs), and what it said last (opened with next)
             pub export: Option<crate::export_panel::Panel>,
             pub export_choice: crate::export_panel::Choice,
+            /// the Keyboard shortcuts panel while it's open (shortcuts_panel.rs), and the user's own keys
+            /// (bindings.rs: the keys pressed go by them, the menus name them)
+            pub shortcuts: Option<crate::shortcuts_panel::Panel>,
+            /// the Settings window while it's open (settings_panel.rs)
+            pub settings: Option<crate::settings_panel::Panel>,
+            pub keys: crate::bindings::Bindings,
             /// a video being exported (export.rs's export_video, the app's): its modal, over everything
             pub video: Option<crate::export_panel::Progress>,
             /// the banner's buttons where they were last drawn (above.rs), each with its id
@@ -101,7 +107,7 @@ macro_rules! editor {
             pub frame: crate::frame::Frame,
         }
         impl Default for Editor {
-            fn default() -> Self { Editor { $( $name: $default, )* version: 0, passage: None, mark: None, dialog: None, last_dialog: None, said: None, toasts: vec![], message: None, font_told: false, updated_seen: false, setup: None, export: None, export_choice: Default::default(), video: None, banner: vec![], recording: None, rubato_result: None, others: Default::default(), radial: None, menu: vec![],
+            fn default() -> Self { Editor { $( $name: $default, )* version: 0, passage: None, mark: None, dialog: None, last_dialog: None, said: None, toasts: vec![], message: None, font_told: false, updated_seen: false, setup: None, export: None, export_choice: Default::default(), shortcuts: None, settings: None, keys: Default::default(), video: None, banner: vec![], recording: None, rubato_result: None, others: Default::default(), radial: None, menu: vec![],
                                  ribbon_tab: "layout".into(), ribbon: Default::default(), palette_drawn: None, lyric: None, press: None, hand: None, held: None, lift: None, room: None, clip: None, score_key: None, drag: None, staff_extents: Default::default(), focus: None, playing: Default::default(), frame: Default::default() } }
         }
         impl Editor {
@@ -246,6 +252,7 @@ impl Editor {
             margin: num("margin", 12.0),
             cue_scale: num("cue_scale", 0.5).clamp(0.2, 1.0),
             ribbon_tab: crate::ribbon_view::saved_tab(h),
+            keys: crate::bindings::Bindings::load(h),
             ..Editor::default()
         }
     }
@@ -342,6 +349,12 @@ impl Editor {
         }
         if let Some(p) = &self.export {
             let _ = write!(o, "export={},", crate::wire::lua(&p.value()).trim_start_matches("return "));
+        }
+        if let Some(p) = &self.settings {
+            let _ = write!(o, "settings={},", crate::wire::lua(&p.value()).trim_start_matches("return "));
+        }
+        if let Some(p) = &self.shortcuts {
+            let _ = write!(o, "shortcuts={},", crate::wire::lua(&p.value()).trim_start_matches("return "));
         }
         let _ = write!(o, "ribbon_tab={},", crate::wire::lua(&serde_json::json!(self.ribbon_tab)).trim_start_matches("return "));
         if self.focus.is_some() { o.push_str("focus=true,") }

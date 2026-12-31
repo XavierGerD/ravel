@@ -462,7 +462,10 @@ impl App {
             "zoom_in" | "zoom_out" => self.scroll("zoom", json!({ "dir": if name == "zoom_in" { 1 } else { -1 } }))?,
             "dock" => self.window(json!({ "op": "dock" })),
             "open_releases" => update::open(update::RELEASES),
-            "manual" => manual::open(&resources(), self.given()["shortcut"].as_str()),
+            "manual" => {
+                let keys = self.core(|s| Ok(s.editor().keys.clone()))?;
+                manual::open(&resources(), self.given()["shortcut"].as_str(), &keys)
+            }
             "palette" => { self.palette(on(with)); self.scroll("clamp", json!({}))? }
             "toolbar_button" => toolbar_button(self.cmd, on(with)),
             "perf_log" => {
@@ -492,14 +495,25 @@ impl App {
     // ---- the keys and the mouse ----
 
     /// the key typed (the window's code for it, as gfx.getchar gave them): to the dialog, the radial menu,
-    /// Instrument Setup or the Export panel while one is open, else the score's
+    /// Instrument Setup, the Export or the Shortcuts panel or Settings while one is open, else the score's
     fn key(&mut self, key: i64) -> R<()> {
-        let (dialog, radial, setup, export, said, video) = self.core(|s| {
+        let (dialog, radial, setup, export, said, video, shortcuts, settings) = self.core(|s| {
             let e = s.editor();
-            Ok((e.dialog.is_some(), e.radial.is_some(), e.setup.is_some(), e.export.is_some(), e.said.is_some(), e.video.is_some()))
+            Ok((e.dialog.is_some(), e.radial.is_some(), e.setup.is_some(), e.export.is_some(), e.said.is_some(), e.video.is_some(),
+                e.shortcuts.is_some(), e.settings.is_some()))
         })?;
         // (a video being exported: its modal's, which takes no keys)
         if video { return Ok(()) }
+        // (the Shortcuts panel: every key, with its modifiers, since any can be given)
+        if shortcuts && !dialog {
+            if said && (key == 13 || key == 27) { return self.answer(key == 13) }
+            let cap = self.win.cap;
+            return self.core(|s| { score_core::shortcuts_panel::key(&mut desk(s)?, key, cap); Ok(()) })
+        }
+        if settings && !dialog {
+            if said && (key == 13 || key == 27) { return self.answer(key == 13) }
+            return self.core(|s| { score_core::settings_panel::key(&mut desk(s)?, key); Ok(()) })
+        }
         // (Ctrl or Alt with a digit comes as the digit: not theirs)
         if (dialog || radial || setup || export) && (48..=57).contains(&key) && self.win.cap & (4 | 16) != 0 { return Ok(()) }
         if dialog { return self.dialog_key(key) }
@@ -597,7 +611,8 @@ impl App {
         let native = self.pages()?;
         if native { self.draw_pages()? } else { self.rect([0; 4]) }
         let t = Instant::now();
-        let tab = self.core(|s| Ok(s.editor().ribbon_tab == "view"))?;
+        // (what only REAPER knows: for the View tab's menu, Settings' and the Shortcuts panel's rows)
+        let tab = self.core(|s| { let e = s.editor(); Ok(e.ribbon_tab == "view" || e.settings.is_some() || e.shortcuts.is_some()) })?;
         let op = json!({ "native": native, "mx": self.win.mx, "my": self.win.my, "view": self.seen()?, "given": if tab { self.given() } else { json!({ "app": own_app() }) } });
         let r = self.core(|s| overlays(s, &op))?;
         if self.view.overlay.as_deref() != r["text"].as_str() {

@@ -50,16 +50,16 @@ impl When {
             When::Nothing => "Nothing selected",
             When::Notes => "Notes selected",
             When::Bars => "Bars selected",
-            When::Mark("slur") => "A slur selected",
-            When::Mark("artic") => "A note's articulation selected",
-            When::Mark("clef") => "A clef selected",
-            When::Mark("rest") => "A rest selected",
-            When::Mark(_) => "A marking selected",
+            When::Mark("slur") => "Slur selected",
+            When::Mark("artic") => "Articulation selected",
+            When::Mark("clef") => "Clef selected",
+            When::Mark("rest") => "Rest selected",
+            When::Mark(_) => "Marking selected",
             When::Marks => "Markings boxed",
-            When::Break => "A system or page break selected",
+            When::Break => "Break selected",
             When::Rubato => "Recording rubato",
-            When::RubatoResult => "Recorded rubato shown",
-            When::Said => "A message shown",
+            When::RubatoResult => "Rubato recorded",
+            When::Said => "Message shown",
         }
     }
 
@@ -83,7 +83,8 @@ impl When {
     }
 }
 
-/// a shortcut: what the manual knows it by, its keys (a comma between two that do it), what it does, when, its
+/// a shortcut: what the manual knows it by, its keys (a comma between two that do it), what it does (in the
+/// infinitive, as the panel's and the manual's Action column has it), when, its
 /// group on the shortcuts page; then, for the tests, a key of each (as gfx.getchar gives it, with gfx.mouse_cap's
 /// modifiers) and keys.rs's act for it
 #[derive(Clone, Copy, Debug)]
@@ -118,112 +119,110 @@ use When::*;
 /// field being typed in)
 pub const SHORTCUTS: &[Shortcut] = &[
     // Note input
-    s("start_input", "N", "Starts note input at the selection", Editing, "Note input", &[(b'n' as i64, 0)], "start_input"),
-    s("end_input", "N, Esc", "Ends note input", Input, "Note input", &[(b'n' as i64, 0), (27, 0)], "end_input"),
-    s("letter", "A–G", "Enters that note", Input, "Note input", &[(b'c' as i64, 0)], "letter"),
-    s("start_letter", "A–G", "Starts note input there, with that note", Notes, "Note input", &[(b'c' as i64, 0)], "start_letter"),
-    s("duration", "1–7", "The value of the notes entered next: 1 a 64th, 2 a 32nd, 3 a 16th, 4 an eighth, 5 a quarter, 6 a half, 7 a whole",
+    s("start_input", "N", "Start note input", Editing, "Note input", &[(b'n' as i64, 0)], "start_input"),
+    s("end_input", "N, Esc", "End note input", Input, "Note input", &[(b'n' as i64, 0), (27, 0)], "end_input"),
+    s("letter", "A–G", "Enter a note", Input, "Note input", &[(b'c' as i64, 0)], "letter"),
+    s("start_letter", "A–G", "Start note input with a note", Notes, "Note input", &[(b'c' as i64, 0)], "start_letter"),
+    s("duration", "1–7", "Set the note value: 1 64th, 2 32nd, 3 16th, 4 eighth, 5 quarter, 6 half, 7 whole",
       Input, "Note input", &[(b'5' as i64, 0)], "duration"),
-    s("duration_start", "1–7", "Starts note input with that value", Nothing, "Note input", &[(b'5' as i64, 0)], "duration"),
-    s("rest", "0", "Enters a rest", Input, "Note input", &[(b'0' as i64, 0)], "rest"),
-    s("dot_cycle", ".", "A dot on the notes entered next; again, two; again, none", Input, "Note input", &[(b'.' as i64, 0)], "dot_cycle"),
-    s("grace_next", "/", "The next note entered is a grace note", Input, "Note input", &[(b'/' as i64, 0)], "grace_next"),
-    s("input_voice", "Ctrl+Alt+1, Ctrl+Alt+2", "The notes entered next go in voice 1 or 2", Input, "Note input",
+    s("duration_start", "1–7", "Start note input with a note value", Nothing, "Note input", &[(b'5' as i64, 0)], "duration"),
+    s("rest", "0", "Enter a rest", Input, "Note input", &[(b'0' as i64, 0)], "rest"),
+    s("dot_cycle", ".", "Cycle the dots", Input, "Note input", &[(b'.' as i64, 0)], "dot_cycle"),
+    s("grace_next", "/", "Make the next note a grace note", Input, "Note input", &[(b'/' as i64, 0)], "grace_next"),
+    s("input_voice", "Ctrl+Alt+1, Ctrl+Alt+2", "Switch to voice 1 or 2", Input, "Note input",
       &[(b'1' as i64, CTRL | ALT), (b'2' as i64, CTRL | ALT)], "input_voice"),
-    s("caret", "Left, Right", "Moves where the next note goes", Input, "Note input", &[(KEY_LEFT, 0), (KEY_RIGHT, 0)], "caret"),
+    s("caret", "Left, Right", "Move the input position", Input, "Note input", &[(KEY_LEFT, 0), (KEY_RIGHT, 0)], "caret"),
     // Selected notes
-    s("value", "Alt+1–7", "Gives the selected notes that value", Notes, "Selected notes", &[(b'5' as i64, ALT)], "duration"),
-    s("dot_notes", ".", "Dots the selected notes", Notes, "Selected notes", &[(b'.' as i64, 0)], "dot_notes"),
-    s("tuplet", "Ctrl+3, Ctrl+5, Ctrl+6, Ctrl+7", "Makes the selected notes a tuplet of 3, 5, 6 or 7", Notes, "Selected notes",
+    s("value", "Alt+1–7", "Set the note value", Notes, "Selected notes", &[(b'5' as i64, ALT)], "duration"),
+    s("dot_notes", ".", "Dot", Notes, "Selected notes", &[(b'.' as i64, 0)], "dot_notes"),
+    s("tuplet", "Ctrl+3, Ctrl+5, Ctrl+6, Ctrl+7", "Make a tuplet", Notes, "Selected notes",
       &[(b'3' as i64, CTRL), (b'5' as i64, CTRL), (b'6' as i64, CTRL), (b'7' as i64, CTRL)], "tuplet"),
-    s("tie", "Enter", "Ties the selected notes to the next", Notes, "Selected notes", &[(13, 0)], "tie"),
-    s("steps", "Up, Down", "Moves the selected notes a step up or down, in the key", Notes, "Selected notes",
+    s("tie", "Enter", "Tie", Notes, "Selected notes", &[(13, 0)], "tie"),
+    s("steps", "Up, Down", "Move a step", Notes, "Selected notes",
       &[(KEY_UP, 0), (KEY_DOWN, 0)], "steps"),
-    s("transpose", "Shift+Up, Shift+Down", "Transposes the selected notes a semitone up or down", Notes, "Selected notes",
+    s("transpose", "Shift+Up, Shift+Down", "Transpose a semitone", Notes, "Selected notes",
       &[(KEY_UP, SHIFT), (KEY_DOWN, SHIFT)], "transpose"),
-    s("transpose_octave", "Ctrl+Up, Ctrl+Down", "Transposes the selected notes an octave up or down", Notes, "Selected notes",
+    s("transpose_octave", "Ctrl+Up, Ctrl+Down", "Transpose an octave", Notes, "Selected notes",
       &[(KEY_UP, CTRL), (KEY_DOWN, CTRL)], "transpose"),
-    s("interval", "2–9", "Adds a note that interval above each selected chord: 2 a second ... 8 an octave", Notes, "Selected notes",
+    s("interval", "2–9", "Add an interval above (2 a second ... 8 an octave)", Notes, "Selected notes",
       &[(b'3' as i64, 0)], "interval"),
-    s("interval_below", "Shift+2–9", "Adds a note that interval below each selected chord", Notes, "Selected notes",
+    s("interval_below", "Shift+2–9", "Add an interval below", Notes, "Selected notes",
       &[(b'#' as i64, SHIFT)], "interval"),
-    s("keep_chord_note", "Ctrl+Shift+1–9", "Keeps only that note of each selected chord selected, counted from the top", Notes,
+    s("keep_chord_note", "Ctrl+Shift+1–9", "Select one note of each chord (from the top)", Notes,
       "Selected notes", &[(b'#' as i64, CTRL | SHIFT)], "keep_chord_note"),
-    s("set_voice", "Ctrl+Alt+1, Ctrl+Alt+2", "Puts the selected notes in voice 1 or 2", Notes, "Selected notes",
+    s("set_voice", "Ctrl+Alt+1, Ctrl+Alt+2", "Move to voice 1 or 2", Notes, "Selected notes",
       &[(b'1' as i64, CTRL | ALT), (b'2' as i64, CTRL | ALT)], "set_voice"),
-    s("cross", "Ctrl+Shift+Down, Ctrl+Shift+Up", "Crosses the selected notes to the staff below or above", Notes, "Selected notes",
+    s("cross", "Ctrl+Shift+Down, Ctrl+Shift+Up", "Cross to the staff below or above", Notes, "Selected notes",
       &[(KEY_DOWN, CTRL | SHIFT), (KEY_UP, CTRL | SHIFT)], "cross"),
-    s("flip_stems", "X", "Turns the selected notes' stems over", Notes, "Selected notes", &[(b'x' as i64, 0)], "flip_stems"),
-    s("add_grace", "/", "Adds a grace note before the selected note", Notes, "Selected notes", &[(b'/' as i64, 0)], "add_grace"),
-    s("delete_notes", "Delete, 0", "Deletes the selected notes", Notes, "Selected notes", &[(KEY_DELETE, 0), (8, 0), (b'0' as i64, 0)],
+    s("flip_stems", "X", "Flip stems", Notes, "Selected notes", &[(b'x' as i64, 0)], "flip_stems"),
+    s("add_grace", "/", "Add a grace note", Notes, "Selected notes", &[(b'/' as i64, 0)], "add_grace"),
+    s("delete_notes", "Delete, 0", "Delete", Notes, "Selected notes", &[(KEY_DELETE, 0), (8, 0), (b'0' as i64, 0)],
       "delete_notes"),
     // Markings
-    s("slur", "S", "Slurs the selected notes", Editing, "Markings", &[(b's' as i64, 0)], "slur"),
-    s("crescendo", "H", "A crescendo under the selected notes", Editing, "Markings", &[(b'h' as i64, 0)], "hairpin"),
-    s("decrescendo", "Shift+H", "A decrescendo under the selected notes", Editing, "Markings", &[(b'H' as i64, SHIFT)], "hairpin"),
-    s("dynamics_menu", "Ctrl+E", "A dynamic for the selected notes, from a menu", Editing, "Markings", &[(ctrl(b'e'), CTRL)],
+    s("slur", "S", "Slur", Editing, "Markings", &[(b's' as i64, 0)], "slur"),
+    s("crescendo", "H", "Add a crescendo", Editing, "Markings", &[(b'h' as i64, 0)], "hairpin"),
+    s("decrescendo", "Shift+H", "Add a decrescendo", Editing, "Markings", &[(b'H' as i64, SHIFT)], "hairpin"),
+    s("dynamics_menu", "Ctrl+E", "Add a dynamic", Editing, "Markings", &[(ctrl(b'e'), CTRL)],
       "dynamics_menu"),
-    s("pedal", "P", "The pedal down over the selected notes, or up again where they all have it", Notes, "Markings",
+    s("pedal", "P", "Pedal down or up", Notes, "Markings",
       &[(b'p' as i64, 0)], "pedal"),
-    s("lyric_start", "Ctrl+L", "Types lyrics from the selected note", Notes, "Markings", &[(ctrl(b'l'), CTRL)], "lyric_start"),
-    s("flip_slur", "X", "Turns the selected slur over", Mark("slur"), "Markings", &[(b'x' as i64, 0)], "flip_slur"),
-    s("flip_articulations", "X", "Turns the selected note's articulations over", Mark("artic"), "Markings", &[(b'x' as i64, 0)],
+    s("lyric_start", "Ctrl+L", "Type lyrics", Notes, "Markings", &[(ctrl(b'l'), CTRL)], "lyric_start"),
+    s("flip_slur", "X", "Flip", Mark("slur"), "Markings", &[(b'x' as i64, 0)], "flip_slur"),
+    s("flip_articulations", "X", "Flip", Mark("artic"), "Markings", &[(b'x' as i64, 0)],
       "flip_articulations"),
-    s("move_clef", "Left, Right", "Moves the selected clef to the note before or after", Mark("clef"), "Markings",
+    s("move_clef", "Left, Right", "Move", Mark("clef"), "Markings",
       &[(KEY_LEFT, 0), (KEY_RIGHT, 0)], "move_clef"),
-    s("move_rest", "Up, Down", "Moves the selected rest up or down a line or a space", Mark("rest"), "Markings",
+    s("move_rest", "Up, Down", "Move", Mark("rest"), "Markings",
       &[(KEY_UP, 0), (KEY_DOWN, 0)], "move_rest"),
-    s("hide_mark", "Ctrl+Shift+H", "Hides the selected marking, or shows it again", Mark("dyn"), "Markings",
+    s("hide_mark", "Ctrl+Shift+H", "Hide or show", Mark("dyn"), "Markings",
       &[(ctrl(b'h'), CTRL | SHIFT)], "hide_mark"),
-    s("hide_marks", "Ctrl+Shift+H", "Hides the boxed markings, or shows them again", Marks, "Markings", &[(ctrl(b'h'), CTRL | SHIFT)],
+    s("hide_marks", "Ctrl+Shift+H", "Hide or show", Marks, "Markings", &[(ctrl(b'h'), CTRL | SHIFT)],
       "hide_marks"),
-    s("delete_mark", "Delete", "Deletes the selected marking", Mark("dyn"), "Markings", &[(KEY_DELETE, 0), (8, 0)], "delete_mark"),
-    s("delete_marks", "Delete", "Deletes the boxed markings", Marks, "Markings", &[(KEY_DELETE, 0), (8, 0)], "delete_marks"),
+    s("delete_mark", "Delete", "Delete", Mark("dyn"), "Markings", &[(KEY_DELETE, 0), (8, 0)], "delete_mark"),
+    s("delete_marks", "Delete", "Delete", Marks, "Markings", &[(KEY_DELETE, 0), (8, 0)], "delete_marks"),
     // Bars
-    s("time", "T", "The time signature menu of the bar after the selected barline, else of the selected note's bar or the edit \
-      cursor's", Editing, "Bars", &[(b't' as i64, 0)], "bar_hotkey"),
-    s("key", "K", "The key signature menu of the bar after the selected barline, else of the selected note's bar or the edit \
-      cursor's", Editing, "Bars", &[(b'k' as i64, 0)], "bar_hotkey"),
-    s("clef", "Q", "The clef menu, at the selected note or the selected bars' start", Editing, "Bars", &[(b'q' as i64, 0)], "bar_hotkey"),
-    s("insert_bar", "Ctrl+Shift+B", "An empty bar after the selected bars, else after the edit cursor's", Editing, "Bars",
+    s("time", "T", "Change the time signature", Editing, "Bars", &[(b't' as i64, 0)], "bar_hotkey"),
+    s("key", "K", "Change the key signature", Editing, "Bars", &[(b'k' as i64, 0)], "bar_hotkey"),
+    s("clef", "Q", "Change the clef", Editing, "Bars", &[(b'q' as i64, 0)], "bar_hotkey"),
+    s("insert_bar", "Ctrl+Shift+B", "Insert a bar", Editing, "Bars",
       &[(ctrl(b'b'), CTRL | SHIFT)], "insert_bar"),
-    s("move_passage", "Left, Right", "Moves the selected bars a bar on; with Shift, only their end", Bars, "Bars",
+    s("move_passage", "Left, Right", "Move; with Shift, only the end", Bars, "Bars",
       &[(KEY_LEFT, 0), (KEY_RIGHT, SHIFT)], "move_passage"),
-    s("resize", "Alt+Left, Alt+Right", "Makes the selected bars, else the edit cursor's, narrower or wider; with Shift, finer",
+    s("resize", "Alt+Left, Alt+Right", "Narrow or widen; with Shift, finer",
       Bars, "Bars", &[(KEY_LEFT, ALT), (KEY_RIGHT, ALT | SHIFT)], "resize"),
-    s("delete_break", "Delete", "Takes out the selected system or page break", Break, "Bars", &[(KEY_DELETE, 0), (8, 0)],
+    s("delete_break", "Delete", "Delete", Break, "Bars", &[(KEY_DELETE, 0), (8, 0)],
       "delete_break"),
     // Selection and clipboard
-    s("select_all", "Ctrl+A", "Selects every bar of every staff", Editing, "Selection and clipboard", &[(ctrl(b'a'), CTRL)], "select_all"),
-    s("deselect", "Esc", "Selects nothing", Editing, "Selection and clipboard", &[(27, 0)], "deselect"),
-    s("move_selection", "Left, Right", "Selects the note before or after", Notes, "Selection and clipboard",
+    s("select_all", "Ctrl+A", "Select all", Editing, "Selection and clipboard", &[(ctrl(b'a'), CTRL)], "select_all"),
+    s("deselect", "Esc", "Deselect", Editing, "Selection and clipboard", &[(27, 0)], "deselect"),
+    s("move_selection", "Left, Right", "Select the previous or next note", Notes, "Selection and clipboard",
       &[(KEY_LEFT, 0), (KEY_RIGHT, 0)], "move_selection"),
-    s("copy", "Ctrl+C", "Copies the selection", Editing, "Selection and clipboard", &[(ctrl(b'c'), CTRL)], "copy"),
-    s("cut", "Ctrl+X", "Cuts the selection", Editing, "Selection and clipboard", &[(ctrl(b'x'), CTRL)], "cut"),
-    s("paste", "Ctrl+V", "Pastes over the selected bar, note or rest", Editing, "Selection and clipboard", &[(ctrl(b'v'), CTRL)], "paste"),
-    s("repeat", "R", "Repeats the selection after itself", Editing, "Selection and clipboard", &[(b'r' as i64, 0)], "repeat"),
-    s("cursor_to_selection", "Y", "The edit cursor to the selection's start (while playing, playback jumps there)", Editing,
+    s("copy", "Ctrl+C", "Copy", Editing, "Selection and clipboard", &[(ctrl(b'c'), CTRL)], "copy"),
+    s("cut", "Ctrl+X", "Cut", Editing, "Selection and clipboard", &[(ctrl(b'x'), CTRL)], "cut"),
+    s("paste", "Ctrl+V", "Paste", Editing, "Selection and clipboard", &[(ctrl(b'v'), CTRL)], "paste"),
+    s("repeat", "R", "Repeat", Editing, "Selection and clipboard", &[(b'r' as i64, 0)], "repeat"),
+    s("cursor_to_selection", "Y", "Move the edit cursor to the selection", Editing,
       "Selection and clipboard", &[(b'y' as i64, 0)], "cursor_to_selection"),
     // View
-    s("play", "Space", "Plays or stops", Always, "View", &[(32, 0)], "play"),
-    s("follow", "F", "Follows playback, or stops following it", Nothing, "View", &[(b'f' as i64, 0)], "follow"),
-    s("zoom_in", "+, =", "Zooms in", Always, "View", &[(b'+' as i64, 0), (b'=' as i64, 0)], "zoom"),
-    s("zoom_out", "-", "Zooms out", Always, "View", &[(b'-' as i64, 0)], "zoom"),
-    s("scroll", "Left, Right, Up, Down", "Scrolls the pages", Nothing, "View", &[(KEY_LEFT, 0), (KEY_UP, 0)], "scroll"),
-    s("scroll_home", "Home", "Scrolls back to the start", Always, "View", &[(KEY_HOME, 0)], "scroll_home"),
-    s("focus", "Ctrl+F", "Focuses on the staves with something selected, or shows them all again", Editing, "View",
+    s("play", "Space", "Play or stop", Always, "View", &[(32, 0)], "play"),
+    s("follow", "F", "Follow playback", Nothing, "View", &[(b'f' as i64, 0)], "follow"),
+    s("zoom_in", "+, =", "Zoom in", Always, "View", &[(b'+' as i64, 0), (b'=' as i64, 0)], "zoom"),
+    s("zoom_out", "-", "Zoom out", Always, "View", &[(b'-' as i64, 0)], "zoom"),
+    s("scroll", "Left, Right, Up, Down", "Scroll", Nothing, "View", &[(KEY_LEFT, 0), (KEY_UP, 0)], "scroll"),
+    s("scroll_home", "Home", "Scroll to the start", Always, "View", &[(KEY_HOME, 0)], "scroll_home"),
+    s("focus", "Ctrl+F", "Focus on the selected staves", Editing, "View",
       &[(ctrl(b'f'), CTRL)], "focus"),
-    s("go_to_bar", "Ctrl+G", "Goes to a bar", Editing, "View", &[(ctrl(b'g'), CTRL)], "go_to_bar"),
+    s("go_to_bar", "Ctrl+G", "Go to a bar", Editing, "View", &[(ctrl(b'g'), CTRL)], "go_to_bar"),
     // The editor
-    s("undo", "Ctrl+Z", "Undoes", Always, "The editor", &[(ctrl(b'z'), CTRL)], "undo"),
-    s("redo", "Ctrl+Y", "Redoes", Always, "The editor", &[(ctrl(b'y'), CTRL)], "redo"),
-    s("save", "Ctrl+S", "Saves", Always, "The editor", &[(ctrl(b's'), CTRL)], "save"),
+    s("undo", "Ctrl+Z", "Undo", Always, "The editor", &[(ctrl(b'z'), CTRL)], "undo"),
+    s("redo", "Ctrl+Y", "Redo", Always, "The editor", &[(ctrl(b'y'), CTRL)], "redo"),
+    s("save", "Ctrl+S", "Save", Always, "The editor", &[(ctrl(b's'), CTRL)], "save"),
     // Rubato and messages
-    s("rubato_finish", "Enter", "Ends recording rubato, and applies it", Rubato, "Rubato and messages", &[(13, 0)], "rubato_finish"),
-    s("rubato_cancel", "Esc", "Ends recording rubato, without it", Rubato, "Rubato and messages", &[(27, 0)], "rubato_finish"),
-    s("rubato_keep", "Enter, Esc", "Keeps the rubato recorded", RubatoResult, "Rubato and messages", &[(13, 0), (27, 0)], "rubato_keep"),
-    s("said_yes", "Enter", "OK, or yes to its question", Said, "Rubato and messages", &[(13, 0)], "said"),
-    s("said_no", "Esc", "No to its question", Said, "Rubato and messages", &[(27, 0)], "said"),
+    s("rubato_finish", "Enter", "Apply the rubato", Rubato, "Rubato and messages", &[(13, 0)], "rubato_finish"),
+    s("rubato_cancel", "Esc", "Discard the rubato", Rubato, "Rubato and messages", &[(27, 0)], "rubato_finish"),
+    s("rubato_keep", "Enter, Esc", "Keep the rubato", RubatoResult, "Rubato and messages", &[(13, 0), (27, 0)], "rubato_keep"),
+    s("said_yes", "Enter", "OK, or Yes", Said, "Rubato and messages", &[(13, 0)], "said"),
+    s("said_no", "Esc", "No", Said, "Rubato and messages", &[(27, 0)], "said"),
 ];
 
 /// the shortcut to open and close the editor, which REAPER keeps (View, Shortcut sets it): the manual's
@@ -233,10 +232,11 @@ pub const TOGGLE: &str = "toggle";
 /// a shortcut's keys, by its id
 pub fn keys_of(id: &str) -> Option<&'static str> { SHORTCUTS.iter().find(|s| s.id == id).map(|s| s.keys) }
 
-/// the shortcuts' file the manual reads (its js/shortcuts.js): every shortcut's keys by its id, the system they're
-/// named for (none: the browser's) and REAPER's for the editor (none: not set, or not in REAPER)
-pub fn script(system: Option<&str>, toggle: Option<&str>) -> String {
-    let keys: Map<String, Value> = SHORTCUTS.iter().map(|s| (s.id.to_owned(), json!(s.keys))).collect();
+/// the shortcuts' file the manual reads (its js/shortcuts.js): every shortcut's keys by its id (the user's, where
+/// they gave others: bindings.rs), the system they're named for (none: the browser's) and REAPER's for the editor
+/// (none: not set, or not in REAPER)
+pub fn script(system: Option<&str>, toggle: Option<&str>, mine: &crate::bindings::Bindings) -> String {
+    let keys: Map<String, Value> = SHORTCUTS.iter().map(|s| (s.id.to_owned(), json!(mine.keys(s)))).collect();
     let v = json!({ "system": system, "toggle": toggle, "keys": keys });
     format!("// The keyboard's shortcuts, for keys.js (core/score_core/src/shortcuts.rs's `script`: the editor writes them \
              next to the manual it opens)\nwindow.RAVEL_KEYS = {};\n", serde_json::to_string_pretty(&v).unwrap_or_default())
@@ -251,15 +251,18 @@ pub fn page() -> String {
         <!-- Written from core/score_core/src/shortcuts.rs, by RAVEL_WRITE_MANUAL=1 cargo test -p score_core shortcuts: \
         change the table, not this page. -->\n\n\
         This page lists every key the score answers to, grouped by what it's for. When you open it from Ravel, it \
-        names the keys the way your system does. It also shows the shortcut you set for Ravel in REAPER.\n\n\
+        names the keys the way your system does, and shows the keys you changed. It also shows the shortcut you set \
+        for Ravel in REAPER.\n\n\
+        To change a key, click *Settings* on the View tab, then *Shortcuts...*. Click the key, then press the new \
+        one. Ranges such as A–G can't be changed.\n\n\
         Dialogs, the radial menu, Instrument Setup and text fields have keys of their own. This page doesn't list \
         them.\n\n\
         ## Opening the editor\n\n\
-        | Keys | What it does | When |\n|---|---|---|\n");
-    out += &format!("| {} | Opens or closes the Score Editor | In REAPER: set it with *Shortcut* on the View tab |\n",
+        | Keys | Action | When |\n|---|---|---|\n");
+    out += &format!("| {} | Open or close the editor | In REAPER: set it in *Settings*, then *Shortcuts...* |\n",
                     kbd(TOGGLE, "None set"));
     for g in GROUPS {
-        out += &format!("\n## {g}\n\n| Keys | What it does | When |\n|---|---|---|\n");
+        out += &format!("\n## {g}\n\n| Keys | Action | When |\n|---|---|---|\n");
         for s in SHORTCUTS.iter().filter(|s| s.group == *g) {
             out += &format!("| {} | {} | {} |\n", kbd(s.id, s.keys), s.does, s.when.text());
         }
@@ -326,7 +329,7 @@ mod tests {
     #[test]
     fn the_manuals_files() {
         written("src/files/keyboard-shortcuts.md", &page());
-        written("js/shortcuts.js", &script(None, None));
+        written("js/shortcuts.js", &script(None, None, &Default::default()));
     }
 
     /// every <kbd data-key="id">keys</kbd> in an entry: a shortcut's, with its keys

@@ -110,7 +110,9 @@ fn shapes(op: &Value, ed: &mut Editor, lay: &Layout, win: Option<&Window>, over:
     if open { notices["buttons"] = json!([]) }
     take(notices);
     if ed.radial.is_some() { take(json!({ "draw": ed.draw_radial(fonts) })) }
-    for (which, t) in &tables { take(if *which == "export" { ed.draw_export(t, fonts)? } else { ed.draw_setup(which, t, fonts)? }) }
+    for (which, t) in &tables {
+        take(match *which { "export" => ed.draw_export(t, fonts)?, "shortcuts" => ed.draw_shortcuts(t, fonts)?, "settings" => ed.draw_settings(t, fonts)?, _ => ed.draw_setup(which, t, fonts)? })
+    }
     // (over them: a message can be said while one is open)
     if let Some(r) = said { take(r) }
     if ed.dialog.is_some() { take(ed.draw_dialog(&room, fonts)) }

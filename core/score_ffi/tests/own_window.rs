@@ -79,7 +79,8 @@ fn ops<'a>(lines: &'a [String], tag: &str) -> Vec<Vec<&'a str>> { lines.iter().f
 #[test]
 fn drawn_by_the_view() {
     let _one = alone();
-    let s = open(long().setting("window", FLOATING).size(900.0, 500.0));
+    // (the View tab shown, where Dock is)
+    let s = open(long().setting("window", FLOATING).setting("ribbon_tab", "view").size(900.0, 500.0));
     s.idle(9);
     let sec = sections(&s.win(|w| w.overlay.clone()));
     let w = window_part(&s);
@@ -92,7 +93,7 @@ fn drawn_by_the_view() {
     assert!(attach >= 12 && (1..=3).contains(&overlay), "the view attached each frame, the drawing sent when it changes: {attach} {overlay}");
     let t = texts(&w);
     assert!(t.iter().any(|t| t == "Dock") && !t.iter().any(|t| t == "Undock"), "floating: its button says Dock");
-    let s = open(long().setting("window", DOCKED).size(900.0, 500.0));
+    let s = open(long().setting("window", DOCKED).setting("ribbon_tab", "view").size(900.0, 500.0));
     let t = texts(&window_part(&s));
     assert!(["View", "Score", "Layout", "Filter", "Undock"].iter().all(|x| t.iter().any(|t| t == x)), "docked: Undock; the ribbon's tabs: {t:?}");
     let s = open(project(vec![]).setting("page", "1").setting("window", FLOATING).size(900.0, 500.0));

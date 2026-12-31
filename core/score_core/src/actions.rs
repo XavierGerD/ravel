@@ -424,7 +424,7 @@ pub fn run(desk: &mut dyn Desk, op: &Value) -> Result<Value, String> {
             .or_else(|| d.tempo_mark_act(act, op)).or_else(|| d.input_act(act, op)).or_else(|| d.copy_act(act))
             .or_else(|| d.take_act(act, op)).or_else(|| d.lyric_act(act, op)).or_else(|| d.select_act(act, op))
             .or_else(|| d.menu_act(act, op)).or_else(|| d.score_menu_act(act, op)).or_else(|| d.setup_act(act, op))
-            .or_else(|| d.tab_act(act, op)).or_else(|| d.export_act(act, op)).or_else(|| d.import_act(act, op))
+            .or_else(|| d.tab_act(act, op)).or_else(|| d.shortcuts_act(act, op)).or_else(|| d.settings_act(act, op)).or_else(|| d.export_act(act, op)).or_else(|| d.import_act(act, op))
             .or_else(|| (act == "flip_stems").then(|| d.flip_stems())) {
             Some(r) => r,
             None => return Ok(json!({ "edited": d.desk.act().run(op)? })),

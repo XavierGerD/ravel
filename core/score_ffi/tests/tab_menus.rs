@@ -15,7 +15,7 @@ fn each_menu_on_a_score() {
     let _one = alone();
     let s = session();
     assert_eq!(menu(&s, "view", 0), "Radial note menu on right-click|!Show note palette|Focus on staves\tCtrl+F|>Score or part|!Score|<Flute|\
-        Go to bar...\tCtrl+G||!Open at startup|Shortcut to open/close the Score Editor...||Manual (in your browser)");
+        Go to bar...\tCtrl+G||Settings...||Manual (in your browser)");
     assert_eq!(menu(&s, "score", 0), "Title, subtitle, composer, lyricist...|Instrument setup...|Transposed score|>Bar numbers|!Every bar|\
         At the start of each line (page mode)|Hidden||#<Back to their usual height|Infer key from notes|Technique and marking dictionary...||\
         Differences|Push to MIDI|Pull from MIDI|Humanize...||Import MusicXML...|Export...|Export every part...");
@@ -33,8 +33,10 @@ fn what_s_checked_follows_what_s_picked() {
     let off = (s.setting("palette"), s.st()["palette"].clone(), menu(&s, "view", 0).contains("|Show note palette"));
     menu(&s, "view", "Show note palette");
     assert!(off == ("0".into(), json!(false), true) && s.setting("palette") == "1" && s.st()["palette"] == true, "the palette off, saved; again: on: {off:?}");
-    menu(&s, "view", "Open at startup");
-    assert!(s.setting("autostart") == "0" && menu(&s, "view", 0).contains("|Open at startup"));
+    s.settings_click("autostart");
+    assert_eq!(s.setting("autostart"), "0", "turned in Settings");
+    s.key(ESC);
+    assert!(s.st()["settings"].is_null(), "Esc: closed");
     menu(&s, "score", "Bar numbers>Hidden");
     let got = menu(&s, "score", 0);
     assert!(s.data("bar_numbers") == "none" && got.contains("|!Hidden") && got.contains("|Every bar"), "kept with the project, checked: {got}");
@@ -104,10 +106,11 @@ fn the_ribbon_s_buttons() {
     assert!(press(&s, "transposed", RMB, 0).is_empty() && s.data("written") == "1", "a button right-clicked: nothing");
     press(&s, "tab:layout", LMB, 0);
     assert!(press(&s, "make_system", LMB, 0).is_empty() && s.data("breaks").is_empty(), "a greyed out button pressed: nothing");
+    press(&s, "tab:view", LMB, 0);
     press(&s, "follow", LMB, 0);
     assert!(s.st()["follow"] == false && s.setting("follow") == "0", "Follow: off, saved");
     s.win(|w| w.w = 420.0);
     s.idle(3);
     let got = press(&s, "more", LMB, 0);
-    assert!((got.contains("Dock") || got.contains("Undock")) && got.contains("Follow"), "a narrow window: the buttons with no room in the » list: {got}");
+    assert!(got.contains("Settings...") && got.contains("Manual (in your browser)"), "a narrow window: the buttons with no room in the » list: {got}");
 }

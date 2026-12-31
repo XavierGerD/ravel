@@ -51,10 +51,12 @@ pub const ITEMS: &[Item] = &[
     key(it("focus", "Focus on staves", "Focus", Toggle, "view", "Display", "focus")),
     it("part", "Score or part", "Part", Sub, "view", "Display", "file-music"),
     it("radial_menu", "Radial note menu on right-click", "Radial menu", Toggle, "view", "Display", "chart-pie"),
+    it("zoom_out", "Zoom out", "Zoom out", Action, "view", "View", "zoom-out"),
+    it("zoom_in", "Zoom in", "Zoom in", Action, "view", "View", "zoom-in"),
+    it("follow", "Follow playback", "Follow", Toggle, "view", "View", "move-right"),
+    it("dock", "Dock", "Dock", Action, "view", "View", "panel-bottom"),
     key(it("go_to_bar", "Go to bar...", "Go to bar", Action, "view", "Navigate", "arrow-right-to-line")),
-    it("autostart", "Open at startup", "At startup", Toggle, "view", "Editor", "power"),
-    it("toolbar_button", "Button in REAPER's main toolbar", "REAPER button", Toggle, "view", "Editor", "panel-top"),
-    it("shortcut", "Shortcut to open/close the Score Editor", "Shortcut", Action, "view", "Editor", "keyboard"),
+    it("settings", "Settings...", "Settings", Action, "view", "Editor", "settings"),
     it("manual", "Manual (in your browser)", "Manual", Action, "view", "Help", "circle-help"),
     // Score
     it("credits", "Title, subtitle, composer, lyricist...", "Title", Action, "score", "Info", "type"),
@@ -80,10 +82,6 @@ pub const ITEMS: &[Item] = &[
     it("hide_staves", "Hide empty staves", "Hide empty", Action, "layout", "Staves", "eye-off"),
     it("show_staff", "Show a hidden staff", "Show staff", Sub, "layout", "Staves", "eye"),
     it("unhide_staves", "Unhide staves", "Unhide all", Toggle, "layout", "Staves", "list-plus"),
-    it("zoom_out", "Zoom out", "Zoom out", Action, "layout", "View", "zoom-out"),
-    it("zoom_in", "Zoom in", "Zoom in", Action, "layout", "View", "zoom-in"),
-    it("follow", "Follow playback", "Follow", Toggle, "layout", "View", "move-right"),
-    it("dock", "Dock", "Dock", Action, "layout", "View", "panel-bottom"),
     // Filter
     key(it("select_all", "Select all", "Select all", Action, "filter", "Filter", "square-dashed")),
     it("filter_by", "Filter by", "Filter by", Sub, "filter", "Filter", "funnel"),
@@ -116,14 +114,12 @@ pub const ICONS: &[(&str, char)] = &[
     ("focus", '\u{e29e}'),
     ("funnel", '\u{e0dc}'),
     ("grid-3x2", '\u{e66f}'),
-    ("keyboard", '\u{e284}'),
     ("list-ordered", '\u{e1d1}'),
     ("list-plus", '\u{e23f}'),
     ("move-right", '\u{e490}'),
     ("panel-bottom", '\u{e42c}'),
-    ("panel-top", '\u{e435}'),
     ("piano", '\u{e561}'),
-    ("power", '\u{e140}'),
+    ("settings", '\u{e154}'),
     ("replace", '\u{e3db}'),
     ("separator-horizontal", '\u{e1c8}'),
     ("shrink", '\u{e220}'),
@@ -174,7 +170,7 @@ const BAR_NUMBERS: &[Option<(&str, &str)>] = &[
 /// each menu's items in its order ("-": a separator)
 const MENUS: &[(&str, &[&str])] = &[
     ("view", &["radial_menu", "palette", "focus", "part", "go_to_bar", "-",
-               "autostart", "toolbar_button", "shortcut", "-", "manual"]),
+               "settings", "-", "manual"]),
     ("score", &["credits", "setup", "transposed", "bar_numbers", "infer_key", "dictionary", "-", "diff", "push", "pull", "humanize",
                 "-", "import", "export", "export_parts"]),
     ("layout", &["optimize", "fit_page", "make_system", "make_page", "clear_format", "page_setup", "hide_staves", "show_staff"]),
@@ -184,15 +180,14 @@ const MENUS: &[(&str, &[&str])] = &[
 pub fn item(id: &str) -> Option<&'static Item> { ITEMS.iter().find(|i| i.id == id) }
 
 /// What the items' state is now (tab_menus.rs): { items = { id = { checked, grayed, hidden } }, bars = [b1,
-/// b2] (the selected bars, 0-based, when Make into system and the like can act on them), shortcut (the
-/// open/close one, when set), subs = { show_staff = [[label, id], ...] } }. An item left out
-/// is shown, enabled and unchecked.
+/// b2] (the selected bars, 0-based, when Make into system and the like can act on them), subs = { show_staff = [[label, id], ...] }, keys = { id = its keys } (the user's,
+/// bindings.rs's: an item left out has the table's) }. An item left out is shown, enabled and unchecked.
 #[derive(Default, Debug)]
 pub struct State {
     items: Map<String, Value>,
     bars: Option<(i64, i64)>,
-    shortcut: Option<String>,
     subs: Map<String, Value>,
+    keys: Map<String, Value>,
 }
 
 fn obj(v: Option<&Value>) -> Map<String, Value> {
@@ -202,8 +197,7 @@ fn obj(v: Option<&Value>) -> Map<String, Value> {
 impl State {
     pub fn from_json(v: &Value) -> State {
         let bars = v.get("bars").and_then(|b| Some((b.get(0)?.as_i64()?, b.get(1)?.as_i64()?)));
-        State { items: obj(v.get("items")), bars, shortcut: v.get("shortcut").and_then(Value::as_str).map(str::to_owned),
-                subs: obj(v.get("subs")) }
+        State { items: obj(v.get("items")), bars, subs: obj(v.get("subs")), keys: obj(v.get("keys")) }
     }
     fn flag(&self, id: &str, name: &str) -> bool {
         self.items.get(id).and_then(|s| s.get(name)).and_then(Value::as_bool).unwrap_or(false)
@@ -224,16 +218,16 @@ pub fn bars_label(m1: i64, m2: i64) -> String {
     if m1 == m2 { format!("bar {}", m1 + 1) } else { format!("bars {}-{}", m1 + 1, m2 + 1) }
 }
 
-/// an item's label as the menus show it now: with the selected bars, the shortcut set, its key
+/// an item's label as the menus show it now: with the selected bars, its key
 pub fn label(i: &Item, s: &State) -> String {
     let base = match (i.id, s.bars) {
         ("make_system", Some((a, b))) => format!("Make into system ({})", bars_label(a, b)),
         ("make_page", Some((a, b))) => format!("Make into page ({})", bars_label(a, b)),
         ("clear_format", Some((a, b))) => format!("Clear formatting ({})", bars_label(a, b)),
-        ("shortcut", _) => format!("{}{}...", i.label, s.shortcut.as_deref().map(|k| format!(" ({k})")).unwrap_or_default()),
         _ => i.label.to_owned(),
     };
-    match crate::shortcuts::keys_of(i.id).filter(|_| i.shortcut) { Some(k) => format!("{base}\t{k}"), None => base }
+    let keys = s.keys.get(i.id).and_then(Value::as_str).or_else(|| crate::shortcuts::keys_of(i.id));
+    match keys.filter(|_| i.shortcut) { Some(k) => format!("{base}\t{k}"), None => base }
 }
 
 fn leaf(id: &str, label: impl Into<String>, s: &State) -> Entry {
@@ -630,7 +624,7 @@ mod tests {
         assert_eq!(b.h, TAB_H + RIBBON_H);
         let items: Vec<_> = b.boxes.iter().filter_map(|x| match &x.hit { Hit::Item(i) => Some(i.as_str()), _ => None }).collect();
         assert_eq!(items, ["optimize", "fit_page", "make_system", "make_page", "clear_format", "page_setup", "hide_staves",
-                           "show_staff", "unhide_staves", "zoom_out", "zoom_in", "follow", "dock"]);
+                           "show_staff", "unhide_staves"]);
         assert!(b.more.is_empty());
         assert_eq!(b.boxes.iter().filter(|x| matches!(x.hit, Hit::Tab(_))).count(), TABS.len());
         assert_eq!(b.hint, "", "nothing under the mouse, no warning: no hint");
@@ -669,7 +663,7 @@ mod tests {
 
     #[test]
     fn narrower_windows_show_icons_only_first() {
-        let layout = |w: f64, icons: bool| { let (f, s) = frame(json!({ "w": w, "tab": "layout", "icons": icons })); bar(&f, &s, &MockFonts) };
+        let layout = |w: f64, icons: bool| { let (f, s) = frame(json!({ "w": w, "tab": "view", "icons": icons })); bar(&f, &s, &MockFonts) };
         let wide = layout(1400.0, true);
         assert!(!wide.compact && wide.more.is_empty());
         let mid = layout(700.0, true);
@@ -678,7 +672,7 @@ mod tests {
         let no_font = layout(700.0, false);
         assert!(!no_font.compact && !no_font.more.is_empty());
         let b = mid.boxes.iter().find(|x| x.hit == Hit::Item("zoom_out".into())).unwrap().clone();
-        let (f, s) = frame(json!({ "w": 700, "tab": "layout", "icons": true, "mouse": { "x": b.x + 2.0, "y": b.y + 2.0 } }));
+        let (f, s) = frame(json!({ "w": 700, "tab": "view", "icons": true, "mouse": { "x": b.x + 2.0, "y": b.y + 2.0 } }));
         assert!(bar(&f, &s, &MockFonts).draw.iter().any(|o| o[0] == "text" && o[3] == "Zoom out"));
         let narrow = layout(300.0, true);
         assert!(narrow.compact && !narrow.more.is_empty());
@@ -686,16 +680,16 @@ mod tests {
 
     #[test]
     fn narrow_windows_put_the_rest_in_more() {
-        let (f, s) = frame(json!({ "w": 400, "tab": "layout" }));
+        let (f, s) = frame(json!({ "w": 400, "tab": "view" }));
         let b = bar(&f, &s, &MockFonts);
         assert!(!b.more.is_empty());
         assert!(b.boxes.iter().any(|x| x.hit == Hit::More));
         let last = b.boxes.iter().filter(|x| matches!(x.hit, Hit::Item(_) | Hit::More)).map(|x| x.x + x.w).fold(0.0, f64::max);
         assert!(last <= 400.0);
         let m = b.boxes.iter().find(|x| x.hit == Hit::More).unwrap().clone();
-        let (f2, s2) = frame(json!({ "w": 400, "tab": "layout", "mouse": { "x": m.x + 2.0, "y": m.y + 2.0, "click": "left" } }));
+        let (f2, s2) = frame(json!({ "w": 400, "tab": "view", "mouse": { "x": m.x + 2.0, "y": m.y + 2.0, "click": "left" } }));
         let Some(Press::Menu { items, .. }) = press(&f2, &s2, &bar(&f2, &s2, &MockFonts)) else { panic!("no menu") };
-        assert!(shown(&items).0.contains("Dock"));
+        assert!(shown(&items).0.contains("Dock"), "{}", shown(&items).0);
     }
 
     #[test]
@@ -767,14 +761,13 @@ mod tests {
 
     #[test]
     fn view_menu_text() {
-        let s = st(json!({ "items": { "palette": { "checked": true }, "go_to_bar": { "grayed": true },
-                                      "toolbar_button": { "hidden": true } }, "shortcut": "Ctrl+Shift+S" }));
+        let s = st(json!({ "items": { "palette": { "checked": true }, "go_to_bar": { "grayed": true } } }));
         let (text, acts) = shown(&menu("view", &s).unwrap());
         assert_eq!(text, "Radial note menu on right-click|!Show note palette|Focus on staves\tCtrl+F|>Score or part|\
-                          #Go to bar...\tCtrl+G||Open at startup|\
-                          Shortcut to open/close the Score Editor (Ctrl+Shift+S)...||Manual (in your browser)");
-        assert_eq!(acts.len(), 7);
-        assert_eq!(acts[6], json!({ "act": "own", "run": "manual" }));
+                          #Go to bar...\tCtrl+G||Settings...||Manual (in your browser)");
+        assert_eq!(acts.len(), 6);
+        assert_eq!(acts[4], json!({ "act": "settings" }));
+        assert_eq!(acts[5], json!({ "act": "own", "run": "manual" }));
         assert_eq!(acts[1], json!({ "act": "switch", "name": "palette" }));
     }
 
@@ -795,10 +788,13 @@ mod tests {
         let s = st(json!({ "bars": [0, 0], "subs": { "show_staff": [["Flute", "show_staff:1:2:2"]] } }));
         let (text, acts) = shown(&menu("layout", &s).unwrap());
         assert!(text.contains("Make into page (bar 1)"));
-        let own = st(json!({ "items": { "autostart": { "hidden": true }, "toolbar_button": { "hidden": true }, "shortcut": { "hidden": true } } }));
-        assert!(shown(&menu("view", &own).unwrap()).0.ends_with("|Go to bar...\tCtrl+G||Manual (in your browser)"), "the app's: one line, not two");
-        let none = st(json!({ "items": { "toolbar_button": { "hidden": true }, "shortcut": { "hidden": true }, "manual": { "hidden": true } } }));
-        assert_eq!(menu("view", &none).unwrap().last().unwrap().label, "Open at startup", "no line at the end");
+        let lined = st(json!({ "items": { "settings": { "hidden": true } } }));
+        assert!(shown(&menu("view", &lined).unwrap()).0.ends_with("|Go to bar...\tCtrl+G||Manual (in your browser)"), "one line, not two");
+        let none = st(json!({ "items": { "manual": { "hidden": true } } }));
+        assert_eq!(menu("view", &none).unwrap().last().unwrap().label, "Settings...", "no line at the end");
+        // (the user's keys, where they gave an item's others)
+        let mine = st(json!({ "keys": { "focus": "Ctrl+Shift+F" } }));
+        assert!(shown(&menu("view", &mine).unwrap()).0.contains("|Focus on staves\tCtrl+Shift+F|"));
         assert!(text.ends_with("|>Show a hidden staff|<Flute"));
         // (the » list of a narrow window: left out with no staff hidden)
         for (listed, there) in [(json!([]), false), (json!([["Flute", "show:1"]]), true)] {

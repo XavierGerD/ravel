@@ -90,11 +90,13 @@ impl Mouse<'_> {
             if !left { self.ed().change("dialog_held", Field::Bool(false))? }   // (the press that closed it, let go)
             return Ok(())
         }
-        if ed.setup.is_some() || ed.export.is_some() {
+        if ed.setup.is_some() || ed.export.is_some() || ed.shortcuts.is_some() || ed.settings.is_some() {
             // (the right button let go meanwhile, as the score would have it: the right press that opened one isn't
             // still down when it closes)
             if !right && ed.right_down { self.ed().change("right_down", Field::Bool(false))? }
-            return if self.ed().setup.is_some() { self.setup() } else { self.export_panel() }
+            let ed = self.ed();
+            return if ed.setup.is_some() { self.setup() } else if ed.export.is_some() { self.export_panel() }
+                   else if ed.shortcuts.is_some() { self.shortcuts_panel() } else { self.settings_panel() }
         }
         if ed.radial.is_some() { return self.radial() }
         if self.num("wheel") != 0.0 || self.num("hwheel") != 0.0 { self.decide("wheel")?; }
@@ -163,6 +165,26 @@ impl Mouse<'_> {
             export_panel::Act::Cell(row, col) => self.act("export_cell", json!({ "row": row, "col": col })),
             export_panel::Act::Go => self.act("export_go", json!({})),
             _ => Ok(()),
+        }
+    }
+    /// the Shortcuts panel: a key, Reset, Reset all, Done, REAPER's shortcut (its dialog), a button of the banner
+    /// over it
+    fn shortcuts_panel(&mut self) -> Result<(), String> {
+        let (x, y, left, wheel) = (self.x, self.y, self.left(), self.num("wheel"));
+        let a = self.desk.act();
+        match a.ed.shortcuts_mouse(a.h, x, y, left, wheel) {
+            crate::shortcuts_panel::Act::Banner(id) => self.banner(&id),
+            crate::shortcuts_panel::Act::Do(v) => { let name = v["act"].as_str().unwrap_or("").to_owned(); self.act(&name, v) }
+            crate::shortcuts_panel::Act::None => Ok(()),
+        }
+    }
+    /// Settings: a setting turned, Shortcuts..., Done, a button of the banner over it
+    fn settings_panel(&mut self) -> Result<(), String> {
+        let (x, y, left, wheel) = (self.x, self.y, self.left(), self.num("wheel"));
+        match self.ed().settings_mouse(x, y, left, wheel) {
+            crate::settings_panel::Act::Banner(id) => self.banner(&id),
+            crate::settings_panel::Act::Do(v) => { let name = v["act"].as_str().unwrap_or("").to_owned(); self.act(&name, v) }
+            crate::settings_panel::Act::None => Ok(()),
         }
     }
     /// the radial menu: closed when the score or the window changed under it (its note no longer the

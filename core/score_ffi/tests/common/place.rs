@@ -82,6 +82,16 @@ impl Session {
         self.press_at(self.button(&format!("tab:{tab}")).unwrap(), RMB);
         self.win(|w| { w.menu = Pick::None; (w.mx, w.my) = mouse });
     }
+    /// Settings opened from the View tab's menu, unless it's open
+    pub fn settings(&self) { if self.st()["settings"].is_null() { self.tab_menu("view", "Settings"); self.idle(2) } }
+    /// ...an item of it clicked: a setting's name, or "shortcuts" (the Shortcuts panel in its place)
+    pub fn settings_click(&self, item: &str) {
+        self.settings();
+        let st = self.st()["settings"].clone();
+        let row = list(&st["items"]).iter().position(|i| i == item).unwrap_or_else(|| panic!("no {item} in Settings: {st}")) as u64 + 1;
+        let c = list(&st["cells"]).into_iter().find(|c| c["row"] == row).unwrap_or_else(|| panic!("{item}: not to be clicked"));
+        self.click((num(&c["x"]) + num(&c["w"]) / 2.0, num(&c["y"]) + num(&c["h"]) / 2.0));
+    }
     fn press_at(&self, at: P, cap: i64) {
         for cap in [cap, 0] { self.win(|w| (w.mx, w.my, w.cap) = (at.0, at.1, cap)); self.ask(json!({ "op": "mouse" }), true); }
     }
