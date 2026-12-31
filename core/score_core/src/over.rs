@@ -87,7 +87,8 @@ pub fn run(op: &Value, ed: &Editor, h: &dyn Host, lay: &Layout, staves: &[Staff]
         play: qn(h.play_state().filter(|s| s & 1 == 1).and_then(|_| h.play_cursor())),
         bars: ed.passage_range(lay),
         note: if ed.input && ed.press.is_none() { note_input::ghost(ed, lay, place.staff, place.x, place.y).map(|g| (g, place.x, place.line, over_score)) } else { None },
-        breaks: project::breaks(h).into_iter().filter(|(_, k)| k != b"keep").map(|(n, k)| (n.f(), k == b"page")).collect(),
+        // (Focus on staves: its lines laid out without the breaks, none shown)
+        breaks: project::breaks(h).into_iter().filter(|(_, k)| ed.focus.is_none() && k != b"keep").map(|(n, k)| (n.f(), k == b"page")).collect(),
         curve: Tempo::of(h, ed, lay),
     };
     if let Some((g, ..)) = o.note.as_ref().filter(|n| n.3) { out["hint"] = json!(g.name) }

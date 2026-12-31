@@ -128,7 +128,7 @@ impl Edits<'_> {
         let (s1, s2) = passage.map_or((si.max(1) as usize, si.max(1) as usize), |r| (r.s1, r.s2));
         items.extend(crate::cues::items(self.desk.act().h, s1, s2, m1, m2));
         let a = self.desk.act();
-        if a.ed.page {
+        if a.ed.page && a.ed.focus.is_none() {     // (Focus on staves: its lines laid out without the formatting)
             let kind = formatting::break_after(a.h, m);
             for (k, label) in [("line", "Line break after this bar"), ("page", "Page break after this bar")] {
                 items.push(Item::act(label, "break", json!({ "bar": m, "kind": k })).when(kind.as_deref() == Some(k.as_bytes())));

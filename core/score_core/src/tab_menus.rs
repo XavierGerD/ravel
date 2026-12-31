@@ -89,6 +89,8 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
     let kept = |k: &str| a.h.project_get_bytes(SECTION, k).unwrap_or_default();
     let mut f = Flags::default();
     let paged = a.ed.page && a.shown;
+    // (the page's formatting, Focus on staves on: not read, so not changed; rebuild_opts.rs)
+    let formats = paged && a.ed.focus.is_none();
     let mut listed = Map::new();
     for &tab in tabs {
         match tab {
@@ -124,9 +126,9 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
                 for item in ["export", "export_parts"] { f.grayed(item, !(a.ed.page && a.pages.is_some())) }
             }
             "layout" => {
-                for item in ["optimize", "fit_page"] { f.grayed(item, !(paged && a.pages.is_some())) }
+                for item in ["optimize", "fit_page"] { f.grayed(item, !(formats && a.pages.is_some())) }
                 let bars = a.passage();
-                match bars.as_ref().filter(|_| paged) {
+                match bars.as_ref().filter(|_| formats) {
                     Some(r) => {
                         state["bars"] = json!([r.m1, r.m2]);
                         f.checked("make_system", formatting::is_system(a.h, a.lay, r.m1, r.m2));
@@ -134,15 +136,15 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
                     }
                     None => for item in ["make_system", "make_page", "clear_format"] { f.grayed(item, true) },
                 }
-                f.grayed("hide_staves", !paged);
+                f.grayed("hide_staves", !formats);
                 // (the instruments the first selected bar's line hides now)
-                let hidden = bars.and_then(|r| formatting::hidden_at(a.lay, a.pages, r.m1)).filter(|(_, l)| !l.is_empty());
+                let hidden = bars.filter(|_| formats).and_then(|r| formatting::hidden_at(a.lay, a.pages, r.m1)).filter(|(_, l)| !l.is_empty());
                 f.set("show_staff", "hidden", hidden.is_none());
                 if let Some((k, list)) = hidden.filter(|_| subs) {
                     listed.insert("show_staff".into(), json!(list.iter().map(|x| json!([x.name, format!("show_staff:{}:{}:{}", k + 1, x.first, x.last)])).collect::<Vec<_>>()));
                 }
                 f.checked("unhide_staves", a.ed.page && !project::hide_staves(a.h).is_empty());
-                f.grayed("unhide_staves", !a.ed.page);
+                f.grayed("unhide_staves", !a.ed.page || a.ed.focus.is_some());
             }
             "filter" => for item in ["select_all", "filter_by"] { f.grayed(item, !a.shown) },
             "midi" => f.grayed("close_lanes", !a.shown || a.lay.lanes.iter().all(Option::is_none)),
