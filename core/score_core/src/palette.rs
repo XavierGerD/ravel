@@ -108,10 +108,15 @@ pub struct Frame {
     pub voice: i64,
     /// rests entered (note input on)
     pub rest: bool,
-    /// outside note input, the dots of what's selected (the notes, a rest) the dot buttons show in place of the
-    /// next notes' (-1: not all the same; none: nothing selected)
-    pub picked_dots: Option<i64>,
+    /// what's selected, as the buttons show it (Picked)
+    pub picked: Picked,
 }
+
+/// What's selected (the notes, a rest), as the palette's buttons show it: outside note input, the dots and the
+/// voice in place of the next notes' (-1: not all the same; none: nothing selected); the accidental the selected
+/// notes are written with, in or out of note input (none: not all the same one, or some with none)
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Picked { pub dots: Option<i64>, pub voice: Option<i64>, pub acc: Option<i64> }
 
 impl Frame {
     /// in an editor's window (op: the window, view, and the mouse in it, mx, my)
@@ -129,7 +134,7 @@ impl Frame {
             tuplet: ed.tuplet.unwrap_or(0.0) as i64,
             voice: ed.voice.unwrap_or(1.0) as i64,
             rest: ed.input && ed.rest_next,
-            picked_dots: None,
+            picked: Picked::default(),
         };
         if !(f.mx >= 0.0 && f.mx < f.width() && f.my >= f.top) { (f.mx, f.my) = (-1.0, -1.0) }
         f
@@ -154,15 +159,17 @@ impl Frame {
         let w = (full / 2.0).floor() - self.px(1.0);
         (if i.col == 1 { self.px(3.0) } else { self.px(3.0) + full - w }, y, w, h)
     }
-    /// whether a button shows as on: the value typed, the dots, triplets, the voice, rests entered
+    /// whether a button shows as on: the value typed, the dots, triplets, the voice, rests entered, the
+    /// selected notes' accidental
     fn active(&self, i: &Item) -> bool {
         match i.kind {
             Kind::Value(d) => self.input && self.dur == d,
-            Kind::Dot => self.picked_dots.unwrap_or(self.dots) == 1,
-            Kind::DoubleDot => self.picked_dots.unwrap_or(self.dots) == 2,
+            Kind::Dot => self.picked.dots.unwrap_or(self.dots) == 1,
+            Kind::DoubleDot => self.picked.dots.unwrap_or(self.dots) == 2,
             Kind::Triplet => self.tuplet == 3,
-            Kind::Voice(v) => self.voice == v,
+            Kind::Voice(v) => self.picked.voice.unwrap_or(self.voice) == v,
             Kind::Rest => self.rest,
+            Kind::Acc(alter, _) => self.picked.acc == Some(alter),
             _ => false,
         }
     }
@@ -404,27 +411,40 @@ pub fn press(item: &Item, selection: bool, dyn_target: bool, ed: &mut Editor) ->
     })
 }
 
-/// the dots of what's selected, as the dot buttons show them outside note input: the selected notes' (a note tied
-/// across pieces: each piece's), else the rest picked; -1 where they're not all the same; none: nothing selected
-pub fn picked_dots(ed: &Editor, lay: &Layout, staves: &[Staff]) -> Option<i64> {
-    let mut dots = staves.iter().flat_map(|s| &s.measures).flat_map(|m| &m.events)
-        .filter(|e| e.chord && e.notes.iter().any(|n| n.sel == Some(true))).map(|e| e.dots);
-    let first = match dots.next() {
-        Some(d) => d,
-        None => {
-            let r = ed.mark.as_ref().and_then(|m| lay.marks.get(m.i.checked_sub(1)?)).filter(|m| m.kind == "rest")?;
-            let len = (r.t2? - r.tick?).round() as i64;
-            return Some(value_of(len).map_or(0, |v| v.1));
-        }
-    };
-    Some(if dots.all(|d| d == first) { first } else { -1 })
+/// all the same: it (some); not: some none; none: nothing
+fn same(mut of: impl Iterator<Item = i64>) -> Option<Option<i64>> {
+    let first = of.next()?;
+    Some(of.all(|v| v == first).then_some(first))
+}
+
+/// what's selected, as the buttons show it (Picked), in the staves drawn: the selected notes' dots (a note tied
+/// across pieces: each piece's) and voice, and the accidental they're written with (a tied note's: its first
+/// piece's); no notes selected, the rest picked's dots and voice
+pub fn picked(ed: &Editor, lay: &Layout, staves: &[Staff]) -> Picked {
+    let chords = || staves.iter().flat_map(|s| &s.measures).flat_map(|m| &m.events)
+        .filter(|e| e.chord && !e.cue && e.notes.iter().any(|n| n.sel == Some(true)));
+    if chords().next().is_none() {
+        let rest = ed.mark.as_ref().and_then(|m| Some((m, lay.marks.get(m.i.checked_sub(1)?)?))).filter(|(_, r)| r.kind == "rest");
+        return rest.map_or(Picked::default(), |(m, r)| Picked {
+            dots: r.t2.zip(r.tick).map(|(t2, t)| value_of((t2 - t).round() as i64).map_or(0, |v| v.1)),
+            voice: Some(m.voice.unwrap_or(1)),
+            acc: None,
+        });
+    }
+    let struck = || chords().flat_map(|e| &e.notes).filter(|n| n.sel == Some(true) && !n.tie_end);
+    Picked {
+        dots: same(chords().map(|e| e.dots)).map(|d| d.unwrap_or(-1)),
+        voice: same(chords().map(|e| e.voice.unwrap_or(1))).map(|v| v.unwrap_or(-1)),
+        acc: if struck().all(|n| n.acc.is_some()) { same(struck().map(|n| n.alter)).flatten() } else { None },
+    }
 }
 
 impl Editor {
     /// the palette at this frame, recorded at the window's pixels (the same as the last one: its text again);
-    /// picked_dots: the dots of what's selected (picked_dots)
-    pub fn draw_palette(&mut self, op: &Value, fonts: &dyn Fonts, picked_dots: Option<i64>) -> Result<&str, String> {
-        let f = Frame { picked_dots: picked_dots.filter(|_| !self.input), ..Frame::of(op, self) };
+    /// picked: what's selected (picked), its dots and voice shown outside note input only
+    pub fn draw_palette(&mut self, op: &Value, fonts: &dyn Fonts, picked: Picked) -> Result<&str, String> {
+        let picked = if self.input { Picked { acc: picked.acc, ..Picked::default() } } else { picked };
+        let f = Frame { picked, ..Frame::of(op, self) };
         if self.palette_drawn.as_ref().is_none_or(|d| d.0 != f) {
             let text = recorded(&draw(&f, fonts), 0.0, f.top, f.width(), f.h - f.top)?;
             self.palette_drawn = Some((f, text));
@@ -517,14 +537,14 @@ mod tests {
     fn drawn_again_when_it_shows_something_else() {
         let mut ed = Editor { input: true, dur: 480.0, ..Editor::default() };
         let op = |mx: f64, my: f64| json!({ "mx": mx, "my": my, "view": { "ui": 1, "toolbar": 94, "h": 1000 } });
-        let first = ed.draw_palette(&op(-1.0, -1.0), &MockFonts, None).unwrap().to_string();
+        let first = ed.draw_palette(&op(-1.0, -1.0), &MockFonts, Picked::default()).unwrap().to_string();
         assert!(first.starts_with("K 0.000 94.000 80.000 906.000\n") && first.ends_with("U\n"), "kept to its place: {first}");
         let kept = ed.palette_drawn.clone();
-        assert_eq!(ed.draw_palette(&op(300.0, 200.0), &MockFonts, None).unwrap(), first, "the mouse elsewhere: the same");
+        assert_eq!(ed.draw_palette(&op(300.0, 200.0), &MockFonts, Picked::default()).unwrap(), first, "the mouse elsewhere: the same");
         assert_eq!(ed.palette_drawn, kept);
-        assert_ne!(ed.draw_palette(&op(20.0, 110.0), &MockFonts, None).unwrap(), first, "the button under the mouse");
+        assert_ne!(ed.draw_palette(&op(20.0, 110.0), &MockFonts, Picked::default()).unwrap(), first, "the button under the mouse");
         ed.dur = 960.0;
-        assert_ne!(ed.draw_palette(&op(-1.0, -1.0), &MockFonts, None).unwrap(), first, "another value typed next");
+        assert_ne!(ed.draw_palette(&op(-1.0, -1.0), &MockFonts, Picked::default()).unwrap(), first, "another value typed next");
     }
 
     #[test]
@@ -566,29 +586,59 @@ mod tests {
         use crate::sel_mark::Mark;
         let chord = |dots: i64, sel: bool| Event { chord: true, dots, notes: vec![Note { sel: Some(sel), ..Note::default() }], ..Event::default() };
         let staff = |evs: Vec<Event>| vec![Staff { measures: vec![Bar { events: evs, ..Bar::default() }], ..Staff::default() }];
+        let dots = |ed: &Editor, lay: &Layout, evs: Vec<Event>| picked(ed, lay, &staff(evs)).dots;
         let mut ed = Editor::default();
         let mut lay = Layout::default();
-        assert_eq!(picked_dots(&ed, &lay, &staff(vec![chord(1, false)])), None, "nothing selected");
-        assert_eq!(picked_dots(&ed, &lay, &staff(vec![chord(1, true), chord(0, false)])), Some(1), "a dotted note");
-        assert_eq!(picked_dots(&ed, &lay, &staff(vec![chord(2, true), chord(2, true)])), Some(2));
-        assert_eq!(picked_dots(&ed, &lay, &staff(vec![chord(1, true), chord(0, true)])), Some(-1), "not all the same");
-        // (a dotted quarter rest picked)
+        assert_eq!(dots(&ed, &lay, vec![chord(1, false)]), None, "nothing selected");
+        assert_eq!(dots(&ed, &lay, vec![chord(1, true), chord(0, false)]), Some(1), "a dotted note");
+        assert_eq!(dots(&ed, &lay, vec![chord(2, true), chord(2, true)]), Some(2));
+        assert_eq!(dots(&ed, &lay, vec![chord(1, true), chord(0, true)]), Some(-1), "not all the same");
+        // (a dotted quarter rest picked, in voice 2)
         lay.marks = vec![MarkRec { kind: "rest".into(), tick: Some(960.0), t2: Some(2400.0), ..MarkRec::default() }];
-        ed.mark = Some(Mark { i: 1, kind: "rest".into(), staff: Some(1), tick: Some(960.0), label: None, voice: Some(1) });
-        assert_eq!(picked_dots(&ed, &lay, &staff(vec![])), Some(1), "a dotted rest");
+        ed.mark = Some(Mark { i: 1, kind: "rest".into(), staff: Some(1), tick: Some(960.0), label: None, voice: Some(2) });
+        assert_eq!(picked(&ed, &lay, &staff(vec![])), Picked { dots: Some(1), voice: Some(2), acc: None }, "a dotted rest");
         // the dot lit for the selected note's, not the next notes' (outside note input only)
         let dot = items().iter().find(|i| i.kind == Kind::Dot).unwrap();
         let double = items().iter().find(|i| i.kind == Kind::DoubleDot).unwrap();
-        let f = Frame { picked_dots: Some(1), ..at(&Editor { dots: 2.0, ..Editor::default() }, -1.0, -1.0) };
+        let f = Frame { picked: Picked { dots: Some(1), ..Picked::default() }, ..at(&Editor { dots: 2.0, ..Editor::default() }, -1.0, -1.0) };
         assert!(f.active(dot) && !f.active(double));
-        assert!(!Frame { picked_dots: Some(-1), ..f.clone() }.active(dot));
+        assert!(!Frame { picked: Picked { dots: Some(-1), ..Picked::default() }, ..f.clone() }.active(dot));
         let mut ed = Editor { dots: 2.0, ..Editor::default() };
         let op = json!({ "mx": -1, "my": -1, "view": { "ui": 1, "toolbar": 94, "h": 1000 } });
-        ed.draw_palette(&op, &MockFonts, Some(1)).unwrap();
-        assert_eq!(ed.palette_drawn.as_ref().unwrap().0.picked_dots, Some(1));
+        let all = Picked { dots: Some(1), voice: Some(2), acc: Some(1) };
+        ed.draw_palette(&op, &MockFonts, all).unwrap();
+        assert_eq!(ed.palette_drawn.as_ref().unwrap().0.picked, all);
         ed.input = true;
-        ed.draw_palette(&op, &MockFonts, Some(1)).unwrap();
-        assert_eq!(ed.palette_drawn.as_ref().unwrap().0.picked_dots, None, "in note input: the next notes' dots");
+        ed.draw_palette(&op, &MockFonts, all).unwrap();
+        assert_eq!(ed.palette_drawn.as_ref().unwrap().0.picked, Picked { acc: Some(1), ..Picked::default() },
+                   "in note input: the next notes' dots and voice, the selected notes' accidental still");
+    }
+
+    #[test]
+    fn the_accidental_and_voice_of_what_is_selected() {
+        use crate::model::{Bar, Event, Note};
+        let note = |alter: i64, acc: Option<&'static str>, sel: bool| Note { alter, acc, sel: Some(sel), ..Note::default() };
+        let chord = |voice: Option<i64>, notes: Vec<Note>| Event { chord: true, voice, notes, ..Event::default() };
+        let of = |evs: Vec<Event>| picked(&Editor::default(), &Layout::default(),
+                                          &[Staff { measures: vec![Bar { events: evs, ..Bar::default() }], ..Staff::default() }]);
+        let sharp = || note(1, Some("sharp"), true);
+        assert_eq!(of(vec![chord(None, vec![sharp()])]).acc, Some(1), "a sharp written");
+        assert_eq!(of(vec![chord(None, vec![note(-1, Some("flat"), true), note(-1, Some("flat"), true)])]).acc, Some(-1), "flats");
+        assert_eq!(of(vec![chord(None, vec![note(0, Some("natural"), true)])]).acc, Some(0), "a natural");
+        assert_eq!(of(vec![chord(None, vec![note(1, None, true)])]).acc, None, "sharp in the key: none written");
+        assert_eq!(of(vec![chord(None, vec![sharp(), note(0, None, true)])]).acc, None, "one with none");
+        assert_eq!(of(vec![chord(None, vec![sharp(), note(-1, Some("flat"), true)])]).acc, None, "not the same one");
+        assert_eq!(of(vec![chord(None, vec![sharp(), note(-1, Some("flat"), false)])]).acc, Some(1), "the selected notes' only");
+        assert_eq!(of(vec![chord(None, vec![sharp()]), chord(None, vec![Note { alter: 1, tie_end: true, sel: Some(true), ..Note::default() }])]).acc,
+                   Some(1), "a tied note: its first piece's");
+        assert_eq!(of(vec![chord(None, vec![sharp()])]).voice, Some(1));
+        assert_eq!(of(vec![chord(Some(2), vec![sharp()])]).voice, Some(2));
+        assert_eq!(of(vec![chord(None, vec![sharp()]), chord(Some(2), vec![sharp()])]).voice, Some(-1), "both voices");
+        let item = |k: Kind| items().iter().find(|i| i.kind == k).unwrap();
+        let f = Frame { picked: Picked { voice: Some(2), acc: Some(-1), ..Picked::default() }, ..at(&Editor::default(), -1.0, -1.0) };
+        assert!(f.active(item(Kind::Voice(2))) && !f.active(item(Kind::Voice(1))), "the selected notes' voice, not the next notes'");
+        assert!(f.active(item(Kind::Acc(-1, "flat"))) && !f.active(item(Kind::Acc(1, "sharp"))));
+        assert!(!Frame { picked: Picked { voice: Some(-1), ..Picked::default() }, ..f.clone() }.active(item(Kind::Voice(1))));
     }
 
     #[test]
