@@ -17,7 +17,7 @@ fn each_menu_on_a_score() {
     assert_eq!(menu(&s, "view", 0), "Radial note menu on right-click|!Show note palette|Focus on staves\tCtrl+F|>Score or part|!Score|<Flute|\
         Go to bar...\tCtrl+G||Settings...||Manual (in your browser)");
     assert_eq!(menu(&s, "score", 0), "Title, subtitle, composer, lyricist...|Instrument setup...|Transposed score|>Bar numbers|!Every bar|\
-        At the start of each line (page mode)|Hidden||#<Back to their usual height|Infer key from notes|Technique and marking dictionary...||\
+        At the start of each line (page mode)|Hidden||#<Back to their usual height|Technique and marking dictionary...||\
         Import MusicXML...|Export...|Export every part...");
     assert_eq!(menu(&s, "midi", 0), "Differences|Push to MIDI|Pull from MIDI|Humanize...|Quantize score...||#Close every MIDI lane",
                "the MIDI tab's: the score and its MIDI, then the lanes (none open: greyed out)");

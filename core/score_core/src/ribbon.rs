@@ -64,7 +64,6 @@ pub const ITEMS: &[Item] = &[
     it("dictionary", "Technique and marking dictionary...", "Dictionary", Action, "score", "Info", "book-open-text"),
     it("transposed", "Transposed score", "Transposed", Toggle, "score", "Notation", "replace"),
     it("bar_numbers", "Bar numbers", "Bar numbers", Sub, "score", "Notation", "list-ordered"),
-    it("infer_key", "Infer key from notes", "Infer key", Action, "score", "Notation", "wand-sparkles"),
     it("import", "Import MusicXML...", "Import", Action, "score", "Output", "file-input"),
     it("export", "Export...", "Export", Action, "score", "Output", "file-output"),
     it("export_parts", "Export every part...", "Parts", Action, "score", "Output", "files"),
@@ -134,7 +133,6 @@ pub const ICONS: &[(&str, char)] = &[
     ("stretch-horizontal", '\u{e27c}'),
     ("type", '\u{e198}'),
     ("upload", '\u{e19e}'),
-    ("wand-sparkles", '\u{e357}'),
     ("wrap-text", '\u{e248}'),
     ("zoom-in", '\u{e1b6}'),
     ("zoom-out", '\u{e1b7}'),
@@ -142,9 +140,8 @@ pub const ICONS: &[(&str, char)] = &[
 pub fn icon_char(name: &str) -> Option<char> { ICONS.iter().find(|(n, _)| *n == name).map(|(_, c)| *c) }
 
 /// the items drawn with a glyph of the music font (Leland) instead of their Lucide icon, which
-/// stays for when the music font was not measured: Transposed a flat (the B-flat instruments),
-/// Infer key a sharp (a key signature's)
-pub const MUSIC_ICONS: &[(&str, &str)] = &[("transposed", "flat"), ("infer_key", "sharp")];
+/// stays for when the music font was not measured: Transposed a flat (the B-flat instruments)
+pub const MUSIC_ICONS: &[(&str, &str)] = &[("transposed", "flat")];
 pub fn music_icon(id: &str) -> Option<&'static str> { MUSIC_ICONS.iter().find(|(i, _)| *i == id).map(|(_, g)| *g) }
 
 pub const TABS: &[(&str, &str)] = &[("view", "View"), ("score", "Score"), ("layout", "Layout"), ("filter", "Filter"), ("midi", "MIDI")];
@@ -179,7 +176,7 @@ const BAR_NUMBERS: &[Option<(&str, &str)>] = &[
 const MENUS: &[(&str, &[&str])] = &[
     ("view", &["radial_menu", "palette", "focus", "part", "go_to_bar", "-",
                "settings", "-", "manual"]),
-    ("score", &["credits", "setup", "transposed", "bar_numbers", "infer_key", "dictionary", "-", "import", "export", "export_parts"]),
+    ("score", &["credits", "setup", "transposed", "bar_numbers", "dictionary", "-", "import", "export", "export_parts"]),
     ("layout", &["optimize", "fit_page", "make_system", "make_page", "clear_format", "page_setup", "hide_staves", "show_staff"]),
     ("filter", &["select_all", "select_page", "select_system", "select_instrument", "-", "filter_by"]),
     ("midi", &["diff", "push", "pull", "humanize", "quantize", "-", "close_lanes"]),
@@ -717,7 +714,6 @@ mod tests {
         assert!((x, y) == p && shown(&items).0.starts_with("Radial note menu"));
         assert_eq!(press(at(Hit::Item("transposed".into())), "left", json!({})), act(json!({ "act": "transposed" })));
         assert_eq!(press(at(Hit::Item("transposed".into())), "right", json!({})), None);
-        assert_eq!(press(at(Hit::Item("infer_key".into())), "left", json!({ "infer_key": { "grayed": true } })), None);
         assert_eq!(press(at(Hit::Transport("t_play".into())), "left", json!({})), act(json!({ "act": "own", "run": "t_play" })));
         assert_eq!(press(at(Hit::Link), "left", json!({})), act(json!({ "act": "link_menu" })));
         let sub = press(at(Hit::Item("bar_numbers".into())), "left", json!({ "numbers_all": { "checked": true } }));
@@ -758,9 +754,9 @@ mod tests {
             bar(&f, &s, &MockFonts).draw.into_iter().filter(|o| o[0] == "glyph").collect::<Vec<_>>()
         };
         let g = glyphs(true, true);
-        assert_eq!(g.iter().map(|o| o[3].as_str().unwrap()).collect::<Vec<_>>(), ["flat", "sharp"]);
+        assert_eq!(g.iter().map(|o| o[3].as_str().unwrap()).collect::<Vec<_>>(), ["flat"]);
         assert!(g.iter().all(|o| o[4].as_f64().unwrap() > 4.0));
-        assert_eq!(glyphs(true, false).len(), 2);               // (a music glyph needs no icons' font)
+        assert_eq!(glyphs(true, false).len(), 1);               // (a music glyph needs no icons' font)
         assert!(glyphs(false, true).is_empty());
         let (f, s) = frame(json!({ "w": 1400, "tab": "score", "icons": true }));
         let lucide = bar(&f, &s, &MockFonts).draw.iter().filter(|o| o.get(6).and_then(Value::as_str) == Some(ICON_FONT)).count();

@@ -361,7 +361,6 @@ impl Act<'_> {
                 self.write_one("written", if on { b"" } else { b"1" });
                 true
             }
-            "infer_key" => { self.write_one("score_key", b""); true }    // (the score's key, where no staff sets one)
             other => return Err(format!("act: no action {other:?}")),
         })
     }
@@ -372,7 +371,7 @@ impl Act<'_> {
 /// (m1, m2: none, the passage's), hide_staves (m1, m2, staff), show_staff (line, first, last),
 /// show_all_staves, bar_width (by, m1, m2), barline (bar, by), hide_mark (i: none, the one
 /// selected), hide_marks (a box's, or a filter's), bar_numbers (mode),
-/// numbers_height, transposed, infer_key; copy, cut, paste and repeat; push and pull (tracks, by their
+/// numbers_height, transposed; copy, cut, paste and repeat; push and pull (tracks, by their
 /// places in the project: none, the selected notes; say: what changed is said), insert_bar, split_hands
 /// (track, shift), split_articulations (track), humanize (tracks: none, the selected notes), profile_changed (tracks) and old_voices; lyric_start, lyric_key (c, ctrl: a key while
 /// lyrics are typed) and lyric_remove (the selected notes'); delete_notes, delete_mark

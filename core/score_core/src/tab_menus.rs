@@ -41,7 +41,7 @@ pub(crate) fn act_of(item: &str) -> Option<Value> {
         "radial_menu" | "palette" | "follow" => switch(item),
         "diff" => switch("show_diff"),
         "settings" => act("settings"),
-        "focus" | "go_to_bar" | "credits" | "transposed" | "numbers_height" | "infer_key"
+        "focus" | "go_to_bar" | "credits" | "transposed" | "numbers_height"
         | "dictionary" | "humanize" | "quantize" | "make_system" | "make_page" | "page_setup" | "hide_staves" => act(item),
         "numbers_all" => numbers(""),
         "numbers_system" => numbers("system"),
@@ -122,7 +122,6 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
                 f.checked("numbers_none", numbers == b"none");
                 f.checked("numbers_all", numbers != b"system" && numbers != b"none");
                 f.grayed("numbers_height", tonumber(&kept("bar_numbers_dy")).map_or(0.0, |n| n.f()) == 0.0);
-                f.grayed("infer_key", !a.shown);
                 for item in ["export", "export_parts"] { f.grayed(item, !(a.ed.page && a.pages.is_some())) }
             }
             "layout" => {
