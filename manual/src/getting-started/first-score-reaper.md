@@ -166,6 +166,10 @@ too. Right-click its name and choose *Key signature*.
 
 The palette on the left has the same values, rests, dots and accidentals. You can click them instead.
 
+In note input, you can also click on a staff to put the note under the mouse there. Click the palette's rest to place
+rests the same way. The note under the mouse turns into a rest of the value you picked. Click the rest again to go back
+to notes. If no notes are selected, the rest also starts note input. If notes are selected, it turns them into rests.
+
 ![Notes typed by letter, the caret after the last one](images/notes.png)
 
 ## The radial menu

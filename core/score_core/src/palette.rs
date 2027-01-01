@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use serde_json::{json, Value};
 
-use crate::editor::{Editor, Field::{Nil, Num}};
+use crate::editor::{Editor, Field::{Bool, Nil, Num}};
 use crate::glyphs::{dyn_width, glyph};
 use crate::layout::{BEAM_GAP, FLAG_SCALE};
 use crate::paint::recorded;
@@ -105,6 +105,8 @@ pub struct Frame {
     pub dots: i64,
     pub tuplet: i64,
     pub voice: i64,
+    /// rests entered (note input on)
+    pub rest: bool,
 }
 
 impl Frame {
@@ -122,6 +124,7 @@ impl Frame {
             dots: ed.dots as i64,
             tuplet: ed.tuplet.unwrap_or(0.0) as i64,
             voice: ed.voice.unwrap_or(1.0) as i64,
+            rest: ed.input && ed.rest_next,
         };
         if !(f.mx >= 0.0 && f.mx < f.width() && f.my >= f.top) { (f.mx, f.my) = (-1.0, -1.0) }
         f
@@ -146,7 +149,7 @@ impl Frame {
         let w = (full / 2.0).floor() - self.px(1.0);
         (if i.col == 1 { self.px(3.0) } else { self.px(3.0) + full - w }, y, w, h)
     }
-    /// whether a button shows as on: the value typed, the dots, triplets, the voice
+    /// whether a button shows as on: the value typed, the dots, triplets, the voice, rests entered
     fn active(&self, i: &Item) -> bool {
         match i.kind {
             Kind::Value(d) => self.input && self.dur == d,
@@ -154,6 +157,7 @@ impl Frame {
             Kind::DoubleDot => self.dots == 2,
             Kind::Triplet => self.tuplet == 3,
             Kind::Voice(v) => self.voice == v,
+            Kind::Rest => self.rest,
             _ => false,
         }
     }
@@ -349,7 +353,9 @@ pub fn hit(f: &Frame) -> Option<&'static Item> {
 /// - a dot, two: the selected notes' (`value`, dots "single-dot", "double-dot", toggle: off if they
 ///   have it already), else the next notes' (pressed again: off);
 /// - the triplet: on or off for the next notes, the selected notes' value again (`value`);
-/// - a rest: at the caret (`rest`), else the selected notes made rests (`delete_notes`);
+/// - a rest: in note input, rests entered at the mouse and by a click, or notes again (the note just
+///   entered is selected; 0 puts one at the caret); else the selected notes made rests (`delete_notes`),
+///   none: note input started with rests (`input`, rest);
 /// - a voice: the next notes', and the selected notes into it (`voice`, v);
 /// - the rest need notes selected (a dynamic and a hairpin: or a place in the dynamics row,
 ///   `dyn_target`): `dynamic` name, `hairpin` dir, `look` kind "beam" (value: its mode, null: automatic),
@@ -375,9 +381,9 @@ pub fn press(item: &Item, selection: bool, dyn_target: bool, ed: &mut Editor) ->
             ed.change("tuplet", if ed.tuplet == Some(3.0) { Nil } else { Num(3.0) })?;
             if editing { value() } else { Value::Null }
         }
-        Kind::Rest if ed.input => json!({ "act": "rest" }),
+        Kind::Rest if ed.input => { ed.change("rest_next", Bool(!ed.rest_next))?; Value::Null }
         Kind::Rest if selection => json!({ "act": "delete_notes" }),
-        Kind::Rest => Value::Null,
+        Kind::Rest => json!({ "act": "input", "rest": true }),
         Kind::Voice(v) => {
             ed.change("voice", Num(v as f64))?;
             if editing { json!({ "act": "voice", "v": v }) } else { Value::Null }
@@ -453,7 +459,11 @@ mod tests {
         press(item(Kind::Dot), true, false, &mut ed).unwrap();
         press(item(Kind::DoubleDot), true, false, &mut ed).unwrap();
         assert_eq!(ed.dots, 2.0);
-        assert_eq!(press(item(Kind::Rest), false, false, &mut ed).unwrap(), json!({ "act": "rest" }));
+        // the rest: rests entered at the mouse, a note selected or not, and notes again
+        assert_eq!(press(item(Kind::Rest), true, false, &mut ed).unwrap(), Value::Null);
+        assert!(ed.rest_next && Frame::of(&json!({}), &ed).active(item(Kind::Rest)));
+        press(item(Kind::Rest), false, false, &mut ed).unwrap();
+        assert!(!ed.rest_next);
         // the triplet: on, off
         assert_eq!(press(item(Kind::Triplet), false, false, &mut ed).unwrap(), Value::Null);
         assert_eq!(ed.tuplet, Some(3.0));
@@ -465,6 +475,7 @@ mod tests {
         assert_eq!(press(item(Kind::Voice(2)), true, false, &mut ed).unwrap(), json!({ "act": "voice", "v": 2 }));
         assert_eq!((ed.voice, ed.version > v), (Some(2.0), true));
         assert_eq!(press(item(Kind::Rest), true, false, &mut ed).unwrap(), json!({ "act": "delete_notes" }));
+        assert_eq!(press(item(Kind::Rest), false, false, &mut ed).unwrap(), json!({ "act": "input", "rest": true }), "nothing selected: note input with rests");
         // the rest need notes selected; a dynamic or a hairpin a place in the dynamics row too
         assert_eq!(press(item(Kind::Acc(-1, "flat")), false, true, &mut ed).unwrap(), Value::Null);
         assert_eq!(press(item(Kind::Acc(-1, "flat")), true, false, &mut ed).unwrap(), json!({ "act": "accidental", "alter": -1 }));

@@ -59,7 +59,8 @@ pub(crate) fn head_glyph(base: i64) -> &'static str {
         _ => "noteheadBlack",
     }
 }
-fn rest_glyph(base: i64) -> Option<&'static str> {
+/// a rest's glyph, of its value (none: a value with none)
+pub(crate) fn rest_glyph(base: i64) -> Option<&'static str> {
     Some(match base {
         3840 => "restWhole", 1920 => "restHalf", 960 => "restQuarter", 480 => "rest8", 240 => "rest16",
         120 => "rest32", 60 => "rest64", _ => return None,

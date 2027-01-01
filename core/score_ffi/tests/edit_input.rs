@@ -210,3 +210,30 @@ fn a_note_typed_kept_in_view() {
     let at = |k: &str| num(&v[k]);
     assert!(x > at("gutter") && x < at("w") && y > at("toolbar") && y < at("h"), "the note in view: {x} {y} in {v}");
 }
+
+/// the palette's rest with nothing selected: note input with rests, the note under the mouse a rest of the value
+/// picked, a click's a rest there; the rest again: notes again
+#[test]
+fn rests_put_in_by_the_mouse() {
+    let _one = alone();
+    let s = Session::new(project(vec![track("Violin", vec![item(0.0, 2.0, &[n(0, Q, 60).vel(90), n(Q, 2 * Q, 62).vel(90)])])]).setting("page", "1"));
+    s.idle(3);
+    let steps = s.undo().len();
+    s.palette(1, 4, 2);
+    let st = s.st();
+    assert!(st["input"] == true && st["rest_next"] == true, "note input started with rests: {}", st["rest_next"]);
+    s.set("dur", json!(Q / 2));
+    // (the window's place of the two notes' heads; an 8th's between them)
+    let heads: Vec<P> = s.find(json!({ "staff": 1, "ids": true })).iter().map(|h| s.hit_center(h)).collect();
+    let at = |t: f64| (heads[0].0 + (heads[1].0 - heads[0].0) * t / 960.0, heads[0].1);
+    s.mouse(at(480.0), 0);
+    s.idle(2);
+    assert!(s.win(|w| w.overlay.contains(&hex("Rest"))), "the hint a rest's");
+    s.click(at(480.0));
+    assert_eq!(done(&s, steps), "0+2 unlooped 0-480:60 960-1920:62; Score Editor: rest", "an 8th rest where it was clicked");
+    assert_eq!(num(&s.st()["caret"]), 960.0, "the caret after it");
+    s.palette(1, 4, 2);
+    assert_eq!(s.st()["rest_next"], false, "notes again");
+    s.click(at(960.0));
+    assert!(done(&s, steps).contains("960-1440:") && s.undo().last().unwrap() == "insert note", "a note clicked in: {}", done(&s, steps));
+}

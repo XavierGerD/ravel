@@ -119,12 +119,18 @@ pub(crate) fn name_of_pitch(pitch: i64, fifths: i64) -> String {
     format!("{}{acc}{octave}", STEP_NAME[step as usize])
 }
 /// the note a click would enter, as it's drawn under the mouse: its staff (1-based), position and tick, its
-/// head (the value's), its dots and the space they sit in, its ledger lines' positions, its name
+/// head (the value's), its dots and the space they sit in, its ledger lines' positions, its name; entering
+/// rests, the rest's: where a rest of its value sits, its glyph for its head, its dots in the third space
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ghost { pub si: usize, pub pos: i64, pub tick: i64, pub head: &'static str, pub dots: i64, pub dot_pos: i64, pub ledgers: Vec<i64>, pub name: String }
 /// ...at (x, y), layout units, on staff si (1-based; none: no such staff)
 pub fn ghost(ed: &Editor, lay: &Layout, si: usize, x: f64, y: f64) -> Option<Ghost> {
     let at = spot(ed, lay, si, x, y)?;
+    if ed.rest_next {
+        let head = layout::rest_glyph(ed.dur as i64).unwrap_or("restQuarter");
+        return Some(Ghost { si, pos: if head == "restWhole" { 6 } else { 4 }, tick: at.tick, head, dots: ed.dots as i64, dot_pos: 5,
+                            ledgers: vec![], name: "Rest".into() });
+    }
     let d = entered(ed);
     let s = &lay.staves[si - 1];
     let head = glyph_of(drums(s).and_then(|m| m.at(at.pitch).head).unwrap_or(""), d);
@@ -224,5 +230,21 @@ mod tests {
         let at = spot(&ed, &lay, 1, 10.0, 9.0).unwrap();
         assert_eq!((at.pos, at.pitch), (4, 60), "a percussion staff's line");
         assert!(ghost(&ed, &lay, 2, 0.0, 0.0).is_none() && ghost(&ed, &lay, 0, 0.0, 0.0).is_none());
+    }
+
+    #[test]
+    fn the_rest_at_the_mouse() {
+        let (mut ed, lay) = score("treble");
+        ed.set("rest_next", Field::Bool(true)).unwrap();
+        ed.set("dots", Field::Num(1.0)).unwrap();
+        // (where it is across the note's, on the middle line wherever the mouse is up or down)
+        let want = Ghost { si: 1, pos: 4, tick: 4800, head: "restQuarter", dots: 1, dot_pos: 5, ledgers: vec![], name: "Rest".into() };
+        assert_eq!(ghost(&ed, &lay, 1, 30.1, 3.0).unwrap(), want);
+        assert_eq!(ghost(&ed, &lay, 1, 30.1, -4.0).unwrap(), want);
+        ed.set("dur", Field::Num(240.0)).unwrap();
+        assert_eq!(ghost(&ed, &lay, 1, 10.0, 0.0).unwrap().head, "rest16");
+        ed.set("dur", Field::Num(3840.0)).unwrap();
+        let g = ghost(&ed, &lay, 1, 10.0, 0.0).unwrap();
+        assert_eq!((g.head, g.pos), ("restWhole", 6), "a whole rest: hung from the fourth line");
     }
 }
