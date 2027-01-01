@@ -97,6 +97,20 @@ fn a_dot_pressed_again_taken_off() {
     assert!(items(&s).starts_with("0-1440:60 len 2 |"), "pressed again: on: {}", items(&s));
     press("double-dot");
     assert!(items(&s).starts_with("0-1680:60 len 2 |"), "the double dot: double-dotted: {}", items(&s));
+    assert_eq!((num(&s.st()["dots"]), num(&s.st()["dur"])), (0.0, 960.0), "what's entered next as it was: no dot");
+}
+
+/// the palette's dot on an undotted note selected: that note dotted, not what's entered next
+#[test]
+fn a_dot_on_a_note_selected_not_kept_for_the_next() {
+    let _one = alone();
+    let s = two_items(&[n(0, 960, 60).vel(90).sel()], &[]);
+    s.palette(1, 5, 1);
+    assert!(items(&s).starts_with("0-1440:60 len 2 |"), "the note dotted: {}", items(&s));
+    assert_eq!(num(&s.st()["dots"]), 0.0, "the dot not on after it");
+    s.keys(&[ESC]);
+    s.palette(1, 5, 1);
+    assert_eq!(num(&s.st()["dots"]), 1.0, "nothing selected: the dot on for what's entered next");
 }
 
 // ---- an item trimmed in the DAW, then made longer by the editor ----
