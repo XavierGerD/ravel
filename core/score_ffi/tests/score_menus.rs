@@ -26,6 +26,12 @@ fn keys(s: &Session) -> String {
 fn key(s: &Session, c: char) -> impl FnOnce() + '_ { move || s.keys(&[c as i64]) }
 fn right(s: &Session, at: P) -> impl FnOnce() + '_ { move || s.click_with(at, RMB) }
 fn barline_1(s: &Session) -> P { s.bar_point_at(1, 1.0, 1, 2.0) }
+/// bar 1's barline, on its own line (after a break, where bar 1's end is across is where the next line starts)
+fn bar_1_s_end(s: &Session) -> P {
+    let p = s.placed();
+    let m = &p.lay["measures"][0];
+    p.screen(num(&m["x"]) + num(&m["w"]) - 0.05, num(&p.lay["staves"][0]["top"]) + 2.0)
+}
 
 #[test]
 fn t_a_time_signature() {
@@ -96,6 +102,22 @@ fn a_barline_s_menu() {
 }
 
 #[test]
+fn a_line_or_page_break_at_a_selected_barline() {
+    let _one = alone();
+    let s = session();
+    let (text, undo) = pick(&s, right(&s, bar_1_s_end(&s)), "Line break at this barline");
+    assert!(text.contains("|Page break at this barline") && undo.len() == 1 && s.data("breaks") == "0:line", "bar 1's barline: a line break after bar 1, one step: {} {text}", s.data("breaks"));
+    s.click(barline_1(&s));
+    assert!(s.st()["sel_barline"]["m"] != 0, "where the next line starts: not bar 1's barline, which ends the line before: {}", s.st()["sel_barline"]);
+    // (now the line's last barline: selected and its menu the same)
+    let (text, undo) = pick(&s, right(&s, bar_1_s_end(&s)), "Page break at this barline");
+    assert!(s.st()["sel_barline"]["m"] == 0 && text.contains("!Line break at this barline") && undo.len() == 1 && s.data("breaks") == "0:page",
+            "at the line's end, checked; a page break in its place: {} {text}", s.data("breaks"));
+    let (text, _) = pick(&s, right(&s, bar_1_s_end(&s)), "Page break at this barline");
+    assert!(text.contains("!Page break at this barline") && s.data("breaks").is_empty(), "picked again: taken out: {:?}", s.data("breaks"));
+}
+
+#[test]
 fn a_bar_s_menu_on_the_pages() {
     let _one = alone();
     let s = session();
@@ -118,4 +140,30 @@ fn a_staff_s_menu_and_an_item_picked_once() {
     assert!(refused(1).contains("no such item in the menu"), "an item once picked: not there to pick again");
     s.act("staff_menu", json!({ "staff": 1 }));
     assert!(refused(999).contains("no such item in the menu"), "nor one past the menu's last");
+}
+
+#[test]
+fn a_barline_clicked_near_it() {
+    let _one = alone();
+    let q: Vec<N> = (0..64).map(|i| n(i * Q, (i + 1) * Q, 60 + (i % 8) as i32)).collect();
+    let lo: Vec<N> = (0..64).map(|i| n(i * Q, (i + 1) * Q, 40 + (i % 8) as i32)).collect();
+    for sp in [4.0, 5.0, 6.5] {
+        let s = Session::new(project(vec![track("Flute", vec![item(0.0, 32.0, &q)]), track("Piano", vec![item(0.0, 32.0, &[q.clone(), lo.clone()].concat())])])
+            .setting("space", &sp.to_string()).size(1100.0, 1400.0));
+        s.idle(3);
+        // (the barlines drawn, through a staff or more: clicked in their top staff; a double one's thin line left out)
+        let drawn: Vec<P> = s.ops().into_iter().filter(|o| !o.over && o.is(common::draw::Kind::Rect) && o.y > 94.0 && o.h > 3.9 * sp && o.w < 0.7 * sp + 2.0)
+            .map(|o| (o.x + o.w / 2.0, o.y + 2.0 * sp)).collect();
+        let lines: Vec<P> = drawn.iter().copied().filter(|&(x, y)| !drawn.iter().any(|&(x2, y2)| y2 == y && x2 > x && x2 - x < sp)).collect();
+        let sel = |at: P| { s.act("deselect", json!({})); s.click(at); s.st()["sel_barline"].clone() };
+        let mut seen = 0;
+        for (x, y) in lines {
+            let on = sel((x, y));
+            if on.is_null() { continue }                          // (a line's first, the last's thin line: no bar ends there)
+            let (l, r) = (sel((x - 4.0, y)), sel((x + 4.0, y)));
+            assert!(l == on && r == on, "sp {sp}: 4 pixels either side of the barline at {x:.1}, {y:.0}: {on}, left {l}, right {r}");
+            seen += 1;
+        }
+        assert!(seen >= 30, "sp {sp}: {seen} barlines clicked");
+    }
 }

@@ -140,7 +140,7 @@ fn the_mouse() {
     let (a, b) = (between(&s, 2, 1), between(&s, 1, 3));
     s.drag((a.0, a.1 + 30.0), (b.0, b.1 - 30.0));
     mark(&s, "band");
-    s.click(between(&s, 1, 4));
+    s.click(between(&s, 1, 3));
     mark(&s, "bar");
     s.click_with(between(&s, 2, 5), LMB | SHIFT);
     mark(&s, "passage");

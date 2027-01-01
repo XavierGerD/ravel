@@ -31,6 +31,8 @@ const BREAK: f64 = 3.0;
 pub(crate) const BREAK_BOX: (f64, f64, f64) = (1.6, 2.2, 3.4);
 /// ...a barline (either side), a slur's or a beam's line across the staves: in spaces
 const BARLINE: f64 = 0.35;
+/// ...and a barline at the least, in points (either side: at most zooms 0.35 spaces is a pixel or two)
+const BARLINE_PT: f64 = 5.0;
 const SLUR: f64 = 0.7;
 /// how far from its middle a staff's name is still clicked (spaces)
 const NAME: f64 = 4.0;
@@ -291,11 +293,23 @@ impl<'a> Under<'a> {
         self.named().filter(|&si| self.staves.get(si - 1).is_some_and(|s| s.track.is_some()))
     }
     /// the barline under the mouse: the bar it ends (0-based), the staff there (1-based)
-    pub fn barline(&self) -> Option<(i64, usize)> {
+    pub fn barline(&self) -> Option<(i64, usize)> { self.barline_within(BARLINE) }
+    /// ...or near it, as near as a handle's taken hold of: 5 points either side at the least (over nothing
+    /// else: a marking across the barline, a tie's or a slur's, is found first)
+    pub fn barline_near(&self) -> Option<(i64, usize)> { self.barline_within(BARLINE.max(self.px(BARLINE_PT) / self.ed.sp)) }
+    /// the barline the mouse is within reach (spaces) of, either side of it as it's drawn: the nearest
+    fn barline_within(&self, reach: f64) -> Option<(i64, usize)> {
         let p = self.place();
         let s = self.lay.staves.get(p.staff - 1)?;
         if p.y < s.top - 0.5 || p.y > s.top + 4.5 { return None }
-        let m = self.lay.measures.iter().position(|m| (p.x - (m.x + m.w)).abs() <= BARLINE)?;
+        // (drawn left of the bar's end: the score's last and a repeat's end, a thin and a thick line, 0.9 spaces)
+        let last = self.lay.measures.len().saturating_sub(1);
+        let ends = |m: usize| m == last || self.lay.marks.iter().any(|k| k.kind == "repeat" && k.name.as_deref() == Some("end") && k.bar == Some(m as i64));
+        // (its line's bars only: the last bar's end on the line before is where this one starts, across)
+        let (m, _) = self.lay.measures.iter().enumerate().filter(|&(i, _)| i + 1 >= self.on.sy.m1 && i < self.on.sy.m2).map(|(i, m)| {
+            let (x2, x1) = (m.x + m.w, m.x + m.w - if ends(i) { 0.9 } else { crate::layout::BARLINE });
+            (i, (x1 - p.x).max(p.x - x2).max(0.0))
+        }).filter(|&(_, d)| d <= reach).min_by(|a, b| a.1.total_cmp(&b.1))?;
         Some((m as i64, p.staff))
     }
     /// the bar (0-based) the mouse is over
@@ -420,7 +434,9 @@ pub(crate) mod tests {
         assert_eq!(s.at(13.4, 8.1, |u| (u.note(), u.mark())), (None, Some(0)), "the dynamic");
         assert_eq!(s.at(40.3, 11.0, |u| u.barline()), Some((0, 2)));
         assert_eq!(s.at(40.3, 6.0, |u| u.barline()), None, "between the staves");
-        assert_eq!(s.at(40.4, 11.0, |u| u.barline()), None);
+        assert_eq!(s.at(40.4, 11.0, |u| (u.barline(), u.barline_near())), (None, Some((0, 2))));
+        assert_eq!(s.at(41.2, 11.0, |u| u.barline_near()), Some((0, 2)), "5 points off it (4 pixels a space)");
+        assert_eq!(s.at(41.3, 11.0, |u| u.barline_near()), None);
         let p = s.at(20.0, 6.5, |u| u.place());
         assert!(near(p.x, 20.0) && near(p.y, 6.5) && (p.staff, p.line) == (1, 1), "{p:?}");
         // (its names: 4 spaces of them and the 2.5 before the first barline, left of the music)

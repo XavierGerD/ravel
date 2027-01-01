@@ -138,14 +138,14 @@ fn clefs_copied() {
     let s = edit({ let mut p = scale(); p.tracks[0].items[0].len = 10.0; p.tracks[0] = p.tracks[0].clone().data("clefs", "4:bass;8:treble"); p });
     let kept = |s: &Session| s.clefs(0).iter().map(|c| format!("{}:{}", c.0 / Q, c.1)).collect::<Vec<_>>().join(";");
     assert_eq!(kept(&s), "4:bass;8:treble");
-    s.click(s.bar_point_at(2, 0.98, 1, 2.0));
+    s.click(s.bar_point_at(2, 0.9, 1, 2.0));
     assert_eq!(s.boxes().len(), 1);
     s.keys(&[COPY]);
     s.click(s.bar_point(4));
     s.keys(&[PASTE]);
     assert_eq!(kept(&s), "4:bass;8:treble;12:bass;16:treble", "bar 2 into bar 4: bass there, treble again after it");
     s.keys(&[ESC]);
-    s.click(s.bar_point_at(2, 0.98, 1, 2.0));
+    s.click(s.bar_point_at(2, 0.9, 1, 2.0));
     s.typed("r");
     assert_eq!(kept(&s), "4:bass;8:bass;12:bass;16:treble", "repeated: bar 3 too");
 }
@@ -177,7 +177,7 @@ fn the_last_bar_s_clef_and_8va_repeated() {
     s.pick_to(4, 5);
     s.note_menu(4, "8va (written an octave lower)");
     s.keys(&[ESC]);
-    s.click(s.bar_point_at(2, 0.98, 1, 2.0));
+    s.click(s.bar_point_at(2, 0.9, 1, 2.0));
     assert_eq!(s.boxes().len(), 1);
     s.typed("r");
     let bass = |at: &[i64]| at.iter().map(|&q| (q * Q, "bass".to_string())).collect::<Vec<_>>();
