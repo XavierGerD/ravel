@@ -286,6 +286,8 @@ pub struct Window {
     /// REAPER's resource folder; a trackpad's pinch since the last frame (none: no extension for it) and how often it was
     /// read; its toolbar's button put in or taken out (the same); the pages handed over to export (the same)
     pub resources: String, pub pinch: Option<f64>, pub pinches: usize, pub toolbar: Option<String>, pub exports: Option<Vec<Export>>,
+    /// what the extension's export answers: the pages it made (none set: one)
+    pub pages_made: Option<i32>,
     /// the videos started (the extension's encoder: none, unless this is set), and what its progress says next, in
     /// turn (none left: done, the file written; Cancel: cancelled)
     pub videos: Option<Vec<Video>>, pub video_steps: std::collections::VecDeque<f64>, pub video_cancelled: bool,
@@ -297,7 +299,7 @@ pub struct Window {
 }
 /// pages handed over for a PDF or PNG: the drawing list, where to, its format
 #[derive(Clone, Debug)]
-pub struct Export { pub list: String, pub out: String, pub fmt: String }
+pub struct Export { pub list: String, pub out: String, pub fmt: String, pub dpi: f64 }
 /// a video started: its drawing list's text and its film's, its sound's file, where it goes
 #[derive(Clone, Debug, PartialEq)]
 pub struct Video { pub list: String, pub film: String, pub wav: String, pub out: String }
@@ -311,7 +313,7 @@ impl Window {
                  clipboard: String::new(), commands: vec![], console: String::new(), boxes: vec![], attached: false, can_attach: true, can_open: true, rect: [0; 4],
                  view: [0.0, 0.0, 8.0], moved: false, panning: false, pan: None, scene: String::new(), overlay: String::new(), lines: HashMap::new(), sent: vec![],
                  calls: HashMap::new(), host: None,
-                 now: 0.0, still: false, draws: 0, opened: Value::Null, resources: String::new(), pinch: None, pinches: 0, toolbar: None, exports: None, videos: None, video_steps: Default::default(), video_cancelled: false, locked: None, shortcut_for: None, reads: None }
+                 now: 0.0, still: false, draws: 0, opened: Value::Null, resources: String::new(), pinch: None, pinches: 0, toolbar: None, exports: None, pages_made: None, videos: None, video_steps: Default::default(), video_cancelled: false, locked: None, shortcut_for: None, reads: None }
     }
     fn count(&mut self, what: &'static str) { *self.calls.entry(what).or_default() += 1 }
     pub fn called(&self, what: &str) -> usize { self.calls.get(what).copied().unwrap_or(0) }
@@ -416,10 +418,9 @@ extern "C" fn command(cmd: c_int, _: c_int) {
 extern "C" fn resource_path() -> *const c_char { give(window(|w| w.resources.clone())) }
 extern "C" fn pinch() -> f64 { window(|w| { w.pinches += 1; w.pinch.replace(1.0).unwrap_or(1.0) }) }
 extern "C" fn toolbar_button(cmd: c_int, add: bool) -> c_int { window(|w| if let Some(t) = &mut w.toolbar { *t += &format!("{cmd}{} ", if add { '+' } else { '-' }) }); add as c_int }
-unsafe extern "C" fn export(list: *const c_char, out: *const c_char, fmt: *const c_char, _dpi: f64) -> c_int {
-    let e = Export { list: std::fs::read_to_string(text(list)).unwrap_or_default(), out: text(out), fmt: text(fmt) };
-    window(|w| if let Some(l) = &mut w.exports { l.push(e) });
-    1
+unsafe extern "C" fn export(list: *const c_char, out: *const c_char, fmt: *const c_char, dpi: f64) -> c_int {
+    let e = Export { list: std::fs::read_to_string(text(list)).unwrap_or_default(), out: text(out), fmt: text(fmt), dpi };
+    window(|w| { if let Some(l) = &mut w.exports { l.push(e) } w.pages_made.unwrap_or(1) })
 }
 unsafe extern "C" fn video_start(list: *const c_char, film: *const c_char, wav: *const c_char, out: *const c_char) -> c_int {
     let read = |p| std::fs::read_to_string(text(p)).unwrap_or_default();
