@@ -132,7 +132,7 @@ pub struct Core {
     pub staves: Vec<Staff>,
     pub layout: Layout,
     pub pages: Option<Pages>,
-    /// a name's width at 100 pixels (Arial), for the names' column when the page's settings leave
+    /// a name's width at 100 pixels (render.rs's TEXT_FONT), for the names' column when the page's settings leave
     /// it to the core (full_w < 0)
     pub name_w: Option<Box<dyn Fn(&str) -> f64>>,
     /// the hidden markings, by S.mark_key's keys: greyed out after each rebuild

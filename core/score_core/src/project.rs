@@ -395,6 +395,16 @@ pub fn set_tempo_beat(h: &dyn Host, qn: Num, beat: Option<Num>) -> Result<Writes
     Ok(vec![("tempo_beats".into(), sorted_join(parts, b""))])
 }
 
+/// ...the beat of the tempo marking at QN from, if it has one set, moved with it to QN to
+pub fn move_tempo_beat(h: &dyn Host, from: f64, to: f64) -> Result<Option<Writes>, String> {
+    let Some(beat) = tempo_beats(h)?.into_iter().find(|(q, _)| (q.f() - from).abs() < 1e-4).map(|e| e.1) else { return Ok(None) };
+    let mut map = tempo_beats(h)?;
+    map.retain(|(q, _)| (q.f() - from).abs() >= 1e-4 && (q.f() - to).abs() >= 1e-4);
+    put(&mut map, Num::F(to), Some(beat));
+    let parts = map.iter().map(|(q, b)| format!("{}:{};", c_f(q.f(), 6), c_f(b.f(), 4)).into_bytes()).collect();
+    Ok(Some(vec![("tempo_beats".into(), sorted_join(parts, b""))]))
+}
+
 /// a writer by name, its arguments as JSON (strings as hex: any bytes; numbers as Lua has them,
 /// integers without a point, floats with one)
 pub fn plan(h: &dyn Host, op: &serde_json::Value) -> Result<Writes, String> {

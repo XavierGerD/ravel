@@ -127,6 +127,64 @@ fn a_tempo_on_a_dotted_beat() {
     }
 }
 
+fn tempo_marks_dragged_across() {
+    let s = edit(scale());
+    s.idle(3);
+    act(&s, "tempo", json!({ "m": 1, "typed": ["q", "60"] }));
+    let metro = |s: &Session| s.marks_of("tempo").into_iter().find(|m| m["name"] == "metro" && num(&m["tick"]) > 0.0).expect("the change of tempo");
+    let (m, h, sp) = (metro(&s), s.heads(), s.space());
+    // a little way: drawn there, still at its note
+    let steps = s.undo().len();
+    s.drag(s.mark_center(&m), (s.mark_center(&m).0 + 0.6 * sp, s.mark_center(&m).1));
+    let now = metro(&s);
+    let by = num(&now["x1"]) - num(&m["x1"]);
+    assert!(num(&now["tick"]) == 4.0 * Q as f64 && by > 0.2 && by < 0.8, "moved across, at bar 2's first note still: {m} {now}");
+    assert!(near(s.qpm(4.0), 60.0) && near(s.qpm(3.5), 120.0), "the tempo as it was");
+    assert_eq!((s.undo().len(), s.last_undo().as_str()), (steps + 1, "move tempo change"));
+    assert!(s.track_data(0, "marks_dy").starts_with(&format!("tempo.x:{}:metro=", 4 * Q)), "{}", s.track_data(0, "marks_dy"));
+    // to the third note of the bar: the tempo changes there, drawn where it was let go
+    let (m, from) = (metro(&s), s.mark_center(&metro(&s)));
+    s.drag(from, (from.0 + h[6].0 - h[4].0, from.1));
+    let now = metro(&s);
+    assert_eq!(num(&now["tick"]), 6.0 * Q as f64, "at note 7: {now}");
+    assert!((num(&now["x1"]) - num(&m["x1"]) - (h[6].0 - h[4].0) / sp).abs() < 0.5, "drawn where it was let go: {m} {now}");
+    assert!(near(s.qpm(5.0), 120.0) && near(s.qpm(6.0), 60.0), "the tempo changes at note 7 now: {} {}", s.qpm(5.0), s.qpm(6.0));
+    assert_eq!(kinds(&s), at(&[("metro", 0), ("metro", 6)]));
+    assert_eq!((s.undo().len(), s.last_undo().as_str()), (steps + 2, "move tempo change"), "one step");
+    assert!(s.track_data(0, "marks_dy").starts_with(&format!("tempo.x:{}:metro=", 6 * Q)), "its place across kept with it: {}", s.track_data(0, "marks_dy"));
+    // deleted: where it was moved to goes too
+    s.select_mark(&metro(&s));
+    act(&s, "delete_mark", json!({}));
+    assert_eq!((kinds(&s), s.track_data(0, "marks_dy")), (at(&[("metro", 0)]), String::new()));
+}
+
+fn a_rit_dragged_across() {
+    let s = edit(scale());
+    s.idle(3);
+    act(&s, "ramp", json!({ "dir": -1, "q1": 4, "q2": 8, "typed": ["60"] }));
+    let h = s.heads();
+    let m = s.marks_of("tempo").into_iter().find(|m| m["name"] == "rit").expect("the rit.");
+    let from = s.mark_center(&m);
+    s.drag(from, (from.0 + h[5].0 - h[4].0, from.1));
+    assert_eq!(marks(&s), [mark("metro", 0, 0), mark("rit", 5, 9)], "from note 6, as long as it was");
+    assert!((s.qpm(5.0) - 120.0).abs() < 0.02 && near(s.qpm(9.0), 60.0), "the tempo it reaches as it was");
+    assert_eq!(s.last_undo(), "move rit.");
+}
+
+fn a_tempo_text_dragged_across() {
+    let s = edit(scale());
+    s.idle(3);
+    s.pick(0);
+    act(&s, "typed_text", json!({ "class": "tempo", "typed": ["Allegro"] }));
+    let word = |s: &Session| s.marks(json!({})).into_iter().find(|m| m["label"] == "tempo:Allegro").expect("the tempo text");
+    let (m, h) = (word(&s), s.heads());
+    let from = s.mark_center(&m);
+    s.drag(from, (from.0 + h[2].0 - h[0].0, from.1));
+    assert_eq!(num(&word(&s)["tick"]), 2.0 * Q as f64, "at note 3 now: {}", word(&s));
+    assert_eq!(s.last_undo(), "move tempo text");
+    assert!(s.track_data(0, "marks_dy").starts_with(&format!("text.x:{}:tempo:Allegro=", 2 * Q)), "{}", s.track_data(0, "marks_dy"));
+}
+
 fn an_8va_line() {
     let s = edit(scale());
     let was = s.heads();

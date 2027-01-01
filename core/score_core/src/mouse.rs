@@ -174,7 +174,7 @@ pub(crate) fn drag(op: &Value) -> Result<V, String> {
         let vertical = mark == Some("beam") || mark == Some("flag") || (my - dy).abs() > (mx - dx).abs();
         return answer(act("axis", vec![V::Bool(mark != Some("clef") && vertical)]));
     }
-    if kind == "mark" && axis == Some("y") { return answer(act("lift", vec![])) }
+    if kind == "mark" && matches!(axis, Some("y" | "free")) { return answer(act("lift", vec![])) }   // (free: a tempo mark across)
     if kind == "mark" && moved && matches!(mark, Some("dyn" | "text" | "artic" | "clef")) { return answer(act("target", vec![])) }
     if kind == "slur_pin" || kind == "hairpin_pin" {  // (in steps, so that Shift can come and go mid-drag)
         let f = (if cap & 8 == 8 { 0.25 } else { 1.0 }) / sp;
@@ -197,6 +197,7 @@ pub(crate) fn release(op: &Value) -> Result<V, String> {
     else if kind == "barline" { if moved && num(d, "dx").abs() >= 0.1 { act("barline_drop", vec![]) } else { none() } }
     else if kind == "trill_end" { if moved { act("trill_drop", vec![]) } else { none() } }
     else if kind == "mark" && text(d, "axis") == Some("y") { act("lift_end", vec![]) }
+    else if kind == "mark" && text(d, "axis") == Some("free") { act("tempo_drop", vec![]) }
     else if kind == "mark" && flag(d, "target") { act("move_mark", vec![]) }
     else if kind == "slur_pin" { act("slur_pin", vec![V::Bool(moved), V::Bool(flag(d, "skipped"))]) }
     else if kind == "hairpin_pin" { if moved { act("hairpin_pin", vec![]) } else { none() } }

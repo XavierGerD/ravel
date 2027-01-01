@@ -45,7 +45,7 @@ fn backup(d: i32) -> String { format!("<backup><duration>{d}</duration></backup>
 /// a pickup beat, then four bars of 3/4 (the third repeated twice, the last in 2/4 after a rit.)
 fn flute_bars() -> Vec<String> {
     vec![
-        attributes(2, &[("G", 2)], "", THREE, D) + &dir("<rehearsal>A</rehearsal>")
+        attributes(2, &[("G", 2)], "", THREE, D) + &dir("<rehearsal>A</rehearsal>") + &dir("<words font-weight=\"bold\">Allegro</words>")
             + &direction("<metronome><beat-unit>quarter</beat-unit><per-minute>90</per-minute></metronome>", "<sound tempo=\"90\"/>", None)
             + &dir("<dynamics><p/></dynamics>")
             + &note_full(Some("F#5"), 4, "quarter", "<lyric number=\"1\"><syllabic>begin</syllabic><text>Glo</text></lyric>", "<slur type=\"start\" number=\"1\"/>", None, 1, false, ""),
@@ -319,8 +319,8 @@ fn as_notation_programs_write_it() {
                [(0, 19, 1, 0), (959, 15, 3, 0), (1919, 15, 0, 0), (1919, 19, 0, 0), (1919, 24, 1, 0), (1919, 25, 8, 0), (2879, 24, 0, 0), (2879, 25, 0, 0), (9599, 25, 8, 0), (11519, 25, 0, 0)],
                "staccato, tenuto, accent, slur and sfz on their lanes (kept with the take: no MIDI profile)");
     assert_eq!(lanes(&fl).into_iter().filter(|c| c.1 == 11).map(|c| (c.2, c.3)).collect::<Vec<_>>(), [(49, 0), (49, 1), (96, 0)], "p, a crescendo to f");
-    assert_eq!((kept(&fl.take, "custom_marks"), kept(&fl.take, "ornament")), ("0.000|78||A|rehearsal;6720.000|74|none|dolce;9600.000|76|sfz|sfz;9600.000|76||3|fingering", "4800:tr:2:2"),
-               "rehearsal mark, text, sfz and fingering on their notes; the ornament");
+    assert_eq!((kept(&fl.take, "custom_marks"), kept(&fl.take, "ornament")), ("0.000|78||Allegro|tempo;0.000|78||A|rehearsal;6720.000|74|none|dolce;9600.000|76|sfz|sfz;9600.000|76||3|fingering", "4800:tr:2:2"),
+               "rehearsal mark, tempo text, text, sfz and fingering on their notes; the ornament");
     assert_eq!((kept(&fl.track, "lyrics"), kept(&fl.track, "abbr")), ("0\t-\tGlo\n1\t\tri\n", ""), "the words sung, the short name (a usual one isn't kept)");
     assert_eq!(by_name(&s, "Clarinet in Bb").notes.iter().map(|n| n.2).collect::<Vec<_>>(), [62, 66, 67, 62], "a transposing instrument's notes as they sound");
 

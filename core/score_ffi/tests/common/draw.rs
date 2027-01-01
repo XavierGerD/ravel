@@ -55,7 +55,7 @@ impl Op {
 }
 /// a font's ascent and descent, as parts of its size
 fn metrics(face: &str) -> (f64, f64) {
-    match face { "Leland" => (2.012, 2.012), "Leland Text" => (0.8, 0.381), "Arial" => (0.9053, 0.2119), "Times New Roman" => (0.8911, 0.2163), _ => (0.9, 0.22) }
+    match face { "Leland" => (2.012, 2.012), "Leland Text" => (0.8, 0.381), "Arial" => (0.9053, 0.2119), "Times New Roman" => (0.8911, 0.2163), "Edwin" => (0.787, 0.213), _ => (0.9, 0.22) }
 }
 
 impl Session {

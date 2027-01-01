@@ -127,6 +127,17 @@ impl Edits<'_> {
             d.edit(takes, &[], |h, env, _| cc::custom_mark(h, env, takes, text.as_bytes(), effect, bytes))
         }).map(|_| ())
     }
+    /// a tempo in words (Allegro): one, at the first selected note (the top staff's, of notes at one time),
+    /// the tempo text there before it replaced. Drawn only: the tempo is the project's
+    fn tempo_text(&mut self, text: &str) -> Result<bool, String> {
+        self.on_notes(|d, takes, notes| {
+            let Some(first) = notes.iter().min_by(|a, b| a.qs.total_cmp(&b.qs).then(a.t.cmp(&b.t))) else { return Ok(()) };
+            let (clip, ppq, pitch) = (takes[first.t], first.s, first.pitch);
+            d.undo(&format!("tempo marking {text}"), |d| {
+                d.edit(&[clip], &[], |h, _, _| cc::tempo_text(h, clip, ppq, pitch, text.as_bytes()))
+            }).map(|_| ())
+        })
+    }
     /// a marking of the project's dictionary: what it plays, then its text; a staccato or a legato
     /// text on the first note of each take, the notes from there on played as it says
     fn custom(&mut self, text: &str, effect: &str) -> Result<bool, String> {
@@ -344,6 +355,7 @@ impl Edits<'_> {
                 self.on_notes(|d, takes, notes| d.state(name, takes, notes, cc as i32, v as i32)).map(Some)
             }
             "custom" => self.custom(word("text")?, word("effect")?).map(Some),
+            "text_mark" if text(op, "class") == Some("tempo") => self.tempo_text(word("text")?).map(Some),
             "text_mark" => { let (t, class) = (word("text")?, text(op, "class")); self.on_notes(|d, takes, _| d.text_mark(takes, t, None, class)).map(Some) }
             "dynamic" => self.dynamic(word("name")?).map(Some),
             "hairpin" => self.hairpin(need(op, "dir")? as i32, on("text")).map(Some),

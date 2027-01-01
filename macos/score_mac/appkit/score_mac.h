@@ -68,6 +68,8 @@ void score_mac_action(int (*reg)(const char *, void *));
 /* The fonts inside the extension: file i and its length, NULL after the last; and a family's descriptor. */
 const uint8_t *score_mac_font(size_t i, size_t *len);
 CTFontDescriptorRef score_mac_descriptor(NSString *family) CF_RETURNS_RETAINED;
+CTFontDescriptorRef score_mac_face(NSString *family, BOOL bold, BOOL italic) CF_RETURNS_RETAINED;
+void score_mac_cell(CTFontRef f, double *cell, double *ascent);
 BOOL score_mac_event(NSEvent *event);
 /* Also used by the offscreen renderer harness. */
 void score_mac_render(ScoreMacState *s, CGContextRef context);

@@ -1,10 +1,14 @@
 //! The fonts the score and the ribbon are drawn with, inside the extension: nothing is installed for the user
 //! (score_mac.m makes CoreText's fonts of them; a copy the user has installed isn't used).
 
-static FONTS: [&[u8]; 3] = [
+static FONTS: [&[u8]; 7] = [
     score_core::export::LELAND,
     score_core::export::LELAND_TEXT,
     include_bytes!("../../../assets/fonts/lucide.ttf"),
+    score_core::export::EDWIN[0],
+    score_core::export::EDWIN[1],
+    score_core::export::EDWIN[2],
+    score_core::export::EDWIN[3],
 ];
 
 /// font file `i` and its length; null after the last

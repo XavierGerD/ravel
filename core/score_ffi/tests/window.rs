@@ -251,7 +251,7 @@ fn zoomed_far_out() {
     assert!(near(space(&s), 1.5), "down to 1.5 points a space, no further: {}", space(&s));
     let ops = s.ops();
     assert!(ops.iter().any(|o| !o.over && o.is(Kind::Rect) && o.h < 1.5 && o.w > 50.0 && o.y > TOOLBAR), "the staff lines still there");
-    assert!(!ops.iter().any(|o| o.is(Kind::Text) && o.face == "Times New Roman" && o.size < 4.5), "text too small to read left out");
+    assert!(!ops.iter().any(|o| o.is(Kind::Text) && o.face == "Edwin" && o.italic && o.size < 4.5), "text too small to read left out");
 }
 
 #[test]

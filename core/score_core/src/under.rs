@@ -349,6 +349,14 @@ fn heads<'a>(lay: &'a Layout, staves: &'a [Staff], m: &MarkRec, voice: i64) -> i
     notes.chain(lay.marks.iter().filter(move |r| r.kind == "rest" && r.staff == staff)
         .filter_map(|r| Some(Goal { tick: r.tick? as i64, x: (r.x1 + r.x2) / 2.0, y: (r.y1 + r.y2) / 2.0 })))
 }
+/// where a tempo mark across x takes effect: the tick of the notehead, the rest or the barline nearest it, of any
+/// staff (a barline: its bar's start)
+pub(crate) fn beat_at(lay: &Layout, staves: &[Staff], x: f64) -> Option<i64> {
+    let heads = lay.hits.iter().filter_map(|h| Some((staves.get(h.ev.0)?.ev(h.ev.1).tick, (h.x1 + h.x2) / 2.0)));
+    let rests = lay.marks.iter().filter(|r| r.kind == "rest").filter_map(|r| Some((r.tick? as i64, (r.x1 + r.x2) / 2.0)));
+    let bars = lay.measures.iter().zip(&lay.mticks).map(|(b, t)| (t.0, b.x));
+    nearest_across(heads.chain(rests).chain(bars).map(|(tick, x)| Goal { tick, x, y: 0.0 }), x).map(|g| g.tick)
+}
 /// the note or the rest a marking belongs to: at its tick, the nearest its middle
 pub(crate) fn owner(lay: &Layout, staves: &[Staff], m: &MarkRec) -> Option<Goal> {
     let voice = m.voice.or_else(|| m.ev.and_then(|(si, r)| staves.get(si)?.ev(r).voice)).unwrap_or(1);

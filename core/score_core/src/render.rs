@@ -18,9 +18,12 @@ pub const NV_K: f64 = 4.0 * 72.0 / 25.4;
 pub(crate) const MUSIC_FONT: &str = "Leland";
 pub(crate) const DYN_FONT: &str = "Leland_Text";
 const METRO_FONT: &str = "Leland";
-const TEXT_FONT: &str = "Arial";
-const ITALIC_FONT: &str = "Times_New_Roman";
-fn face_name(f: &str) -> &'static str { if f == ITALIC_FONT { "Times New Roman" } else { "Arial" } }
+/// the score's words (MuseScore's text font, bundled: export.rs's EDWIN), upright, italic and bold alike
+pub const TEXT_FONT: &str = "Edwin";
+/// its cell (Windows ascent plus descent, a text's size as the views take it) per em: a text asked for at px is
+/// drawn at an em of px (its x-height then about Arial's at that size, which it was drawn in)
+pub const TEXT_CELL: f64 = 1.418;
+fn face_name(f: &str) -> &str { f }
 
 const PAPER: [f64; 3] = [1.0, 1.0, 1.0];
 const INK: [f64; 3] = [0.0, 0.0, 0.0];
@@ -41,8 +44,8 @@ pub struct MockFonts;
 /// lines drawn on other threads than the one the fonts can be used on
 pub struct Measured(pub std::collections::HashMap<String, f64>);
 impl Fonts for Measured {
-    fn measure(&self, _face: &str, px: f64, _bold: bool, _italic: bool, s: &str) -> (f64, f64) {
-        (self.0.get(s).copied().unwrap_or(s.len() as f64 * px * 0.5), px)
+    fn measure(&self, face: &str, px: f64, _bold: bool, _italic: bool, s: &str) -> (f64, f64) {
+        (self.0.get(s).copied().unwrap_or(s.len() as f64 * em(face, px) * 0.5), px)
     }
 }
 /// what a page's lines measure (their names, as `names` draws them), with fonts: for Measured
@@ -51,7 +54,7 @@ pub fn names_measured(pg: &Pages, fonts: &dyn Fonts) -> Measured {
     let mut m = std::collections::HashMap::new();
     for n in &pg.names {
         for t in [&n.full, &n.short] {
-            if !m.contains_key(t.as_str()) { m.insert(t.clone(), fonts.measure(face_name(TEXT_FONT), px, false, false, t).0); }
+            if !m.contains_key(t.as_str()) { m.insert(t.clone(), fonts.measure(face_name(TEXT_FONT), px * TEXT_CELL, false, false, t).0); }
         }
     }
     Measured(m)
@@ -69,8 +72,11 @@ pub fn par_map<T: Send>(n: usize, f: &(dyn Fn(usize) -> T + Sync)) -> Vec<T> {
     });
     out.into_iter().flatten().collect()
 }
+/// a text's em at a size (px: its cell), for the stand-ins' widths: the score's text font's cell is TEXT_CELL ems,
+/// the others' taken as one
+fn em(face: &str, px: f64) -> f64 { if face == TEXT_FONT { px / TEXT_CELL } else { px } }
 impl Fonts for MockFonts {
-    fn measure(&self, _face: &str, px: f64, _bold: bool, _italic: bool, s: &str) -> (f64, f64) { (s.len() as f64 * px * 0.5, px) }
+    fn measure(&self, face: &str, px: f64, _bold: bool, _italic: bool, s: &str) -> (f64, f64) { (s.len() as f64 * em(face, px) * 0.5, px) }
 }
 
 fn rnd(v: f64) -> f64 { (v + 0.5).floor() }
@@ -689,10 +695,9 @@ pub fn draw_folded(prims: &[Prim], scored: Option<&Layout>, height: f64, v: &Vie
                 let px = p.size * sp * 1.35;
                 if px < 4.5 { continue } // (too small to read)
                 let px = if sp >= 4.0 { 7f64.max(rnd(px)) } else { rnd(px) };
-                let face = if p.italic { ITALIC_FONT } else { TEXT_FONT };
-                rec.set(if p.italic { INK } else { TEXT }, 1.0);
-                let (_, th) = fonts.measure(face_name(face), px, false, p.italic, "8");
-                rec.text(face, px, false, p.italic, rnd(x_(p.x)), rnd(y_(p.y) - th * 0.8), &p.s);
+                rec.set(if p.italic || p.bold { INK } else { TEXT }, 1.0);
+                let (_, th) = fonts.measure(face_name(TEXT_FONT), px * TEXT_CELL, p.bold, p.italic, "8");
+                rec.text(TEXT_FONT, px * TEXT_CELL, p.bold, p.italic, rnd(x_(p.x)), rnd(y_(p.y) - th * 0.8), &p.s);
             }
         }
     }
@@ -865,7 +870,7 @@ impl Key {
             K::Line => { self.f(p.x1 - dx); self.f(p.y1); self.f(p.x2 - dx); self.f(p.y2); self.f(p.w) }
             K::Strip => { self.xs(&p.a, dx); self.xs(&p.b, dx) }
             K::Paren => { self.f(p.x - dx); self.f(p.yc); self.f(p.h) }
-            K::Text | K::Dyn | K::Metro => { self.s(&p.s); self.f(p.x - dx); self.f(p.y); self.f(p.size) }
+            K::Text | K::Dyn | K::Metro => { self.s(&p.s); self.f(p.x - dx); self.f(p.y); self.f(p.size); self.u(p.italic as u64 | (p.bold as u64) << 1) }
         }
         self.o(p.alpha);
     }
@@ -889,8 +894,8 @@ fn names(lay: &Layout, pg: &Pages, sy: &System, sp: f64, rec: &mut Rec, fonts: &
             None => (0.0, 0.0),
         };
         let text = if sy.full { &n.full } else { &n.short };
-        let (w, h) = fonts.measure(face_name(TEXT_FONT), px, false, false, text);
-        rec.text(TEXT_FONT, px, false, false, (right - w).floor(), ((a.top - da + b.top - db + 4.0) / 2.0 * sp - h / 2.0).floor(), text);
+        let (w, h) = fonts.measure(face_name(TEXT_FONT), px * TEXT_CELL, false, false, text);
+        rec.text(TEXT_FONT, px * TEXT_CELL, false, false, (right - w).floor(), ((a.top - da + b.top - db + 4.0) / 2.0 * sp - h / 2.0).floor(), text);
     }
 }
 
@@ -902,8 +907,8 @@ pub fn decor(pg: &Pages, i: usize, fonts: &dyn Fonts) -> String {
     let px = 10.0 * 4.0; // (10 points)
     rec.set([0.45, 0.45, 0.45], 1.0);
     let s = i.to_string();
-    let (w, _) = fonts.measure(face_name(TEXT_FONT), px, false, false, &s);
-    rec.text(TEXT_FONT, px, false, false, (pg.paper.w * k - w) / 2.0, (pg.paper.h - pg.paper.margin / 2.0) * k, &s);
+    let (w, _) = fonts.measure(face_name(TEXT_FONT), px * TEXT_CELL, false, false, &s);
+    rec.text(TEXT_FONT, px * TEXT_CELL, false, false, (pg.paper.w * k - w) / 2.0, (pg.paper.h - pg.paper.margin / 2.0) * k, &s);
     rec.out
 }
 
@@ -919,9 +924,9 @@ fn credits(pg: &Pages, rec: &mut Rec, fonts: &dyn Fonts) {
         let Some(text) = text else { continue };
         let px = (size * sp + 0.5).floor();
         if px >= 5.0 {
-            let (w, h) = fonts.measure(face_name(ITALIC_FONT), px, *bold, false, text);
+            let (w, h) = fonts.measure(face_name(TEXT_FONT), px * TEXT_CELL, *bold, false, text);
             let x = match *align { "center" => (x1 + x2 - w) / 2.0, "right" => x2 - w, _ => x1 };
-            rec.text(ITALIC_FONT, px, *bold, false, x, y0 + y * sp - h * 0.8, text);
+            rec.text(TEXT_FONT, px * TEXT_CELL, *bold, false, x, y0 + y * sp - h * 0.8, text);
         }
     }
 }
@@ -941,8 +946,8 @@ pub fn export_pages(lay: &Layout, pg: &Pages, fonts: &dyn Fonts) -> Vec<String> 
             let px = 9.0 * 4.0;
             rec.set([0.3, 0.3, 0.3], 1.0);
             let s = page.to_string();
-            let (w, _) = fonts.measure(face_name(TEXT_FONT), px, false, false, &s);
-            rec.text(TEXT_FONT, px, false, false, (pg.paper.w * k - w) / 2.0, (pg.paper.h - pg.paper.margin / 2.0) * k - px, &s);
+            let (w, _) = fonts.measure(face_name(TEXT_FONT), px * TEXT_CELL, false, false, &s);
+            rec.text(TEXT_FONT, px * TEXT_CELL, false, false, (pg.paper.w * k - w) / 2.0, (pg.paper.h - pg.paper.margin / 2.0) * k - px * TEXT_CELL, &s);
         }
         rec.out
     }).collect()

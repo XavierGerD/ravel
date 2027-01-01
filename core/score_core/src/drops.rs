@@ -195,7 +195,7 @@ impl Edits<'_> {
         })
     }
 
-    fn move_mark(&mut self, s: &StaffAt, m: &Held, tick: f64, to: f64) -> Result<(), String> {
+    pub(crate) fn move_mark(&mut self, s: &StaffAt, m: &Held, tick: f64, to: f64) -> Result<(), String> {
         if to == tick || !self.on_takes(s, &[tick, to]) { return Ok(()) }
         let e = self.mark_edit(s, m, s.part_text());
         let name = format!("move {}", m.rec.label.as_deref().unwrap_or(m.rec.kind));
@@ -347,6 +347,7 @@ pub fn release(desk: &mut dyn Desk, frame: &Value) -> Result<V, String> {
         ("slur_pin", Some((m, _))) if yes(1) => d.drop_slur(&p, m).map(|_| true),
         ("hairpin_pin", Some((m, _))) => d.drop_hairpin(&p, m).map(|_| true),
         ("lift_end", _) => { d.lift_end(); Ok(false) }   // (the score is laid out so already)
+        ("tempo_drop", Some((m, _))) => d.tempo_end(m),
         ("gap_end", _) => { d.staff_end(); Ok(false) }
         _ => Ok(false),
     };

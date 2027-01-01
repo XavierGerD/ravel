@@ -31,7 +31,7 @@ fn the_credits() {
     s.idle(3);
     assert_eq!(["title", "subtitle", "composer", "lyricist"].map(|k| s.data(&format!("credit_{k}"))), ["Symphony No. 1", "in C", "J. Doe", "A. Poet"]);
     let ops = s.ops();
-    let of = |t: &str| ops.iter().find(|o| o.text(t) && o.face == "Times New Roman").unwrap_or_else(|| panic!("no {t}"));
+    let of = |t: &str| ops.iter().find(|o| o.text(t) && o.face == "Edwin").unwrap_or_else(|| panic!("no {t}"));
     let (t, sub, comp, lyr) = (of("Symphony No. 1"), of("in C"), of("J. Doe"), of("A. Poet"));
     assert!(t.size > sub.size && sub.size > comp.size && t.y < sub.y && sub.y < comp.y, "the title largest, the subtitle under it, the others under them");
     assert!((comp.y - lyr.y).abs() < 1.0 && lyr.x < t.x && t.x < comp.x, "the lyricist left, the composer right");
@@ -252,7 +252,7 @@ fn bars_of_rest_joined_for_parts() {
     s.idle(2);
     let look = |s: &Session| {
         let ops = s.ops();
-        let mut numbers: Vec<i64> = ops.iter().filter(|o| !o.over && o.is(Kind::Text) && o.face == "Arial").filter_map(|o| o.s.parse().ok()).collect();
+        let mut numbers: Vec<i64> = ops.iter().filter(|o| !o.over && o.is(Kind::Text) && o.face == "Edwin").filter_map(|o| o.s.parse().ok()).collect();
         numbers.sort();
         let bars = ops.iter().filter(|o| !o.over && o.is(Kind::Rect) && (3.0..=6.0).contains(&o.h) && o.w > 30.0).count();
         (numbers, bars)

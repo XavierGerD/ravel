@@ -124,7 +124,7 @@ fn a_tempo_on_a_dotted_beat() {
     let metro = score_core::glyphs::metro_text("q.");
     let drawn: String = glyphs(l, "Leland").into_iter().map(|g| g.0).filter(|g| metro.contains(g.as_str())).collect();
     assert!(drawn.ends_with(&metro), "a dotted quarter, after bar 1's: {drawn:?}");
-    assert!(l.texts("Arial").contains(&"= 60".to_string()), "{:?}", l.texts("Arial"));
+    assert!(l.texts("Edwin").contains(&"= 60".to_string()), "{:?}", l.texts("Edwin"));
     let m = s.h.tempo_marker(s.h.tempo_count().unwrap() - 1).unwrap();
     assert!(near(m.bpm, 90.0), "60 dotted quarters a minute: {m:?}");
 }

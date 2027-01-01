@@ -3,9 +3,10 @@
 #import <CoreText/CoreText.h>
 #include <math.h>
 
-/* A family's font: the extension's own (score_mac/src/fonts.rs) for the music and the icons, else the
-   system's by that name. The caller releases it. */
-CTFontDescriptorRef score_mac_descriptor(NSString *family)
+/* A family's face: the extension's own (score_mac/src/fonts.rs) for the music, the icons and the score's text,
+   that face of it (bold, italic) where it has one, else its regular; else the system's by that name. The caller
+   releases it. */
+CTFontDescriptorRef score_mac_face(NSString *family, BOOL bold, BOOL italic)
 {
     static NSMutableDictionary *own;
     if (!own) {
@@ -17,14 +18,39 @@ CTFontDescriptorRef score_mac_descriptor(NSString *family)
             CTFontDescriptorRef d = CTFontManagerCreateFontDescriptorFromData((__bridge CFDataRef)data);
             if (!d) continue;
             NSString *name = CFBridgingRelease(CTFontDescriptorCopyAttribute(d, kCTFontFamilyNameAttribute));
-            if (name) own[name.lowercaseString] = (__bridge id)d;
+            NSDictionary *traits = CFBridgingRelease(CTFontDescriptorCopyAttribute(d, kCTFontTraitsAttribute));
+            uint32_t t = [traits[(__bridge id)kCTFontSymbolicTrait] unsignedIntValue];
+            NSString *key = [NSString stringWithFormat:@"%@|%d|%d", name.lowercaseString, (t & kCTFontBoldTrait) != 0, (t & kCTFontItalicTrait) != 0];
+            if (name && !own[key]) own[key] = (__bridge id)d;
             CFRelease(d);
         }
     }
-    id d = family ? own[family.lowercaseString] : nil;
+    NSString *low = family.lowercaseString;
+    id d = family ? (own[[NSString stringWithFormat:@"%@|%d|%d", low, bold != NO, italic != NO]] ?: own[[NSString stringWithFormat:@"%@|0|0", low]]) : nil;
     if (d) return (CTFontDescriptorRef)CFBridgingRetain(d);
     return CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)@{
         (__bridge id)kCTFontFamilyNameAttribute: family ?: @"" });
+}
+/* ...its regular face */
+CTFontDescriptorRef score_mac_descriptor(NSString *family) { return score_mac_face(family, NO, NO); }
+
+/* A font's cell (ascent plus descent) and ascent, per point of its size, as a text's size and top are taken:
+   CoreText's; the score's text font's (Edwin) its Windows ones, as the Windows and Linux views take them and
+   REAPER's gfx does (its CoreText cell is 1 em, its Windows one 1.418: the same text otherwise drawn larger here) */
+void score_mac_cell(CTFontRef f, double *cell, double *ascent)
+{
+    double size = CTFontGetSize(f);
+    *ascent = CTFontGetAscent(f) / size;
+    *cell = *ascent + CTFontGetDescent(f) / size;
+    NSString *family = CFBridgingRelease(CTFontCopyFamilyName(f));
+    if (![family isEqualToString:@"Edwin"]) return;
+    NSData *os2 = CFBridgingRelease(CTFontCopyTable(f, kCTFontTableOS2, kCTFontTableOptionNoOptions));
+    double upm = CTFontGetUnitsPerEm(f);
+    if (os2.length < 78 || upm <= 0) return;
+    const uint8_t *b = os2.bytes;
+    double win_ascent = (b[74] << 8 | b[75]) / upm, win_descent = (b[76] << 8 | b[77]) / upm;
+    *ascent = win_ascent;
+    *cell = win_ascent + win_descent;
 }
 
 /* CTLine/CTFont objects are immutable. Cache parsed text, not a bitmap of music. */
@@ -36,11 +62,12 @@ static CTFontRef sv_font(const char *face, double size, BOOL bold, BOOL italic, 
     NSString *key = [NSString stringWithFormat:@"%@|%.9g|%d|%d|%d", family, size, bold, italic, em];
     id cached = [sv_fonts objectForKey:key];
     if (cached) return (__bridge CTFontRef)cached;
-    CTFontDescriptorRef desc = score_mac_descriptor(family);
+    CTFontDescriptorRef desc = score_mac_face(family, bold, italic);
     double px = size;
     if (!em) {
         CTFontRef unit = CTFontCreateWithFontDescriptor(desc, 100, NULL);
-        double ratio = (CTFontGetAscent(unit) + CTFontGetDescent(unit)) / 100;
+        double ratio, ascent;
+        score_mac_cell(unit, &ratio, &ascent);
         CFRelease(unit);
         if (ratio > 0) px /= ratio;
     }
@@ -124,7 +151,9 @@ static void sv_draw(void *context, const ScoreMacCommand *cmd)
             }
             CGContextSaveGState(c);
             CGContextSetTextMatrix(c, CGAffineTransformMakeScale(1, -1));
-            CGContextSetTextPosition(c, v[3], v[4] + (cmd->tag == 4 ? CTFontGetAscent(font) : 0));
+            double cell, ascent;
+            score_mac_cell(font, &cell, &ascent);
+            CGContextSetTextPosition(c, v[3], v[4] + (cmd->tag == 4 ? ascent * CTFontGetSize(font) : 0));
             CTLineDraw((__bridge CTLineRef)cached, c);
             CGContextRestoreGState(c); break;
         }

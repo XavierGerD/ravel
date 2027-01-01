@@ -263,7 +263,7 @@ fn written_and_custom_markings() {
         let (page, g) = group(&m, "Written marking");
         let written: Vec<String> = list(&g["children"]).iter().map(|c| str_of(&c["label"])).collect();
         assert!(page == 2 && !list(&m["pages"]).iter().flat_map(|p| list(p)).any(|g| g["label"] == "Custom marking"));
-        assert_eq!(written, ["Fingering...", "Chord symbol...", "Rehearsal mark...", "Breath mark", "Caesura", "Custom: dolce", "Custom: sempre legato", "Add custom marking..."]);
+        assert_eq!(written, ["Fingering...", "Chord symbol...", "Rehearsal mark...", "Tempo text (Allegro, Andante...)...", "Breath mark", "Caesura", "Custom: dolce", "Custom: sempre legato", "Add custom marking..."]);
         s.keys(&[ESC]);
         let_go(&s);
         s.act("note_menu", json!({ "i": s.find(json!({ "ids": true }))[0]["i"] }));

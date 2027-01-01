@@ -259,8 +259,8 @@ fn the_title_with_the_first_line() {
     let (count, systems) = (num(&pages["count"]) as usize, list(&pages["systems"]));
     let d = drawings(&v.list);
     assert!(systems.len() >= 2 && d.len() == count + systems.len(), "{count} pages and {} lines: {} drawings", systems.len(), d.len());
-    // ("T Times_New_Roman ..." a credit, its text as UTF-8 in hex: "Trio", "for flute", "Anon.")
-    let credits = |d: &[&str]| { let mut c: Vec<String> = d.iter().filter(|l| l.starts_with("T Times_New_Roman ")).map(|l| l.to_string()).collect(); c.sort(); c };
+    // ("T Edwin ..." a credit or another text, its text as UTF-8 in hex: "Trio", "for flute", "Anon.")
+    let credits = |d: &[&str]| { let mut c: Vec<String> = d.iter().filter(|l| l.starts_with("T Edwin ") && ["5472696f", "666f7220666c757465", "416e6f6e2e"].iter().any(|t| l.ends_with(&format!(" {t}")))).map(|l| l.to_string()).collect(); c.sort(); c };
     let on_page = credits(&d[0]);
     assert!(["5472696f", "666f7220666c757465", "416e6f6e2e"].iter().all(|t| on_page.iter().any(|l| l.ends_with(&format!(" {t}")))), "page 1's: {on_page:?}");
     assert_eq!(credits(&d[count]), on_page, "the first line's drawing: page 1's credits, where the page has them");
@@ -275,7 +275,7 @@ fn the_title_with_the_first_line() {
     // (the first shot takes in the credits: the title's baseline in the picture, over the line; "S page scale dx dy ...",
     // "T face size bold italic x y text" in points)
     let shot: Vec<f64> = v.film.lines().find(|l| l.starts_with("S ")).unwrap().split(' ').skip(1).filter_map(|t| t.parse().ok()).collect();
-    let title = d[count].iter().find(|l| l.starts_with("T Times_New_Roman ") && l.ends_with(" 5472696f")).unwrap();
+    let title = d[count].iter().find(|l| l.starts_with("T Edwin ") && l.ends_with(" 5472696f")).unwrap();
     let pt: f64 = title.split(' ').nth(6).unwrap().parse().unwrap();
     let (px, line_px) = (pt * 25.4 / 72.0 * shot[1] + shot[3], (margin + num(&systems[0]["y"]) * space) * shot[1] + shot[3]);
     assert!(px > 0.0 && px < line_px, "the title in the picture, over the line: {px} {line_px} {shot:?}");

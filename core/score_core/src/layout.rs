@@ -303,6 +303,7 @@ pub struct Prim {
     pub y2: f64,
     pub size: f64,
     pub italic: bool,
+    pub bold: bool,
     pub pts: Vec<f64>,
     pub a: Vec<f64>,
     pub b: Vec<f64>,
@@ -346,6 +347,16 @@ pub struct Prim {
 /// a marking's key among those moved up or down by hand (L.mark_key): its kind, tick, name (or label)
 pub fn mark_key(m: &MarkRec) -> String {
     format!("{}:{}:{}", m.kind, m.tick.map_or(0, |t| (t + 0.5).floor() as i64), m.name.as_deref().or(m.label.as_deref()).unwrap_or(""))
+}
+/// ...its key among those moved sideways by hand (kept with the heights: "tempo.x:1920:metro"), how far its start is
+/// from its tick's place
+pub fn x_key(m: &MarkRec) -> String {
+    let k = mark_key(m);
+    format!("{}.x{}", m.kind, &k[m.kind.len()..])
+}
+/// whether a marking goes anywhere across when it's dragged sideways: the tempo marks' row (a tempo mark, a tempo text)
+pub fn free_x(m: &MarkRec) -> bool {
+    m.kind == "tempo" || m.kind == "text" && m.label.as_deref().is_some_and(|l| l.starts_with("tempo:"))
 }
 /// a prim moved down dy spaces (L.shift_y)
 fn shift_y(p: &mut Prim, dy: f64) {
@@ -1172,6 +1183,12 @@ impl<'a> Draw<'a> {
     }
 }
 
+/// how far across by hand a marking of the tempo marks' row was moved (dys: its staff's markings moved by hand, x_key's)
+fn by_hand_x(dys: &HashMap<String, f64>, kind: &'static str, tick: f64, name: &Option<String>) -> Option<f64> {
+    let m = MarkRec { kind, tick: Some(tick), name: name.clone().filter(|_| kind != "text"), label: name.clone(), ..Default::default() };
+    dys.get(&x_key(&m)).copied().filter(|v| *v != 0.0)
+}
+
 /// a tie being drawn: where it starts, its side (1 under the notes, -1 over), the chord it starts
 /// from (its tick, voice)
 #[derive(Clone, Copy)]
@@ -1200,6 +1217,11 @@ fn tie_dir(ev: &Event, k: usize) -> i64 {
     if ev.notes.len() == 1 {
         if ev.stem == Some("up") { 1 } else if ev.stem == Some("down") { -1 } else if n.pos >= 4 { -1 } else { 1 }
     } else if k == ev.notes.len() - 1 { -1 } else if k == 0 { 1 } else if n.pos >= 4 { -1 } else { 1 }
+}
+
+/// a staff's tempo texts (Allegro: its texts of the class "tempo")
+fn tempo_words(st: &Staff) -> impl Iterator<Item = &crate::model::Text> {
+    st.texts.iter().filter(|tx| tx.class.as_deref().or(tx.custom_mark.as_ref().and_then(|m| m.class.as_deref())) == Some("tempo"))
 }
 
 pub(crate) const TEMPO_TEXT: [(&str, &str); 5] = [("rit", "rit."), ("accel", "accel."), ("atempo", "a tempo"), ("rubato", "rubato"),
@@ -1239,7 +1261,8 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
     let tempos = &opts.tempos;
     // (what's written of the repeats, over the tempo marks where there are any)
     let bar_ticks = |m: usize| measures.get(m).map(|m| (m.start as f64, (m.start + m.len) as f64));
-    let tempo_at = |m: usize| bar_ticks(m).is_some_and(|(a, b)| tempos.iter().any(|t| t.tick >= a && t.tick < b));
+    let word_ticks: Vec<f64> = staves.iter().flat_map(|st| tempo_words(st).map(|tx| tx.tick as f64)).collect();
+    let tempo_at = |m: usize| bar_ticks(m).is_some_and(|(a, b)| tempos.iter().map(|t| t.tick).chain(word_ticks.iter().copied()).any(|t| t >= a && t < b));
     let sign_h = |m: usize| if tempo_at(m) { SIGN_OVER_TEMPO } else { SIGN_ROW };
     let signs = opts.repeats.iter().filter(|e| e.1.over()).map(|(&m, s)| (m..m + s.ending.as_ref().map_or(1, |e| e.bars)).map(sign_h).fold(0.0, f64::max)).fold(0.0, f64::max);
     let mut y = 4f64.max(above1 + 2.5).max(if signs > 0.0 { 1.3f64.max(above1 + 1.0) + signs + SIGN_H + 0.6 } else { 0.0 });                 // (tempo marks, fermatas: no room of their own either)
@@ -1486,10 +1509,46 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
     const TEMPO_TEXT_SIZE: f64 = 1.5;
     const TEMPO_TEXT_ADV: f64 = 0.8;
     let tempo_dy = staves.first().map(|s| &s.mark_dy);
-    for tp in tempos {
+    // tempo texts (Allegro): the staves' texts of the class "tempo", in this row, in time with the tempo marks: each
+    // after what's before it, a tempo mark at their beat after them (Allegro q = 120). Drawn only: the tempo is the project's
+    let words: Vec<(usize, &crate::model::Text)> = staves.iter().enumerate().flat_map(|(si, st)| tempo_words(st).map(move |tx| (si, tx))).collect();
+    let mut order: Vec<(f64, bool, usize)> = words.iter().enumerate().map(|(k, w)| (w.1.tick as f64, false, k))
+        .chain(tempos.iter().enumerate().map(|(k, tp)| (tp.tick, true, k))).collect();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let (mut row_end, mut words_end) = (f64::NEG_INFINITY, f64::NEG_INFINITY);   // (the last drawn's end, the last tempo text's)
+    for (_, is_mark, k) in order {
+        if !is_mark {
+            let (si, tx) = words[k];
+            const SIZE: f64 = 1.6;
+            let tick = tx.tick as f64;
+            let label = Some(format!("tempo:{}", tx.text));
+            // (moved across by hand: that far from its tick's place, pushed by nothing)
+            let x = match by_hand_x(&staves[si].mark_dy, "text", tick, &label) {
+                Some(dx) => x_at(&timemap, tick) + dx,
+                None => x_at(&timemap, tick).max(row_end + 0.8),
+            };
+            let yb = tops[0] - 1.3f64.max(above1 + 1.0) - 1.9;
+            let w = (tx.text.chars().count() as f64 * SIZE * 0.5).max(0.8);
+            let n0 = d.prims.len();
+            d.add(Prim { bold: true, ..text_p(tx.text.clone(), x, yb, SIZE, false) });
+            d.mark_by_hand(&staves[si].mark_dy, n0, MarkRec { x1: x - 0.2, y1: yb - 1.6, x2: x + w + 0.2, y2: yb + 0.5, kind: "text",
+                           tick: Some(tick), custom_marks: tx.custom_mark.clone().map(|m| vec![m]), label,
+                           voice: tx.voice, staff: Some(si + 1), ..Default::default() });
+            (words_end, row_end) = (x + w, x + w);
+            tempo_end.insert(tick.to_bits(), words_end);
+            continue
+        }
+        let tp = &tempos[k];
         let kind = tp.kind.as_deref().unwrap_or("metro");
         let mut x = x_at(&timemap, tp.tick);
-        if let Some(&e) = tempo_end.get(&tp.tick.to_bits()) { x = e + 0.8 }
+        let name = Some(kind.to_string());
+        match tempo_dy.and_then(|dys| by_hand_x(dys, "tempo", tp.tick, &name)) {
+            Some(dx) => x += dx,
+            None => {
+                if let Some(&e) = tempo_end.get(&tp.tick.to_bits()) { x = e + 0.8 }
+                x = x.max(words_end + 0.8);
+            }
+        }
         let x0 = x;
         let yb = tops[0] - 1.3f64.max(above1 + 1.0) - 1.9;
         let n0 = d.prims.len();
@@ -1511,12 +1570,13 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
                 x += 0.45;
             }
             let tail = format!("= {num}");
-            d.add(text_p(tail.clone(), x, yb, TEMPO_TEXT_SIZE, false));
+            d.add(Prim { bold: true, ..text_p(tail.clone(), x, yb, TEMPO_TEXT_SIZE, false) });
             x += tail.len() as f64 * TEMPO_TEXT_ADV;
             let m = MarkRec { x1: x0 - 0.2, y1: yb - 2.4, x2: x, y2: yb + 0.6, kind: "tempo", name: Some("metro".into()),
                               tick: Some(tp.tick), q1: tp.qn, staff: Some(1), label: Some("tempo change".into()), ..Default::default() };
             if let Some(dys) = tempo_dy { d.mark_by_hand(dys, n0, m) } else { d.mark(m) }
             tempo_end.insert(tp.tick.to_bits(), x);
+            row_end = x;
         } else if let Some(&(_, s)) = TEMPO_TEXT.iter().find(|p| p.0 == kind) {
             if tp.cont != Some(true) {
                 d.add(text_p(s.into(), x, yb, TEMPO_TEXT_SIZE, true));
@@ -1534,6 +1594,7 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
                               tick: Some(tp.tick), t2: tp.t2, q1: tp.qn, q2: tp.q2, staff: Some(1), label: Some(s.into()), ..Default::default() };
             if let Some(dys) = tempo_dy { d.mark_by_hand(dys, n0, m) } else { d.mark(m) }
             tempo_end.insert(tp.tick.to_bits(), x);
+            row_end = x;
         }
     }
 
@@ -2893,7 +2954,7 @@ fn draw_markings(d: &mut Draw, st: &Staff, si: usize, top: f64, timemap: &[(f64,
 
     let text_width = |s: &str, size: f64| (s.len() as f64 * size * 0.46).max(0.8);
     let is_special_text = |tx: &crate::model::Text| matches!(tx.class.as_deref().or(tx.custom_mark.as_ref().and_then(|m| m.class.as_deref())),
-                                                              Some("fingering" | "chord" | "rehearsal" | "breath" | "caesura"));
+                                                              Some("fingering" | "chord" | "tempo" | "rehearsal" | "breath" | "caesura"));
     let row_for = |rows: &mut Vec<f64>, x: f64, w: f64| -> usize {
         let mut row = 0usize;
         while row < rows.len() && x < rows[row] + 0.6 { row += 1 }
@@ -2903,7 +2964,7 @@ fn draw_markings(d: &mut Draw, st: &Staff, si: usize, top: f64, timemap: &[(f64,
     let (mut chord_rows, mut rehearsal_rows, mut breath_rows, mut caesura_rows) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for tx in &st.texts {
         let Some(class) = tx.class.as_deref().or(tx.custom_mark.as_ref().and_then(|m| m.class.as_deref())) else { continue };
-        if !matches!(class, "fingering" | "chord" | "rehearsal" | "breath" | "caesura") { continue }
+        if !matches!(class, "fingering" | "chord" | "rehearsal" | "breath" | "caesura") { continue }   // (a tempo text: in the tempo marks' row)
         let ev = st.ev(tx.ev);
         let x = ev.x.unwrap_or_else(|| x_of(tx.tick as f64));
         let n0 = d.prims.len();
@@ -3089,7 +3150,8 @@ fn prim_value(p: &Prim, staves: &[Staff]) -> Value {
     match p.k {
         K::Glyph => { put("g", json!(p.g)); put("x", json!(p.x)); put("y", json!(p.y)) }
         K::Rect => { put("x", json!(p.x)); put("y", json!(p.y)); put("w", json!(p.w)); put("h", json!(p.h)) }
-        K::Text => { put("s", json!(p.s)); put("x", json!(p.x)); put("y", json!(p.y)); put("size", json!(p.size)); if p.italic { put("italic", json!(true)) } }
+        K::Text => { put("s", json!(p.s)); put("x", json!(p.x)); put("y", json!(p.y)); put("size", json!(p.size)); if p.italic { put("italic", json!(true)) }
+                     if p.bold { put("bold", json!(true)) } }
         K::Metro | K::Dyn => { put("s", json!(p.s)); put("x", json!(p.x)); put("y", json!(p.y)) }
         K::Line => { put("x1", json!(p.x1)); put("y1", json!(p.y1)); put("x2", json!(p.x2)); put("y2", json!(p.y2)); put("w", json!(p.w)) }
         K::Poly | K::Slur => put("pts", json!(p.pts)),

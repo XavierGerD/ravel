@@ -114,7 +114,7 @@ fn legato_said_in_words() {
     s.keys(&[DELETE]);
     assert_eq!((s.lane(0, 18).len(), s.lane(0, 19).len()), (0, 2), "the pizz. among its dashes: itself alone");
     let l = &word("legato")[0];
-    s.click((l.x + 6.0, l.y + 8.0));
+    s.click((l.x + 6.0, l.base() - 3.0));
     s.keys(&[DELETE]);
     assert_eq!((s.lane(0, 19).len(), word("legato").len(), dashes()), (0, 0, 0), "deleted: its dashes too");
 }
