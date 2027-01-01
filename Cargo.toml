@@ -22,7 +22,7 @@ exclude = ["hosts/reaper/window_spike"]    # (a spike, built on its own)
 # Ravel's version, the one for the whole repository: every crate's (version.workspace = true in each), the packages'
 # (their build scripts read it here) and the release's, whose tag must be v<version> (build.yml). A release bumps it here.
 [workspace.package]
-version = "0.4.1"
+version = "0.5.0"
 
 # The lints every crate takes ([lints] workspace = true in each): set a level here, for all of them at once.
 [workspace.lints.rust]
