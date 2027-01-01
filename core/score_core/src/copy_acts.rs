@@ -52,9 +52,9 @@ fn replaced(part: Option<i64>, shift: i64, voice: Option<i64>) -> Keep {
     Some((0..16 * 128).map(|k| if own.as_ref().is_none_or(|o| o[k] == b'1') && crate::layer::second(k as i64 / 128) == (v == 2) { b'1' } else { b'0' }).collect())
 }
 
-fn many(n: impl TryInto<i64>, what: &str) -> String {
+pub(crate) fn many(n: impl TryInto<i64>, what: &str) -> String {
     let n = n.try_into().unwrap_or(0);
-    format!("{n} {what}{}", if n > 1 { "s" } else { "" })
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 impl Edits<'_> {
@@ -150,14 +150,14 @@ impl Edits<'_> {
     /// Ctrl+C: whether anything was copied; it says what, or what to select
     fn copy(&mut self) -> Result<bool, String> {
         let Some((t, from)) = self.take_selection()? else {
-            self.desk.act().say("Copy: select bars (click a staff between notes) or notes first.");
+            self.desk.act().say("Copy: select bars or notes first.");
             return Ok(false)
         };
         let what = match t.bars { Some(n) => many(n, "bar"), None => many(from.count, "note") };
         let staves = if t.parts.len() > 1 { format!(" on {} staves", t.parts.len()) } else { String::new() };
         let mut a = self.desk.act();
         a.ed.clip = Some(Rc::new(t));
-        a.say(&format!("Copied {what}{staves}. Ctrl+V pastes it over the selected bar, note or rest."));
+        a.say(&format!("Copied {what}{staves}"));
         Ok(true)
     }
 
@@ -166,7 +166,7 @@ impl Edits<'_> {
     fn paste(&mut self) -> Result<bool, String> {
         let mut a = self.desk.act();
         if !a.shown { return Ok(false) }
-        let Some(clip) = a.ed.clip.clone() else { a.say("Paste: copy something first (Ctrl+C)."); return Ok(false) };
+        let Some(clip) = a.ed.clip.clone() else { a.say("Paste: copy something first."); return Ok(false) };
         let rest = a.ed.mark.as_ref().filter(|m| m.kind == "rest").and_then(|m| Some((m.staff?, m.tick?)));
         let at = if let Some(r) = a.passage() {
             Some((r.s1, qn(r.t1), Some(r.m1)))
@@ -197,7 +197,7 @@ impl Edits<'_> {
     /// before stays to be pasted
     fn repeat(&mut self) -> Result<bool, String> {
         let Some((t, from)) = self.take_selection()? else {
-            self.desk.act().say("R repeats the selection: select bars or notes first.");
+            self.desk.act().say("Repeat: select bars or notes first.");
             return Ok(false)
         };
         let bar = self.desk.act().passage().map(|r| r.m2 + 1);

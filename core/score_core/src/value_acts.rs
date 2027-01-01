@@ -144,7 +144,7 @@ impl Edits<'_> {
                 None => d.edit(&takes, &[], |h, env, v2| edits::set_duration(h, env, &takes, ticks, v2)),
             })?;
             if out.cut > 0 {
-                d.desk.act().say("The new value runs into the next item on the track: it's cut where that item starts (REAPER plays nothing past an item's end).")
+                d.desk.act().say("The new value runs into the next item on the track: cut where it starts.")
             }
             Ok(())
         })?;
@@ -169,7 +169,7 @@ impl Edits<'_> {
         let (Some(si), Some(t1), Some(end)) = (r.staff, r.tick, r.bar_end) else { return Ok(()) };
         let (tick, voice) = ((t1 + 0.5).floor() as i64, r.voice.unwrap_or(1));
         if tick + len > end {
-            self.desk.act().say("That value runs past the end of the rest's bar: a rest stays in its bar.");
+            self.desk.act().say("A rest can't run past the end of its bar.");
             return Ok(());
         }
         let Some(s) = self.staff(Some(si)) else { return Ok(()) };

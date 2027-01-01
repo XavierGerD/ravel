@@ -65,7 +65,7 @@ fn key(s: &Session, k: i64) -> (String, Vec<String>, i32) {
 fn strs(v: &[&str]) -> Vec<String> { v.iter().map(|s| s.to_string()).collect() }
 /// what a list of the flute's has: the track's, then its takes'
 fn keeps(s: &Session, k: &str) -> String { std::iter::once(s.track_data(0, k)).chain((0..s.clips(0).len()).map(|i| s.clip_data(0, i, k))).collect() }
-const COPIED_NOTE: &str = "Copied 1 note. Ctrl+V pastes it over the selected bar, note or rest.";
+const COPIED_NOTE: &str = "Copied 1 note";
 
 #[test]
 fn nothing_to_act_on() {
@@ -74,10 +74,10 @@ fn nothing_to_act_on() {
     pick(&s, 0, &[]);
     let got: Vec<(String, Vec<String>)> = [COPY, CUT, PASTE, 'r' as i64].iter().map(|&k| { let (a, b, _) = key(&s, k); (a, b) }).collect();
     let said = |t: &str| (t.to_string(), vec![]);
-    assert_eq!(got, [said("Copy: select bars (click a staff between notes) or notes first."), said("Copy: select bars (click a staff between notes) or notes first."),
-                     said("Paste: copy something first (Ctrl+C)."), said("R repeats the selection: select bars or notes first.")], "each says what to do");
+    assert_eq!(got, [said("Copy: select bars or notes first."), said("Copy: select bars or notes first."),
+                     said("Paste: copy something first."), said("Repeat: select bars or notes first.")], "each says what to do");
     pick(&s, 0, &[(0, 72), (960, 74)]);
-    assert_eq!((key(&s, COPY).0, notes(&s, 0, 0)[..2].to_vec()), ("Copied 2 notes. Ctrl+V pastes it over the selected bar, note or rest.".into(), vec![(0, 72, 0, true), (960, 74, 0, true)]),
+    assert_eq!((key(&s, COPY).0, notes(&s, 0, 0)[..2].to_vec()), ("Copied 2 notes".into(), vec![(0, 72, 0, true), (960, 74, 0, true)]),
                "notes copied: said how many, nothing changed");
     pick(&s, 0, &[]);
     assert_eq!(key(&s, PASTE), ("Paste: select the bar, note or rest to paste at.".into(), vec![], 0), "nowhere to paste them: said");
@@ -89,7 +89,7 @@ fn a_bar_pasted_with_all_it_keeps() {
     let s = session();
     pick(&s, 0, &[]);
     bars(&s, 1, 1, 0, 0);
-    assert_eq!(key(&s, COPY), ("Copied 1 bar. Ctrl+V pastes it over the selected bar, note or rest.".into(), vec![], 0));
+    assert_eq!(key(&s, COPY), ("Copied 1 bar".into(), vec![], 0));
     bars(&s, 1, 1, 2, 2);
     assert_eq!(key(&s, PASTE), (String::new(), strs(&["paste"]), 13), "one step, of the items, the track's and the project's data");
     assert_eq!((notes(&s, 0, 7680), range(&s)), (vec![(7680, 72, 0, true), (8640, 74, 0, true), (9600, 76, 0, true), (10560, 77, 0, true)], vec![1, 1, 2, 2]),
@@ -128,7 +128,7 @@ fn a_grand_staffs_halves() {
                "a bar pasted on the lower staff: its notes there gone, the upper staff's not; above middle C, the upper staff's");
     pick(&s, 0, &[]);
     bars(&s, 2, 3, 0, 1);
-    assert_eq!(key(&s, COPY).0, "Copied 2 bars on 2 staves. Ctrl+V pastes it over the selected bar, note or rest.");
+    assert_eq!(key(&s, COPY).0, "Copied 2 bars on 2 staves");
     bars(&s, 2, 2, 2, 2);
     assert_eq!(key(&s, PASTE).1, ["paste"]);
     assert_eq!((notes(&s, 1, 7680), range(&s)), (vec![(7680, 64, 1, true), (7680, 72, 0, true), (7680, 79, 0, true), (9600, 77, 0, true), (11520, 50, 0, true)], vec![2, 3, 2, 3]),

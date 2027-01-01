@@ -12,6 +12,7 @@ use crate::actions::need;
 use crate::bar_acts::typed;
 use crate::desk::Edits;
 use crate::edits::humanize::{humanize, How, FIELDS};
+use crate::copy_acts::many;
 use crate::edits::quantize::{quantize, Done, REACHES};
 use crate::edits::{self, cc, dynamics, push, retime, split, tracks, Out};
 use crate::editor::SECTION;
@@ -136,7 +137,7 @@ impl Edits<'_> {
             count = r?.cut;
             Ok(())
         })?;
-        self.desk.act().say(&format!("Humanize: {count} note(s) played unevenly. Push to MIDI plays them as written again."));
+        self.desk.act().say(&format!("Humanized {}", many(count, "note")));
         Ok(true)
     }
 
@@ -231,7 +232,7 @@ impl Edits<'_> {
             Ok(())
         })?;
         self.desk.act().say(&if made == 0 { "Split by articulation: its notes are all played the same way.".to_string() } else {
-            format!("Split by articulation: {made} track(s) made below it. They play through its instrument until they have their own.")
+            format!("Split by articulation: {} made", many(made, "track"))
         });
         Ok(made > 0)
     }
@@ -289,13 +290,13 @@ impl Edits<'_> {
 fn said(done: &Done, reach: &str) -> String {
     let far = match done.far {
         0 => String::new(),
-        n if reach == REACHES[0].0 => format!(" {n} off the grid stay as they're played."),
-        n => format!(" {n} further off the grid than {} stay as they're played.", reach.to_lowercase()),
+        n if reach == REACHES[0].0 => format!(". {n} off the grid left as played"),
+        n => format!(". {n} further off than {} left as played", reach.to_lowercase()),
     };
-    let kept = match done.kept { 0 => String::new(), n => format!(" {n} stay where they're written, so that their markings stay on them.") };
+    let kept = match done.kept { 0 => String::new(), n => format!(". {n} kept for their markings") };
     match done.moved {
         0 if done.far + done.kept == 0 => "Quantize score: the notes are on the grid already.".into(),
-        0 => format!("Quantize score: no note written anew.{far}{kept}"),
-        n => format!("Quantize score: {n} note(s) written on the grid. The MIDI plays as before.{far}{kept}"),
+        0 => format!("Quantized no notes{far}{kept}"),
+        n => format!("Quantized {}{far}{kept}", many(n, "note")),
     }
 }

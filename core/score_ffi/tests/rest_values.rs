@@ -34,7 +34,7 @@ fn a_rest_given_a_value() {
     assert_eq!(s.picked(), "rest", "still selected");
     // (a whole: past the bar's end)
     s.palette(1, 1, 1);
-    assert!(s.notice().is_some_and(|t| t.contains("end of the rest's bar")), "said: {:?}", s.notice());
+    assert!(s.notice().is_some_and(|t| t.contains("past the end of its bar")), "said: {:?}", s.notice());
     assert_eq!((s.undo().len(), rests(&s)[0]), (steps + 1, (Q, 3 * Q)), "nothing done");
     // (shorter, by the keys: an 8th, then dotted; what's left cut as ever)
     click_rest(&s, Q);

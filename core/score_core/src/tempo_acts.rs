@@ -183,7 +183,7 @@ impl Edits<'_> {
         let mut count = 0;
         self.guarded(|d| d.undo("recorded timing", |d| { count = d.play_as_recorded(r.q1, r.q2)?; Ok(()) }))?;
         self.desk.act().ed.rubato_now(r.level, true);
-        self.desk.act().say(&format!("{count} note(s) play with your timing and velocities now. Push to MIDI plays them as written again."));
+        self.desk.act().say(&format!("Applied your timing to {}", crate::copy_acts::many(count, "note")));
         Ok(true)
     }
     /// Record rubato: the bars q1 to q2 played now, heard on the first selected staff's track, else on

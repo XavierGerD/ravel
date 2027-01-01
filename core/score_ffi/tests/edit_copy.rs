@@ -149,7 +149,7 @@ fn focus_on_staves() {
     let names = || { let mut v: Vec<String> = s.texts().into_iter().map(|o| o.s).filter(|t| ["Flute", "Harp", "Oboe"].contains(&t.as_str())).collect(); v.sort(); v.dedup(); v };
     let focus = 6;                                            // (Ctrl+F)
     s.keys(&[focus]);
-    assert!(s.texts().iter().any(|o| o.s.contains("first select bars")) && names().len() == 3, "nothing selected: said, nothing hidden");
+    assert!(s.texts().iter().any(|o| o.s.contains("Focus on staves: select bars")) && names().len() == 3, "nothing selected: said, nothing hidden");
     s.click(s.bar_point_at(1, 0.95, 2, 2.0));
     s.keys(&[focus]);
     assert_eq!((names(), s.heads().len()), (vec!["Harp".to_string()], 5), "the harp's, both hands");

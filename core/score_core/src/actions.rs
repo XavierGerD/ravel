@@ -151,10 +151,9 @@ impl Act<'_> {
         match spacing::fit(self.lay, pg, self.ids, &self.gaps()) {
             Ok(f) => {
                 if f.changed { self.write(&spacing::writes_of(&f.map)); self.step("fit systems to page", TRACKS) }
-                if f.overlap { self.say("Fit to page: at least one page has more system height than printable room.") }
+                if f.overlap { self.say("Fit to page: a page has more systems than fit on it.") }
                 else if !f.changed && f.short {
-                    self.say(&format!("Fit to page: nothing to move (a page's only line is spread out once it fills {}% of the page).",
-                                      (spacing::FIT_ALONE * 100.0 + 0.5).floor()))
+                    self.say("Fit to page: nothing to move.")
                 } else if !f.changed { self.say("Fit to page: the pages are filled already.") }
             }
             Err(e) => self.say(&format!("Fit to page failed: {e}")),

@@ -104,7 +104,7 @@ fn the_other_hand_and_a_text_hairpin() {
             "a text crescendo from beat 3: kept as text where it starts, its ramp to the f: {pins} {:?}", lane(&v, 0));
     let steps = v.undo().len();
     hairpin(&v, 1920, 1920, 1, false);
-    assert!(v.undo().len() == steps && v.notice().unwrap_or_default().contains("needs a span"), "a hairpin at a place, no span: nothing written, it says what it needs: {:?}", v.notice());
+    assert!(v.undo().len() == steps && v.notice().unwrap_or_default().contains("drag along the dynamics row"), "a hairpin at a place, no span: nothing written, it says what to do: {:?}", v.notice());
 }
 
 // ---- the editor's way in: a note clicked, then Ctrl+E; a dynamic, Shift+click on another, then H ----

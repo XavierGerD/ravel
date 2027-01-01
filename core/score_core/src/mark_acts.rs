@@ -242,7 +242,7 @@ impl Edits<'_> {
             let notes = d.selected(&takes);
             match d.spot(&takes, &notes)? {
                 Some(at) if at.to <= at.from => {
-                    d.desk.act().say("A hairpin needs a span: drag along the dynamics row from where it starts to where it ends.");
+                    d.desk.act().say("Hairpin: drag along the dynamics row.");
                     Ok(())
                 }
                 Some(at) => d.along(name, at, |h, env, e, v2| {
