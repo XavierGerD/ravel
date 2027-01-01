@@ -6,7 +6,7 @@
 //!   popup), answered the same way.
 //! - what needs no answer (PV.say, a notice, the message where the score would be: no score, an error, the
 //!   font missing, a newer version installed) a toast at the top of the score's room, gone TOAST_SECS after
-//!   it's first shown (by the host's clock: the frame's version call lets it go, `expire`) or when it's
+//!   it's first shown (by the host's clock: the frame's end lets it go, `expire`) or when it's
 //!   clicked; the newest TOASTS of them, one under another. A long message (`long`: its own line breaks, or
 //!   more than LONG characters, too much to read in that time) a card with its OK, as a question is, instead;
 //!   a notice (`toast`: said as something goes on, the keys still its) a toast however long.

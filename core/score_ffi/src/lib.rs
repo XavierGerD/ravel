@@ -1538,12 +1538,11 @@ fn new_editor(s: &mut State) -> c_int {
     s.editor_id = id;
     id
 }
-/// how many times the core changed editor `id`'s state (the script reads it again when it moved;
-/// asked once a frame: a notice whose time is past let go first); the editor the keys go to from now
+/// how many times the core changed editor `id`'s state (the script reads it again when it moved); the editor
+/// the keys go to from now (a toast past its time is let go by the frame's end, frame.rs)
 #[no_mangle]
 pub extern "C" fn ScoreCore_EditorVersion(id: c_int) -> c_int {
-    let now = host().and_then(|h| h.now());           // (a notice's time past: let go, messages.rs)
-    with(0, |s| { s.editor_id = id; let e = s.editor(); e.expire(now); e.version as c_int })
+    with(0, |s| { s.editor_id = id; s.editor().version as c_int })
 }
 /// the state of the editor last named, as a Lua chunk returning { field = value } (a field with
 /// none left out)
