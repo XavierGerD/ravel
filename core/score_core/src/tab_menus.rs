@@ -15,7 +15,6 @@ use crate::formatting;
 use crate::link;
 use crate::{parts, project};
 use crate::ribbon::{TABS, TRANSPORT};
-use crate::track::tonumber;
 
 /// the items the script does itself: Instrument setup (its first frame's mouse), the exports (the pages':
 /// what it knows of the project's file told to export.rs), REAPER's shortcut dialog, the zoom about the window's middle, the window docked,
@@ -36,16 +35,12 @@ pub(crate) fn setting_on(h: &dyn score_host::Host, name: &str) -> Option<bool> {
 pub(crate) fn act_of(item: &str) -> Option<Value> {
     let act = |a: &str| json!({ "act": a });
     let switch = |name: &str| json!({ "act": "switch", "name": name });
-    let numbers = |mode: &str| json!({ "act": "bar_numbers", "mode": mode });
     Some(match item {
         "radial_menu" | "palette" | "follow" => switch(item),
         "diff" => switch("show_diff"),
         "settings" => act("settings"),
-        "focus" | "go_to_bar" | "credits" | "transposed" | "numbers_height"
+        "focus" | "go_to_bar" | "credits" | "transposed"
         | "dictionary" | "humanize" | "quantize" | "make_system" | "make_page" | "page_setup" | "hide_staves" => act(item),
-        "numbers_all" => numbers(""),
-        "numbers_system" => numbers("system"),
-        "numbers_none" => numbers("none"),
         "push" | "pull" => json!({ "act": item, "say": true }),      // (the selected notes, never the whole score at once)
         "optimize" => act("even"),
         "fit_page" => act("fit"),
@@ -117,11 +112,6 @@ fn put_state(a: &Act, given: &Value, tabs: &[&str], subs: bool, state: &mut Valu
             }
             "score" => {
                 f.checked("transposed", kept("written") == b"1");
-                let numbers = kept("bar_numbers");
-                f.checked("numbers_system", numbers == b"system");
-                f.checked("numbers_none", numbers == b"none");
-                f.checked("numbers_all", numbers != b"system" && numbers != b"none");
-                f.grayed("numbers_height", tonumber(&kept("bar_numbers_dy")).map_or(0.0, |n| n.f()) == 0.0);
                 for item in ["export", "export_parts"] { f.grayed(item, !(a.ed.page && a.pages.is_some())) }
             }
             "layout" => {

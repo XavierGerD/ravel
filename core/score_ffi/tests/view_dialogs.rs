@@ -39,6 +39,7 @@ const TEMPO: &str = "Write the beat (q, q., h, h., e or e.: a dot for a dotted n
 const PAGE: &str = "Enter staff size from 3 to 12 mm, and spacing values from 0 to 12 spaces.";
 const KEY_DELETE: i64 = 6579564;
 const KEY_LEFT: i64 = 1818584692;
+const KEY_RIGHT: i64 = 1919379572;
 const KEY_HOME: i64 = 1752132965;
 const KEY_INSERT: i64 = 6909555;
 const KEY_END: i64 = 6647396;
@@ -189,9 +190,9 @@ fn page_setup_s() {
     let page_setup = |s: &Session| s.tab_menu("layout", "Page setup...");
     page_setup(&s);
     let shown: Vec<String> = fields(&s).into_iter().map(|f| f.0).collect();
-    assert!(dialog(&s)["title"] == "Page setup" && shown.len() == 6
+    assert!(dialog(&s)["title"] == "Page setup" && shown.len() == 7
             && ["Staff size (mm, 3 to 12)", "Default staff spacing (0 to 12 spaces)", "Default space between groups (0 to 12 spaces)", "Paper (A4, Letter landscape, 230 x 305...)",
-                "Margins (mm, 3 to 40)", "Cue notes' size (to a note's, 0.2 to 1)"].iter().all(|t| shows(&s, t)), "six fields: {shown:?}");
+                "Margins (mm, 3 to 40)", "Cue notes' size (to a note's, 0.2 to 1)", "Bar numbers"].iter().all(|t| shows(&s, t)), "seven fields: {shown:?}");
     let (mm, gap) = (shown[0].clone(), shown[1].clone());                  // (what it opens with: the stored values)
     s.keys(&[9, 9]);
     typed(&s, "4");
@@ -204,9 +205,9 @@ fn page_setup_s() {
     s.keys(&[9]);
     typed(&s, "15.5");
     s.keys(&[ENTER]);
-    assert!(shown[3..] == ["A4", "12", "0.5"] && papers(&s) == ("279.4".into(), "215.9".into(), "15.5".into()) && dialog(&s).is_null(), "Letter on its side, wider margins: {:?}", papers(&s));
+    assert!(shown[3..6] == ["A4", "12", "0.5"] && papers(&s) == ("279.4".into(), "215.9".into(), "15.5".into()) && dialog(&s).is_null(), "Letter on its side, wider margins: {:?}", papers(&s));
     page_setup(&s);
-    assert_eq!(fields(&s).into_iter().map(|f| f.0).collect::<Vec<_>>()[3..], ["Letter landscape", "15.5", "0.5"], "shown by its name");
+    assert_eq!(fields(&s).into_iter().map(|f| f.0).collect::<Vec<_>>()[3..6], ["Letter landscape", "15.5", "0.5"], "shown by its name");
     s.keys(&[9, 9, 9]);
     typed(&s, "B9");
     s.keys(&[ENTER]);
@@ -218,6 +219,33 @@ fn page_setup_s() {
     assert!(error(&s) == PAGE && s.setting("staff_mm") == mm, "a 2 mm staff: said, nothing changed");
     s.keys(&[ESC]);
     assert!(dialog(&s).is_null());
+}
+
+#[test]
+fn page_setup_s_bar_numbers() {
+    let _one = alone();
+    let s = session();
+    let page_setup = |s: &Session| s.tab_menu("layout", "Page setup...");
+    // (to the slider, the last field, a stop along: OK)
+    let picked = |s: &Session, by: i64| { page_setup(s); s.keys(&[9; 6]); s.keys(&[by]); s.keys(&[ENTER]); };
+    page_setup(&s);
+    assert!(shows(&s, "Bar numbers") && shows(&s, "Every bar") && fields(&s)[6].0 == "0", "a slider, at every bar: {:?}", fields(&s));
+    s.keys(&[ESC]);
+    let n = s.undo().len();
+    picked(&s, KEY_RIGHT);
+    assert!(s.data("bar_numbers") == "system" && dialog(&s).is_null() && s.undo().len() == n + 1, "a line's first bar only: kept with the project, one step");
+    page_setup(&s);
+    assert!(shows(&s, "Start of each line") && fields(&s)[6].0 == "1", "opened at the project's: {:?}", fields(&s));
+    s.keys(&[ESC]);
+    picked(&s, KEY_RIGHT);
+    assert_eq!(s.data("bar_numbers"), "none", "hidden");
+    picked(&s, KEY_RIGHT);
+    assert_eq!(s.data("bar_numbers"), "none", "no stop past the last");
+    s.keys(&[26]);
+    assert_eq!(s.data("bar_numbers"), "system", "undone");
+    picked(&s, KEY_LEFT);
+    picked(&s, KEY_LEFT);
+    assert_eq!(s.data("bar_numbers"), "", "every bar again");
 }
 
 #[test]

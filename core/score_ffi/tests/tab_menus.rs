@@ -16,8 +16,7 @@ fn each_menu_on_a_score() {
     let s = session();
     assert_eq!(menu(&s, "view", 0), "Radial note menu on right-click|!Show note palette|Focus on staves\tCtrl+F|>Score or part|!Score|<Flute|\
         Go to bar...\tCtrl+G||Settings...||Manual (in your browser)");
-    assert_eq!(menu(&s, "score", 0), "Title, subtitle, composer, lyricist...|Instrument setup...|Transposed score|>Bar numbers|!Every bar|\
-        At the start of each line (page mode)|Hidden||#<Back to their usual height|Technique and marking dictionary...||\
+    assert_eq!(menu(&s, "score", 0), "Title, subtitle, composer, lyricist...|Instrument setup...|Transposed score|Technique and marking dictionary...||\
         Import MusicXML...|Export...|Export every part...");
     assert_eq!(menu(&s, "midi", 0), "Differences|Push to MIDI|Pull from MIDI|Humanize...|Quantize score...||#Close every MIDI lane",
                "the MIDI tab's: the score and its MIDI, then the lanes (none open: greyed out)");
@@ -41,9 +40,6 @@ fn what_s_checked_follows_what_s_picked() {
     assert_eq!(s.setting("autostart"), "0", "turned in Settings");
     s.key(ESC);
     assert!(s.st()["settings"].is_null(), "Esc: closed");
-    menu(&s, "score", "Bar numbers>Hidden");
-    let got = menu(&s, "score", 0);
-    assert!(s.data("bar_numbers") == "none" && got.contains("|!Hidden") && got.contains("|Every bar"), "kept with the project, checked: {got}");
     menu(&s, "score", "Transposed score");
     assert!(s.data("written") == "1" && menu(&s, "score", 0).contains("|!Transposed score"));
     menu(&s, "midi", "Differences");
@@ -168,10 +164,6 @@ fn the_ribbon_s_buttons() {
     press(&s, "tab:score", LMB, 0);
     press(&s, "transposed", LMB, 0);
     assert!(s.data("written") == "1" && s.win(|w| w.menu_log.is_empty()), "Transposed score pressed: kept with the project, no menu");
-    let got = press(&s, "bar_numbers", LMB, "Hidden");
-    let under = s.win(|w| w.menu_log.first().map(|m| m.2)).unwrap_or(0) as f64;
-    let b = s.ribbon_boxes().into_iter().find(|b| b["id"] == "bar_numbers").unwrap();
-    assert!(got.starts_with("!Every bar|") && s.data("bar_numbers") == "none" && (under - num(&b["y"]) - num(&b["h"])).abs() < 1.0, "its own menu, just under it: {got} {under} {b}");
     let got = press(&s, "tab:view", RMB, "Show note palette");
     assert!(got.starts_with("Radial note menu") && s.st()["ribbon_tab"] == "score" && s.st()["palette"] == false, "another tab right-clicked: its menu, the tab shown kept: {got}");
     assert!(press(&s, "transposed", RMB, 0).is_empty() && s.data("written") == "1", "a button right-clicked: nothing");
@@ -180,6 +172,10 @@ fn the_ribbon_s_buttons() {
     press(&s, "tab:view", LMB, 0);
     press(&s, "follow", LMB, 0);
     assert!(s.st()["follow"] == false && s.setting("follow") == "0", "Follow: off, saved");
+    let got = press(&s, "part", LMB, 0);
+    let under = s.win(|w| w.menu_log.first().map(|m| m.2)).unwrap_or(0) as f64;
+    let b = s.ribbon_boxes().into_iter().find(|b| b["id"] == "part").unwrap();
+    assert!(got.starts_with("!Score|") && (under - num(&b["y"]) - num(&b["h"])).abs() < 1.0, "a drop-down: its own menu, just under it: {got} {under} {b}");
     s.win(|w| w.w = 420.0);
     s.idle(3);
     let got = press(&s, "more", LMB, 0);

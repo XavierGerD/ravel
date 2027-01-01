@@ -43,6 +43,8 @@ const PAGE_PROBLEM: &str = "Enter staff size from 3 to 12 mm, and spacing values
 const PAPER_PROBLEM: &str = "Write the paper as A4, Letter, A3, Tabloid, Legal or A5, with landscape after it if it lies on its side, or its width and height in mm, e.g. 230 x 305.";
 const MARGIN_PROBLEM: &str = "Enter margins from 3 to 40 mm.";
 const CUE_PROBLEM: &str = "Enter the cue notes' size as a part of a note's, from 0.2 to 1 (0.5: half).";
+/// where the bar numbers are shown (Page setup's slider): as the project keeps it, its stop's name
+const BAR_NUMBERS: [(&str, &str); 3] = [("", "Every bar"), ("system", "Start of each line"), ("none", "Hidden")];
 const TRANSPOSITION_PROBLEM: &str = "Enter a whole number of semitones, + up or - down (a B-flat instrument: 2).";
 
 /// without the white space around it, as Lua's "^%s*(.-)%s*$" has it
@@ -245,15 +247,18 @@ impl Edits<'_> {
     }
 
     /// the staves' height, the room between them, the paper and the cue notes' size, typed: the project's, and the user's
-    /// for new ones
+    /// for new ones; where the bar numbers are shown, picked: the project's
     fn page_setup(&mut self, op: &Value) -> Result<bool, String> {
         let mut a = self.desk.act();
+        let numbers = a.h.project_get_bytes(SECTION, "bar_numbers").unwrap_or_default();
+        let numbers_at = BAR_NUMBERS.iter().position(|m| m.0.as_bytes() == numbers).unwrap_or(0);
         let Some(t) = typed(op) else {
             let g = |v: f64| c_g(v, 6);
             let fields = json!([["Staff size (mm, 3 to 12)", g(a.ed.staff_mm), 80], ["Default staff spacing (0 to 12 spaces)", g(a.ed.default_staff_gap)],
                                 ["Default space between groups (0 to 12 spaces)", g(a.ed.default_group_gap)],
                                 ["Paper (A4, Letter landscape, 230 x 305...)", a.ed.paper().name()], ["Margins (mm, 3 to 40)", g(a.ed.margin)],
-                                ["Cue notes' size (to a note's, 0.2 to 1)", g(a.ed.cue_scale)]]);
+                                ["Cue notes' size (to a note's, 0.2 to 1)", g(a.ed.cue_scale)],
+                                ["Bar numbers", numbers_at.to_string(), 0, BAR_NUMBERS.map(|m| m.1)]]);
             return self.ask(json!({ "act": "page_setup", "facts": {}, "title": "Page setup", "fields": fields }))
         };
         let within = |k: usize, lo: f64| tonumber(field(&t, k).as_bytes()).filter(|n| (lo..=12.0).contains(&n.f()));
@@ -270,6 +275,9 @@ impl Edits<'_> {
             a.h.setting_set(SECTION, key, &v);
             a.write_one(key, v.as_bytes());
         }
+        // (the bar numbers: left as they are where no stop is given)
+        let picked = field(&t, 6).parse::<usize>().ok().filter(|&k| k < BAR_NUMBERS.len()).unwrap_or(numbers_at);
+        if picked != numbers_at { a.write_one("bar_numbers", BAR_NUMBERS[picked].0.as_bytes()) }
         Ok(true)
     }
     /// the page's settings as the project keeps them, else the user's: when the editor opens (seed: the
