@@ -106,6 +106,22 @@ fn a_rest_in_one_voice_leaves_the_others_notes() {
 }
 
 #[test]
+fn a_rest_in_a_voice_with_nothing_yet() {
+    let _one = alone();
+    let s = session();
+    pick(&s, 0, &[960]);
+    entered(&s, "input", json!({}));
+    s.set("voice", json!(2));
+    s.set("caret", json!(3840));
+    assert_eq!(entered(&s, "rest", json!({})), did(true, &["rest"], Some(4800), Some(1), Some(4800)));
+    assert_eq!(midi(&s, 0, 3840, 7680), [(3840, 5760, 79, 0)], "voice 1's note kept");
+    let two: Vec<(i64, i64)> = s.marks_of("rest").iter().filter(|m| m["staff"] == 1 && m["voice"] == 2)
+        .map(|m| (m["tick"].as_f64().unwrap() as i64, m["t2"].as_f64().unwrap() as i64)).collect();
+    assert_eq!(two.first(), Some(&(3840, 4800)), "a quarter rest in voice 2, which had no notes or rests: {two:?}");
+    assert!(two.iter().all(|r| r.0 >= 3840 && r.1 <= 7680), "...voice 2 in that bar alone: {two:?}");
+}
+
+#[test]
 fn a_click_joins_the_chord_and_whats_heard() {
     let _one = alone();
     let s = session();

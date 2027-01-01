@@ -1349,10 +1349,12 @@ fn add_cue(staff: &mut Staff, input: &VoiceIn<'_>, cue: &InCue, k: usize, measur
     }
 }
 
-/// a staff, with a second voice when some of its notes are in voice 2
+/// a staff, with a second voice when some of its notes are in voice 2, or of its rests (entered there, given a
+/// value: a voice 2 of rests alone in a bar with none of its notes)
 fn build_voices(input: VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: Option<&Piece>) -> Staff {
     let (v2, v1): (Vec<&InNote>, Vec<&InNote>) = input.notes.iter().copied().partition(|n| n.voice == Some(2) && !truthy(&n.grace));
-    if v2.is_empty() { return build_voice(&VoiceIn { voice: 1, ..input }, measures, grid, piece_sel) }
+    let rests2 = rest_values(&input.mark_dy, 2);
+    if v2.is_empty() && rests2.is_empty() { return build_voice(&VoiceIn { voice: 1, ..input }, measures, grid, piece_sel) }
     let mut staff = build_voice(&VoiceIn { notes: v1, voice_stem: Some("up"), voice: 1, ..input.clone() }, measures, grid, piece_sel);
     let v2_cc = input.cc.and_then(|c| c.v2.as_deref());
     let other = build_voice(&VoiceIn { notes: v2, voice_stem: Some("down"), voice: 2, gid_base: 10000, cc: v2_cc, pedals: Some(false), ..input.clone() },
@@ -1384,7 +1386,9 @@ fn build_voices(input: VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: 
         lim
     };
     for (mi, om) in other.measures.iter().enumerate() {
-        if !om.events.iter().any(|e| e.chord) { continue }
+        let m = &measures[mi];
+        let rested = rests2.iter().any(|&(t, _)| t >= m.start && t < m.start + m.len);
+        if !rested && !om.events.iter().any(|e| e.chord) { continue }
         let mm = &mut staff.measures[mi];
         for i in 0..mm.events.len() {
             if !mm.events[i].chord {
@@ -1931,10 +1935,11 @@ mod tests {
             name: "Violin".into(), notes: vec![InNote { s: 0, e: TPQ, p: 67, ..Default::default() }],
             info: Some(InInfo { mark_dy: Some(dy.iter().map(|(k, v)| (k.to_string(), *v)).collect()), ..Default::default() }), ..Default::default()
         };
-        let rests = |dy: &[(&str, f64)], mi: usize| -> Vec<(i64, i64, i64, bool)> {
-            build(&[input(dy)], &measures, &Opts::default())[0].measures[mi].events.iter().filter(|e| !e.chord)
+        let voice_rests = |dy: &[(&str, f64)], mi: usize, v2: bool| -> Vec<(i64, i64, i64, bool)> {
+            build(&[input(dy)], &measures, &Opts::default())[0].measures[mi].events.iter().filter(|e| !e.chord && (e.voice == Some(2)) == v2)
                 .map(|e| (e.tick, e.dur, e.dots, e.whole_rest)).collect()
         };
+        let rests = |dy: &[(&str, f64)], mi: usize| voice_rests(dy, mi, false);
         assert_eq!(rests(&[], 0), [(960, 960, 0, false), (1920, 1920, 0, false)], "as ever: a quarter, a half");
         assert_eq!(rests(&[("restv:1920:1", 960.0)], 0), [(960, 960, 0, false), (1920, 960, 0, false), (2880, 960, 0, false)],
                    "the half given a quarter: two quarters");
@@ -1942,6 +1947,9 @@ mod tests {
                    "a dotted quarter from the second beat, the rest cut as ever after it");
         assert_eq!(rests(&[("restv:960:2", 1440.0), ("restv:960:1", 7.0), ("restv:2880:1", 1920.0)], 0), [(960, 960, 0, false), (1920, 1920, 0, false)],
                    "another voice's, no value's, one past the rest: as ever");
+        assert_eq!(voice_rests(&[("restv:960:2", 1440.0)], 0, true), [(0, 960, 0, false), (960, 1440, 1, false), (2400, 480, 0, false), (2880, 960, 0, false)],
+                   "voice 2's, with no notes of its own: voice 2 there, of rests alone");
+        assert_eq!(voice_rests(&[("restv:960:2", 1440.0)], 1, true), [], "...in that bar alone");
         assert_eq!(rests(&[("restv:3840:1", 1920.0)], 1), [(3840, 1920, 0, false), (5760, 1920, 0, false)], "a bar's rest given a half: two");
         assert_eq!(rests(&[("restv:3840:1", 3840.0)], 1), [(0, 3840, 0, true)], "given the bar: its rest");
         assert_eq!(rest_value_of(&rest_value_key(960, 2)), Some((960, 2)));
