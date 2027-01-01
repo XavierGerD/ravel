@@ -40,6 +40,7 @@ fn attributes(key: i32, clefs: &[(&str, i32)], more: &str, time: &str, divisions
 }
 const THREE: &str = "<time><beats>3</beats><beat-type>4</beat-type></time>";
 const FOUR: &str = "<time><beats>4</beats><beat-type>4</beat-type></time>";
+const COMMON: &str = "<time symbol=\"common\"><beats>4</beats><beat-type>4</beat-type></time>";
 fn backup(d: i32) -> String { format!("<backup><duration>{d}</duration></backup>") }
 
 /// a pickup beat, then four bars of 3/4 (the third repeated twice, the last in 2/4 after a rit.)
@@ -129,7 +130,7 @@ fn third(step: &str, alter: bool, k: &str) -> String {
 }
 fn viola_bars() -> Vec<String> {
     vec![
-        attributes(-3, &[("C", 3)], "", FOUR, 12) + &third("C", false, "start") + &third("D", false, "") + &third("E", true, "stop")
+        attributes(-3, &[("C", 3)], "", COMMON, 12) + &third("C", false, "start") + &third("D", false, "") + &third("E", true, "stop")
             + &dir("<words>cresc.</words>") + &dir("<dashes type=\"start\" number=\"2\"/>")
             + &marked("G4", 24, "half", "<ornaments><tremolo type=\"single\">2</tremolo></ornaments>") + &dir("<dashes type=\"stop\" number=\"2\"/>"),
         "<barline location=\"left\"><ending number=\"1\" type=\"start\"/></barline>".to_string() + &dir("<dynamics><f/></dynamics>") + &dir("<words>col legno</words>")
@@ -147,7 +148,7 @@ fn viola_bars() -> Vec<String> {
 fn harp_bars() -> Vec<String> {
     let whole = |p: &str, staff: i32, voice: i32, notations: &str| note_full(Some(p), 4, "whole", "", notations, Some(staff), voice, false, "");
     vec![
-        attributes(-3, &[("G", 2), ("F", 4)], "", FOUR, 1) + &direction("<dynamics><mp/></dynamics>", "", Some(1))
+        attributes(-3, &[("G", 2), ("F", 4)], "", COMMON, 1) + &direction("<dynamics><mp/></dynamics>", "", Some(1))
             + &whole("G4", 1, 1, "<slur type=\"start\"/><arpeggiate/>") + &backup(4) + &whole("C3", 2, 5, ""),
         "<barline location=\"left\"><ending number=\"1\" type=\"start\"/></barline>".to_string() + &whole("Ab4", 1, 1, "<slur type=\"stop\"/>") + &backup(4) + &whole("C3", 2, 5, "")
             + "<barline location=\"right\"><ending number=\"1\" type=\"stop\"/><repeat direction=\"backward\"/></barline>",
@@ -380,8 +381,9 @@ fn what_the_editor_doesnt_have() {
     let lanes: Vec<&str> = kept(&va.take, "lanes").split_whitespace().filter(|e| e.starts_with("102:") || e.starts_with("18:")).collect();
     assert_eq!(lanes, ["102:0:1919:2:0", "18:0:3839:15:0", "102:0:3839:0:0", "18:0:7679:0:0"], "two strokes of tremolo, col legno to arco, on its lanes");
     assert!(kept(&va.take, "clefs") == "7680:treble;" && kept(&va.take, "ottava") == "5760:7680:1;" && !kept(&va.track, "pins_text").is_empty(), "a clef change, 8va, cresc. as text: {va:?}");
-    assert_eq!(["repeats", "keys", "unmeasured"].map(|k| pr(&s, k)), ["1:end2,ending1*1;2:fine,ending2*1;3:dc al fine;", "0:-3;2:1", "12.000000:5.000000:5/4;"].map(String::from),
-               "the endings, Fine, D.C. al Fine, a change of key, a cadenza's bar unmeasured");
+    assert_eq!(["repeats", "keys", "unmeasured", "time_symbols"].map(|k| pr(&s, k)),
+               ["1:end2,ending1*1;2:fine,ending2*1;3:dc al fine;", "0:-3;2:1", "12.000000:5.000000:5/4;", "0.000000:common;"].map(String::from),
+               "the endings, Fine, D.C. al Fine, a change of key, a cadenza's bar unmeasured, common time");
     let (ok, b) = again(&s, &dir, "Again2");
     if let Err(e) = ok { panic!("there and back: the same\n{e}") }
     drop(b);

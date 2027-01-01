@@ -17,6 +17,7 @@ use crate::edits::tempo;
 use crate::project;
 use crate::query;
 use crate::theory::TPQ;
+use crate::time_symbols::{self, Sym};
 use crate::track::Num;
 use crate::writes;
 
@@ -107,17 +108,26 @@ impl Edits<'_> {
     }
 
     /// a time signature from a bar on, the tempo as it was
-    pub(crate) fn time_signature(&mut self, bar: i32, num: i32, den: i32) -> Result<bool, String> {
-        self.guarded(|d| d.on_tempo_map(&format!("time signature {num}/{den}"), &mut |h| tempo::set_time_signature(h, bar, num, den)))?;
+    /// (drawn as C or ¢ where `sym` is one and the time signature its own: time_symbols.rs)
+    pub(crate) fn time_signature(&mut self, bar: i32, num: i32, den: i32, sym: Option<Sym>) -> Result<bool, String> {
+        let sym = sym.filter(|s| s.sig() == (num as i64, den as i64));
+        let name = match sym { Some(Sym::Common) => "common time".to_string(), Some(Sym::Cut) => "cut time".to_string(), None => format!("time signature {num}/{den}") };
+        let kept = time_symbols::set(self.desk.act().h, bar as i64, num as i64, den as i64, sym);
+        self.guarded(|d| d.on_tempo_map_with(&name, &mut |d| {
+            if let Some(k) = &kept { d.desk.act().write_one(time_symbols::KEY, k.as_bytes()) }
+            Ok(())
+        }, &mut |h| tempo::set_time_signature(h, bar, num, den)))?;
         Ok(true)
     }
-    /// ...the one given (num, den), else typed
+    /// ...the one given (num, den; sym "common" or "cut": drawn as C or ¢), else typed
     fn time_act(&mut self, op: &Value) -> Result<bool, String> {
         let bar = need(op, "m")?;
-        if let Some((num, den)) = int(op, "num").zip(int(op, "den")) { return self.time_signature(bar as i32, num as i32, den as i32) }
+        let sym = op.get("sym").and_then(Value::as_str).and_then(Sym::of);
+        if let Some((num, den)) = int(op, "num").zip(int(op, "den")) { return self.time_signature(bar as i32, num as i32, den as i32, sym) }
+        if let Some(s) = sym { let (num, den) = s.sig(); return self.time_signature(bar as i32, num as i32, den as i32, Some(s)) }
         let Some(t) = typed(op) else { let d = bars::time_dialog(self.desk.act().h, bar)?; return self.ask(d) };
-        match bars::time_input(t.first().unwrap_or(&"").as_bytes()) {
-            Some((num, den)) => self.time_signature(bar as i32, num as i32, den as i32),
+        match bars::time_typed(t.first().unwrap_or(&"").as_bytes()) {
+            Some((num, den, sym)) => self.time_signature(bar as i32, num as i32, den as i32, sym),
             None => self.problem(bars::TIME_PROBLEM),
         }
     }

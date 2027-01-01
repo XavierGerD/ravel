@@ -19,11 +19,11 @@ use crate::actions::Act;
 use crate::desk::{Desk, Edits};
 use crate::project::{self, text, Writes};
 use crate::track::Num;
-use crate::{moved_marks, parts, repeats, unmeasured};
+use crate::{moved_marks, parts, repeats, time_symbols, unmeasured};
 
 pub const KEY: &str = "bar_places";
 /// the project's settings kept by bar, or by a bar's place
-const BY_BAR: [&str; 10] = ["hidden_marks", "repeats", "keys", "breaks", "bar_widths", "note_space", "line_gaps", "hide_staves", "unmeasured", parts::LAYOUTS];
+const BY_BAR: [&str; 11] = ["hidden_marks", "repeats", "keys", "breaks", "bar_widths", "note_space", "line_gaps", "hide_staves", "unmeasured", time_symbols::KEY, parts::LAYOUTS];
 /// how near two places are the same (quarter notes)
 pub(crate) const NEAR: f64 = 2e-3;
 /// the moves remembered, the bars looked at
@@ -256,6 +256,7 @@ pub fn writes(h: &dyn Host, c: &Change) -> Writes {
     out.push(("keys".into(), keys.iter().map(|(m, f)| format!("{m}:{}", project::lua_tostring(*f))).collect::<Vec<_>>().join(";").into_bytes()));
     out.push((repeats::KEY.into(), repeats::write(&repeats::shifted(&repeats::of(h), &|m| c.bar(m as i64).and_then(|m| usize::try_from(m).ok()))).into_bytes()));
     out.push((unmeasured::KEY.into(), unmeasured::shifted(&text(h, unmeasured::KEY), &|q| c.place(q)).into_bytes()));
+    out.push((time_symbols::KEY.into(), time_symbols::shifted(&text(h, time_symbols::KEY), &|q| c.place(q)).into_bytes()));
     out.push(("hidden_marks".into(), moved_marks::hidden(h, c)));
     out.extend(view(h, c));
     out.extend(parts::others(h, &|h| view(h, c)));
@@ -433,7 +434,7 @@ mod tests {
     #[test]
     fn what_is_kept_by_bar_moves() {
         let f = Fake(HashMap::from([("repeats", "1:start;4:end2;6:ending1*3;"), ("keys", "0:1;5:2;6:-1;9:3"), ("breaks", "3:line 4:hold 5:page"), ("line_gaps", "4:line=2;5:{g}:1=3;"),
-            ("hide_staves", "2 5:{g}:1"), ("bar_widths", "8:1.5;20:2"), ("note_space", "9:1;21.5:-0.5"), ("unmeasured", "20:8:4/4,4/4;"), ("hidden_marks", "dyn|a|b|19200|{a}:0\nslur||3840|{a}:0\nx"), ("part_layouts", "{\"{a}\":{\"breaks\":\"7:line\"}}")]));
+            ("hide_staves", "2 5:{g}:1"), ("bar_widths", "8:1.5;20:2"), ("note_space", "9:1;21.5:-0.5"), ("unmeasured", "20:8:4/4,4/4;"), ("time_symbols", "0:common;20:cut;"), ("hidden_marks", "dyn|a|b|19200|{a}:0\nslur||3840|{a}:0\nx"), ("part_layouts", "{\"{a}\":{\"breaks\":\"7:line\"}}")]));
         let of = |c: Change| writes(&f, &c).into_iter().map(|(k, v)| (k, String::from_utf8(v).unwrap())).collect::<HashMap<_, _>>();
         // two bars put in before bar 6 (5, from 0)
         let w = of(Change { q: 20.0, d: 8.0, from: 5, by: 2, last: 12 });
@@ -444,12 +445,13 @@ mod tests {
         assert_eq!(is("hidden_marks"), Some("dyn|a|b|26880|{a}:0\nslur||3840|{a}:0\nx"));
         assert_eq!(is("note_space"), Some("9:1;29.5:-0.5"), "the room before notes with them");
         assert_eq!(is("unmeasured"), Some("28.000000:8.000000:4/4,4/4;"));
+        assert_eq!(is("time_symbols"), Some("0.000000:common;28.000000:cut;"), "C and ¢ with their bars");
         // (put in an ending: it goes on over them)
         assert_eq!(of(Change { q: 28.0, d: 4.0, from: 7, by: 1, last: 12 })["repeats"], "1:start;4:end2;6:ending1*4;");
         // bars 5 to 7 taken out (4 to 6): theirs gone, but the key the bars after them are in; the ending the bars left of it
         let w = of(Change { q: 16.0, d: -12.0, from: 7, by: -3, last: 12 });
         assert_eq!((&w["repeats"][..], &w["keys"][..], &w["breaks"][..], &w["bar_widths"][..]), ("1:start;4:ending1*2;", "0:1;4:-1;6:3", "3:line", "8:1.5"));
-        assert_eq!((&w["unmeasured"][..], &w["hide_staves"][..], &w["note_space"][..]), ("", "2", "9:1"));
+        assert_eq!((&w["unmeasured"][..], &w["hide_staves"][..], &w["note_space"][..], &w["time_symbols"][..]), ("", "2", "9:1", "0.000000:common;"));
         // (nothing after them: no key change there)
         assert_eq!(of(Change { q: 16.0, d: -32.0, from: 12, by: -8, last: 12 })["keys"], "0:1");
     }

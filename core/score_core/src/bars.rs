@@ -12,6 +12,7 @@ use crate::model::compound;
 use crate::project::{self, num_eq};
 use crate::tempo::tempo_marks;
 use crate::theory::{key_name, TPQ};
+use crate::time_symbols::{self, Sym};
 use crate::track::{tonumber, Num};
 
 /// the time signatures the menu offers (METERS)
@@ -73,11 +74,16 @@ pub fn a_tempo(h: &dyn Host, stop: Option<f64>, q: f64) -> Result<Option<f64>, S
     Ok(back)
 }
 
-/// the time signatures for bar m (0-based), the one there checked, and one typed
+/// the time signatures for bar m (0-based), the one there checked, common and cut time, and one typed
 pub fn times(h: &dyn Host, m: i64) -> Result<Vec<Item>, String> {
     let (_, num, den) = measure(h, m)?;
+    let sym = time_symbols::at(h, m);
     let mut out: Vec<Item> = METERS.iter()
-        .map(|&(a, b)| Item::act(format!("{a}/{b}"), "time_signature", json!({ "m": m, "num": a, "den": b })).when((a, b) == (num, den))).collect();
+        .map(|&(a, b)| Item::act(format!("{a}/{b}"), "time_signature", json!({ "m": m, "num": a, "den": b })).when((a, b) == (num, den) && sym.is_none())).collect();
+    for (s, label) in [(Sym::Common, "Common time (C)"), (Sym::Cut, "Cut time (alla breve)")] {
+        let (a, b) = s.sig();
+        out.push(Item::act(label, "time_signature", json!({ "m": m, "num": a, "den": b, "sym": s.name() })).when(sym == Some(s)));
+    }
     out.push(Item::act("Other...", "time_signature", json!({ "m": m })));
     Ok(out)
 }
@@ -107,10 +113,19 @@ fn dialog(act: &str, bar: i64, title: &str, fields: Value) -> Value { json!({ "a
 /// the time signature typed for bar m: the one in force
 pub fn time_dialog(h: &dyn Host, m: i64) -> Result<Value, String> {
     let (_, num, den) = measure(h, m)?;
-    Ok(dialog("time_signature", m, "Time signature", json!([["Time signature (e.g. 7/8)", format!("{num}/{den}"), 40]])))
+    let now = time_symbols::at(h, m).map_or_else(|| format!("{num}/{den}"), |s| s.typed().to_string());
+    Ok(dialog("time_signature", m, "Time signature", json!([["Time signature (e.g. 7/8, C or C|)", now, 40]])))
 }
 /// what's wrong with a time signature typed
-pub const TIME_PROBLEM: &str = "Write the time signature as two numbers, e.g. 7/8 (the lower one 1, 2, 4, 8, 16 or 32).";
+pub const TIME_PROBLEM: &str = "Write the time signature as two numbers, e.g. 7/8 (the lower one 1, 2, 4, 8, 16 or 32), or C for common time and C| for cut time.";
+
+/// a time signature typed: two numbers (time_input), or C (common time) or C| or ¢ (cut time), either case
+pub fn time_typed(csv: &[u8]) -> Option<(i64, i64, Option<Sym>)> {
+    let t = String::from_utf8_lossy(csv);
+    let sym = match t.trim().to_ascii_uppercase().as_str() { "C" => Some(Sym::Common), "C|" | "¢" => Some(Sym::Cut), _ => None };
+    if let Some(s) = sym { let (n, d) = s.sig(); return Some((n, d, Some(s))) }
+    time_input(csv).map(|(n, d)| (n, d, None))
+}
 
 /// other_time_signature's reading of what's typed: "^%s*(%d+)%s*/%s*(%d+)%s*$", 1..64 over 1, 2,
 /// 4, 8, 16 or 32; None otherwise
@@ -283,8 +298,9 @@ mod tests {
     #[test]
     fn items_and_their_acts() {
         let (text, acts) = crate::menus::shown(&bar_items(&Map, 2).unwrap());
-        assert!(text.starts_with(">Time signature at bar 3|2/4|3/4|!4/4|") && text.contains("|<Other...|Tempo at bar 3...|>Key signature at bar 3|"), "{text}");
+        assert!(text.starts_with(">Time signature at bar 3|2/4|3/4|!4/4|") && text.contains("|12/8|Common time (C)|Cut time (alla breve)|<Other...|Tempo at bar 3...|>Key signature at bar 3|"), "{text}");
         for act in [json!({ "act": "time_signature", "m": 2, "num": 7, "den": 8 }), json!({ "act": "time_signature", "m": 2 }), json!({ "act": "tempo", "m": 2 }),
+                    json!({ "act": "time_signature", "m": 2, "num": 2, "den": 2, "sym": "cut" }),
                     json!({ "act": "key", "m": 2, "fifths": -3 }), json!({ "act": "ottava", "dir": -1 })] { assert!(acts.contains(&act), "{act} in {acts:?}") }
     }
 
@@ -298,6 +314,10 @@ mod tests {
         assert_eq!(time_input(b"7/8x"), None);
         assert_eq!(time_input(b"7"), None);
         assert_eq!(time_input(b"99999999999999999999/4"), None);
+        // (common and cut time)
+        assert_eq!(time_typed(b" c "), Some((4, 4, Some(Sym::Common))));
+        assert_eq!([time_typed(b"C|"), time_typed("¢".as_bytes())], [Some((2, 2, Some(Sym::Cut))); 2]);
+        assert_eq!((time_typed(b"2/2"), time_typed(b"CC")), (Some((2, 2, None)), None));
     }
 
     #[test]

@@ -16,7 +16,8 @@ use crate::theory::{self, TPQ};
 use crate::track::Num;
 use crate::undo::TRACKS;
 use crate::project::lua_tostring;
-use crate::{project, repeats, unmeasured, writes, xml};
+use crate::model::Measure;
+use crate::{project, repeats, time_symbols, unmeasured, writes, xml};
 
 /// a file's name without its folder
 fn name_of(path: &str) -> &str { path.rsplit(['/', '\\']).next().unwrap_or(path) }
@@ -163,6 +164,9 @@ impl Edits<'_> {
         a.write_one(repeats::KEY, repeats::write(&score.repeats).as_bytes());
         let free: Vec<_> = score.bars.iter().filter(|b| b.free).map(|b| unmeasured::Bar { start: qn(b.start), len: qn(b.len), sigs: vec![(b.num, b.den)] }).collect();
         a.write_one(unmeasured::KEY, unmeasured::write(&free).as_bytes());
+        let bars: Vec<Measure> = score.bars.iter().map(|b| Measure { start: b.start, len: b.len, num: b.num, den: b.den }).collect();
+        let syms: Vec<_> = score.bars.iter().map(|b| b.sym.filter(|_| !b.free)).collect();
+        a.write_one(time_symbols::KEY, time_symbols::write(&time_symbols::entries(&bars, &syms)).as_bytes());
         // (the staves' height and the paper, where the file gives them)
         let page = score.paper.map(|p| [("paper_w", p.w), ("paper_h", p.h), ("margin", p.margin)]);
         for (key, v) in score.staff_mm.map(|v| ("staff_mm", v)).into_iter().chain(page.into_iter().flatten()) {

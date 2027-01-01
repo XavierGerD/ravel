@@ -229,11 +229,13 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
             ed.staff_extents.entry(extent_key(name, Some(part))).or_insert(*e);
         }
     }
+    let unmeasured = crate::unmeasured::among(h, &rd.measures);
     let mut lopts = layout::Opts {
         tempos: rd.tempos.clone(),
         spacing: 1.0,
         multirest: rd.multirest,
-        unmeasured: crate::unmeasured::among(h, &rd.measures),
+        time_syms: crate::time_symbols::among(h, &rd.measures, &unmeasured),
+        unmeasured,
         default_staff_gap: Some(ed.default_staff_gap),
         folder_gap: Some(ed.default_group_gap),
         cue_scale: Some(ed.cue_scale),
