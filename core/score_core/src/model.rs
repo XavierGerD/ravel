@@ -507,6 +507,28 @@ const VALUES: [(i64, i64); 17] = [
     (7 * TPQ / 8, 2), (3 * TPQ / 4, 1), (TPQ / 2, 0), (7 * TPQ / 16, 2), (3 * TPQ / 8, 1), (TPQ / 4, 0),
     (7 * TPQ / 32, 2), (3 * TPQ / 16, 1), (TPQ / 8, 0), (TPQ / 16, 0),
 ];
+/// a length that is one value: its undotted base and its dots (none: it isn't one)
+pub(crate) fn value_of(len: i64) -> Option<(i64, i64)> {
+    VALUES.iter().find(|v| v.0 == len).map(|&(d, dots)| (base_duration(d, dots), dots))
+}
+/// the key a rest given a value by hand is kept under with its staff's markings moved by hand (marks_dy), its
+/// length in ticks its number: where it starts, its voice
+pub fn rest_value_key(tick: i64, voice: i64) -> String { format!("restv:{tick}:{voice}") }
+/// ...read back: its tick and voice
+pub(crate) fn rest_value_of(key: &str) -> Option<(i64, i64)> {
+    let mut f = key.strip_prefix("restv:")?.split(':');
+    let (t, v) = (f.next()?.parse().ok()?, f.next()?.parse().ok()?);
+    f.next().is_none().then_some((t, v))
+}
+/// a voice's rests given a value by hand: where each starts and its length (ticks), in time order
+fn rest_values(mark_dy: &HashMap<String, f64>, voice: i64) -> Vec<(i64, i64)> {
+    if voice == 0 { return vec![] }
+    let mut v: Vec<(i64, i64)> = mark_dy.iter()
+        .filter_map(|(k, &len)| rest_value_of(k).filter(|r| r.1 == voice).map(|r| (r.0, round(len) as i64)))
+        .filter(|r| r.1 > 0).collect();
+    v.sort();
+    v
+}
 /// a value's undotted base (model.lua's base_duration)
 fn base_duration(d: i64, dots: i64) -> i64 {
     match dots { 1 => idiv(d * 2, 3), 2 => idiv(d * 4, 7), _ => d }
@@ -836,6 +858,8 @@ struct VoiceIn<'a> {
     octave_mark: Option<String>,
     trans: Option<Trans>,
     voice_stem: Option<&'static str>,
+    /// which of the staff's voices it is (1, 2), for the rests given a value by hand (0: none, a cue's)
+    voice: i64,
     gid_base: i64,
     cues: &'a [InCue],
     cue_scale: f64,
@@ -908,6 +932,7 @@ fn build_voice(input: &VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: 
     let mut prev_caution = SmallMap::default();
     let mut carry: Vec<EvRef> = Vec::new();   // (the chords beamed on at the end of the bar before, from as far back as they go)
     let mut tremolos = codes::Cursor::new(lanes.get(codes::CC_TREMOLO));
+    let fixed = rest_values(&input.mark_dy, input.voice);
     let trem_tol = lane_tol(grid);
     for (mi0, m) in measures.iter().enumerate() {
         let mi = mi0 + 1;
@@ -951,12 +976,27 @@ fn build_voice(input: &VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: 
             }
             out
         };
+        // (a rest given a value by hand, where it fits in its rest and no tuplet: that value, the rest around it
+        // cut as ever; one the whole bar long leaves the bar's rest)
+        let mut own_rests = false;
+        let rest_cut = |ps: i64, pe: i64, own: &mut bool| -> Vec<PieceOut> {
+            let (mut out, mut a) = (Vec::new(), ps);
+            for &(t, len) in fixed.iter().filter(|&&(t, len)| t >= ps && t + len <= pe && !(t == ms && len == m.len)) {
+                let Some((base, dots)) = value_of(len).filter(|_| t >= a) else { continue };
+                if spans.iter().any(|s| t - ms < s.e && t + len - ms > s.s) { continue }
+                if t > a { out.extend(cut(a - ms, t - a, true)) }
+                out.push(PieceOut { t: t - ms, dur: len, dots, base, tuplet: None });
+                (a, *own) = (t + len, true);
+            }
+            if pe > a { out.extend(cut(a - ms, pe - a, true)) }
+            out
+        };
         let mut k = si;
         while k < segs.len() && segs[k].s < me {
             let seg = &segs[k];
             let (ps, pe) = (seg.s.max(ms), seg.e.min(me));
             if pe > ps {
-                let parts = cut(ps - ms, pe - ps, !seg.chord);
+                let parts = if seg.chord { cut(ps - ms, pe - ps, false) } else { rest_cut(ps, pe, &mut own_rests) };
                 let np = parts.len();
                 for (pi, p) in parts.into_iter().enumerate() {
                     let mut ev = Event { chord: seg.chord, t: p.t, tick: ms + p.t, dur: p.dur, dots: p.dots, base: p.base,
@@ -1018,7 +1058,7 @@ fn build_voice(input: &VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: 
             if seg.e <= me { k += 1 } else { break }
         }
         si = k;
-        if !has_chord {
+        if !has_chord && !own_rests {
             events = vec![Event { chord: false, t: 0, dur: m.len, dots: 0, base: m.len, whole_rest: true, ..Default::default() }];
         }
         // accidentals
@@ -1306,10 +1346,10 @@ fn add_cue(staff: &mut Staff, input: &VoiceIn<'_>, cue: &InCue, k: usize, measur
 /// a staff, with a second voice when some of its notes are in voice 2
 fn build_voices(input: VoiceIn<'_>, measures: &[Measure], grid: i64, piece_sel: Option<&Piece>) -> Staff {
     let (v2, v1): (Vec<&InNote>, Vec<&InNote>) = input.notes.iter().copied().partition(|n| n.voice == Some(2) && !truthy(&n.grace));
-    if v2.is_empty() { return build_voice(&input, measures, grid, piece_sel) }
-    let mut staff = build_voice(&VoiceIn { notes: v1, voice_stem: Some("up"), ..input.clone() }, measures, grid, piece_sel);
+    if v2.is_empty() { return build_voice(&VoiceIn { voice: 1, ..input }, measures, grid, piece_sel) }
+    let mut staff = build_voice(&VoiceIn { notes: v1, voice_stem: Some("up"), voice: 1, ..input.clone() }, measures, grid, piece_sel);
     let v2_cc = input.cc.and_then(|c| c.v2.as_deref());
-    let other = build_voice(&VoiceIn { notes: v2, voice_stem: Some("down"), gid_base: 10000, cc: v2_cc, pedals: Some(false), ..input.clone() },
+    let other = build_voice(&VoiceIn { notes: v2, voice_stem: Some("down"), voice: 2, gid_base: 10000, cc: v2_cc, pedals: Some(false), ..input.clone() },
                             measures, grid, piece_sel);
     let base_len: Vec<usize> = staff.measures.iter().map(|m| m.events.len()).collect();
     for tx in &other.texts {
@@ -1875,6 +1915,31 @@ mod tests {
             assert_eq!(staff.trans.as_ref().unwrap().semis, 12);
             assert_eq!(staff.measures[0].events.iter().filter(|e| e.chord).count(), 1);
         }
+    }
+
+    #[test]
+    fn rests_given_a_value_by_hand() {
+        let measures = vec![Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }, Measure { start: 4 * TPQ, len: 4 * TPQ, num: 4, den: 4 }];
+        // (a quarter, then three beats' rest; the second bar empty)
+        let input = |dy: &[(&str, f64)]| Input {
+            name: "Violin".into(), notes: vec![InNote { s: 0, e: TPQ, p: 67, ..Default::default() }],
+            info: Some(InInfo { mark_dy: Some(dy.iter().map(|(k, v)| (k.to_string(), *v)).collect()), ..Default::default() }), ..Default::default()
+        };
+        let rests = |dy: &[(&str, f64)], mi: usize| -> Vec<(i64, i64, i64, bool)> {
+            build(&[input(dy)], &measures, &Opts::default())[0].measures[mi].events.iter().filter(|e| !e.chord)
+                .map(|e| (e.tick, e.dur, e.dots, e.whole_rest)).collect()
+        };
+        assert_eq!(rests(&[], 0), [(960, 960, 0, false), (1920, 1920, 0, false)], "as ever: a quarter, a half");
+        assert_eq!(rests(&[("restv:1920:1", 960.0)], 0), [(960, 960, 0, false), (1920, 960, 0, false), (2880, 960, 0, false)],
+                   "the half given a quarter: two quarters");
+        assert_eq!(rests(&[("restv:960:1", 1440.0)], 0), [(960, 1440, 1, false), (2400, 480, 0, false), (2880, 960, 0, false)],
+                   "a dotted quarter from the second beat, the rest cut as ever after it");
+        assert_eq!(rests(&[("restv:960:2", 1440.0), ("restv:960:1", 7.0), ("restv:2880:1", 1920.0)], 0), [(960, 960, 0, false), (1920, 1920, 0, false)],
+                   "another voice's, no value's, one past the rest: as ever");
+        assert_eq!(rests(&[("restv:3840:1", 1920.0)], 1), [(3840, 1920, 0, false), (5760, 1920, 0, false)], "a bar's rest given a half: two");
+        assert_eq!(rests(&[("restv:3840:1", 3840.0)], 1), [(0, 3840, 0, true)], "given the bar: its rest");
+        assert_eq!(rest_value_of(&rest_value_key(960, 2)), Some((960, 2)));
+        assert_eq!(rest_value_of("rest:960:2"), None);
     }
 
     #[test]

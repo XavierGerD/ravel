@@ -619,12 +619,14 @@ pub(crate) fn instruments_of(staves: &[StaffInfo], s1: usize, s2: usize) -> (usi
 }
 
 /// A left press on the note palette (palette.rs's press; op: the window and the mouse in it), on a score
-/// shown: what it does, an act's op, or null
+/// shown: what it does, an act's op, or null. A rest selected takes a value or dots as a note selected does
 pub fn palette_press(desk: &mut dyn Desk, op: &Value) -> Result<Value, String> {
     let a = desk.act();
     if !a.shown { return Ok(Value::Null) }
     let Some(item) = palette::hit(&palette::Frame::of(op, a.ed)) else { return Ok(Value::Null) };
-    let selection = Edits::new(desk).any_selected();
+    let valued = matches!(item.kind, palette::Kind::Value(_) | palette::Kind::Dot | palette::Kind::DoubleDot);
+    let mut e = Edits::new(desk);
+    let selection = e.any_selected() || valued && e.rest_picked().is_some();
     let a = desk.act();
     let in_dynamics = a.ed.others.dyn_span.is_some();
     palette::press(item, selection, in_dynamics, a.ed)

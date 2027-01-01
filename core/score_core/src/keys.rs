@@ -122,15 +122,17 @@ fn chain(c: i64, cap: i64, st: &State) -> Value {
     }
     if ctrl && shifted && !alt && digit.is_some() && ed && st.selection { return act("keep_chord_note", vec![i(digit.unwrap_or(0))]) }
     if ctrl && !alt && matches!(digit, Some(3 | 5 | 6 | 7)) && ed && st.selection { return act("tuplet", vec![i(digit.unwrap_or(0))]) }
+    // (a rest selected takes a value, and dots, as notes selected do)
+    let valued = st.selection || ed && mark == Some("rest");
     if let Some(d) = digit {
         if !ctrl && (alt || st.input || !st.selection) {   // a note value
             let Some(dur) = dur_key(d) else { return none() };
-            let mode = if !st.input && st.selection { "value" } else if !st.input && ed { "start" } else { "" };
+            let mode = if !st.input && valued { "value" } else if !st.input && ed { "start" } else { "" };
             return act("duration", vec![i(dur), json!(mode)]);
         }
         if !ctrl && ed { return act("interval", vec![i(d), i(if shifted { -1 } else { 1 })]) }
     }
-    if c == 46 { return act(if !st.input && st.selection { "dot_notes" } else { "dot_cycle" }, vec![]) }
+    if c == 46 { return act(if !st.input && valued { "dot_notes" } else { "dot_cycle" }, vec![]) }
     if lower == 110 && ed { return act(if st.input { "end_input" } else { "start_input" }, vec![]) }
     if lower == 115 && ed { return act("slur", vec![]) }
     if c == 13 && ed && st.selection { return act("tie", vec![]) }
@@ -221,6 +223,9 @@ mod tests {
         assert_eq!(k(3, 4, on()), json!(["copy"]));
         assert_eq!(k(0x75000000 + 99, 0, State { input: true, ..on() }), json!(["letter", "c"]));
         assert_eq!(k(53, 16, State { selection: true, ..on() }), json!(["duration", 960, "value"]));
+        let rest = || State { mark: Some("rest".into()), ..on() };
+        assert_eq!((k(53, 0, rest()), k(46, 0, rest())), (json!(["duration", 960, "value"]), json!(["dot_notes"])), "a rest selected: its value");
+        assert_eq!(k(53, 0, State { mark: Some("dyn".into()), ..on() }), json!(["duration", 960, "start"]));
         assert_eq!(k(13, 0, State { rubato: true, ..State::default() }), json!(["rubato_finish", true]));
         assert_eq!(k(27, 0, State { selection: true, said: true, ..on() }), json!(["said", false]));
         assert_eq!(k(13, 0, State { said: true, ..on() }), json!(["said", true]));

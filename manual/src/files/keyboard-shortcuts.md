@@ -64,6 +64,8 @@ Dialogs, the radial menu, Instrument Setup and text fields have keys of their ow
 | <kbd data-key="flip_articulations">X</kbd> | Flip | Articulation selected |
 | <kbd data-key="move_clef">Left, Right</kbd> | Move | Clef selected |
 | <kbd data-key="move_rest">Up, Down</kbd> | Move | Rest selected |
+| <kbd data-key="rest_value">1–7</kbd> | Set the rest's value | Rest selected |
+| <kbd data-key="dot_rest">.</kbd> | Dot the rest | Rest selected |
 | <kbd data-key="hide_mark">Ctrl+Shift+H</kbd> | Hide or show | Marking selected |
 | <kbd data-key="hide_marks">Ctrl+Shift+H</kbd> | Hide or show | Markings boxed |
 | <kbd data-key="delete_mark">Delete</kbd> | Delete | Marking selected |

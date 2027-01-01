@@ -1,9 +1,9 @@
 //! How long the selected notes are (was
 //! Score Editor.lua's set_value and toggle_tie and its tuplet key, and edit.lua's E.set_duration,
 //! E.set_piece_duration, E.tie, E.untie, E.make_tuplet): their value (a tied note's piece's, when one
-//! is selected on its own) and its dots, tied to what follows or untied, made a tuplet. Through
-//! desk.rs, on the score laid out now; actions.rs calls them by their names. The edits themselves
-//! are edits.rs's.
+//! is selected on its own) and its dots, tied to what follows or untied, made a tuplet; a rest's
+//! value, given by hand. Through desk.rs, on the score laid out now; actions.rs calls them by their
+//! names. The edits themselves are edits.rs's.
 
 use score_host::Clip;
 use serde_json::Value;
@@ -13,12 +13,22 @@ use crate::deletes::part_notes;
 use crate::desk::Edits;
 use crate::editor::Field;
 use crate::edits;
+use crate::layout::MarkRec;
+use crate::model::{rest_value_key, rest_value_of, value_of};
 use crate::note_input;
 use crate::selection::Row;
 use crate::theory::TPQ;
+use crate::{track, writes};
+
+fn qn(tick: i64) -> f64 { tick as f64 / TPQ as f64 }
+/// a value's length with its dots (ticks)
+fn dotted(base: i64, dots: i64) -> i64 { match dots { 1 => base * 3 / 2, 2 => base * 7 / 4, _ => base } }
 
 /// a notehead of a note: where it is (ticks), whether it's tied to the next
 type Head = (i64, bool);
+
+/// a rest's length as the score writes it (ticks)
+fn rest_len(r: &MarkRec) -> i64 { (r.t2.unwrap_or(0.0) - r.tick.unwrap_or(0.0)).round() as i64 }
 
 /// what Enter does with the selected notes
 #[derive(Debug, PartialEq)]
@@ -55,7 +65,8 @@ impl Edits<'_> {
     /// or the first one's own with other dots (dots: "dot" the next of none, one and two,
     /// "single-dot", "double-dot"; a tied note's, the one entered; toggle: none if it has those already). A piece of a tied note selected on
     /// its own: that piece alone (its own value dotted), the others keeping theirs. In a tuplet, a value of the tuplet's (an 8th of a quintuplet made a
-    /// 16th: a 16th of it), unless one is being entered.
+    /// 16th: a 16th of it), unless one is being entered. No note selected, a rest (outside note input): the
+    /// rest given the value (rest_value), its dots as a note's.
     fn set_value(&mut self, op: &Value) -> Result<bool, String> {
         let a = self.desk.act();
         if !a.shown { return Ok(false) }
@@ -74,6 +85,19 @@ impl Edits<'_> {
         self.guarded(|d| {
             let takes = d.takes();
             let notes = d.selected(&takes);
+            if notes.is_empty() {
+                if let Some(r) = d.rest_picked() {
+                    let a = d.desk.act();
+                    if let Some(to) = dots {
+                        let (base, now) = value_of(rest_len(&r)).map_or((a.ed.dur, a.ed.dots), |v| (v.0 as f64, v.1 as f64));
+                        let dots = match to { None => (now + 1.0) % 3.0, Some(n) if toggle && now == n => 0.0, Some(n) => n };
+                        a.ed.change("dur", Field::Num(base))?;
+                        a.ed.change("dots", Field::Num(dots))?;
+                    }
+                    let len = dotted(a.ed.dur as i64, a.ed.dots as i64);
+                    return d.rest_value(&r, len);
+                }
+            }
             let piece = if notes.is_empty() { None } else { d.piece(&takes)? };
             let heads = d.heads(&takes, &notes[..notes.len().min(1)]).into_values().next().unwrap_or_default();
             let a = d.desk.act();
@@ -109,6 +133,46 @@ impl Edits<'_> {
             Ok(())
         })?;
         Ok(true)
+    }
+
+    /// the rest selected, outside note input (none: no rest)
+    pub(crate) fn rest_picked(&mut self) -> Option<MarkRec> {
+        let a = self.desk.act();
+        if a.ed.input { return None }
+        a.ed.mark.as_ref().and_then(|m| a.lay.marks.get(m.i.checked_sub(1)?)).filter(|m| m.kind == "rest").cloned()
+    }
+    /// A rest given a value by hand (len: ticks, with its dots): kept with its staff's markings moved by hand, so
+    /// that it's written so however the rest around it is cut. Longer, it takes over the notes of its voice that
+    /// start under it (as a rest entered there); not past its bar's end. Those it now covers go.
+    fn rest_value(&mut self, r: &MarkRec, len: i64) -> Result<(), String> {
+        let (Some(si), Some(t1), Some(end)) = (r.staff, r.tick, r.bar_end) else { return Ok(()) };
+        let (tick, voice) = ((t1 + 0.5).floor() as i64, r.voice.unwrap_or(1));
+        if tick + len > end {
+            self.desk.act().say("That value runs past the end of the rest's bar: a rest stays in its bar.");
+            return Ok(());
+        }
+        let Some(s) = self.staff(Some(si)) else { return Ok(()) };
+        let keep = part_notes(s.part, self.desk.act().lay.staves[si - 1].shift);
+        let longer = tick + len > (r.t2.unwrap_or(t1) + 0.5).floor() as i64;
+        self.undo("rest value", |d| {
+            if longer {
+                let takes = d.desk.act().h.track_clips(s.track);
+                d.edit(&takes, &[], |h, env, _| edits::clear_voice_span(h, env, &takes, qn(tick), qn(tick + len), &keep, Some(voice == 2)))?;
+            }
+            let key = s.key("marks_dy");
+            let mut a = d.desk.act();
+            let over: Vec<Vec<u8>> = track::mark_offsets(a.h, s.track, &key).into_iter().filter_map(|(k, v)| {
+                let (t, v2) = rest_value_of(std::str::from_utf8(&k).ok()?)?;
+                (v2 == voice && t < tick + len && t + v.f().round() as i64 > tick).then_some(k)
+            }).collect();
+            for k in over {
+                let plan = writes::set_mark_offset(a.h, s.track, &key, &k, None);
+                a.write_track(s.track, &plan);
+            }
+            let plan = writes::set_mark_offset(a.h, s.track, &key, rest_value_key(tick, voice).as_bytes(), Some(len as f64));
+            a.write_track(s.track, &plan);
+            Ok(())
+        })
     }
 
     /// Enter: the selected notes tied to what follows, or untied (tie_of)

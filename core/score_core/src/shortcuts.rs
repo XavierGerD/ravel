@@ -174,6 +174,8 @@ pub const SHORTCUTS: &[Shortcut] = &[
       &[(KEY_LEFT, 0), (KEY_RIGHT, 0)], "move_clef"),
     s("move_rest", "Up, Down", "Move", Mark("rest"), "Markings",
       &[(KEY_UP, 0), (KEY_DOWN, 0)], "move_rest"),
+    s("rest_value", "1–7", "Set the rest's value", Mark("rest"), "Markings", &[(b'5' as i64, 0), (b'5' as i64, ALT)], "duration"),
+    s("dot_rest", ".", "Dot the rest", Mark("rest"), "Markings", &[(b'.' as i64, 0)], "dot_notes"),
     s("hide_mark", "Ctrl+Shift+H", "Hide or show", Mark("dyn"), "Markings",
       &[(ctrl(b'h'), CTRL | SHIFT)], "hide_mark"),
     s("hide_marks", "Ctrl+Shift+H", "Hide or show", Marks, "Markings", &[(ctrl(b'h'), CTRL | SHIFT)],

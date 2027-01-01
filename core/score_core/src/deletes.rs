@@ -182,10 +182,25 @@ impl Edits<'_> {
         let takes = self.desk.act().h.track_clips(s.track);
         self.undo("delete rest", |d| {
             d.edit(&takes, &[], |h, env, _| edits::close_gap(h, env, &takes, t1, t2, end, &keep))?;
-            // (where it was moved up or down to goes with it)
+            // (where it was moved up or down to goes with it; its value given by hand too, and those after it in
+            // the bar go back with their notes)
             let mut a = d.desk.act();
+            let key = s.key("marks_dy");
             for k in height_keys(m) {
-                let plan = writes::set_mark_offset(a.h, s.track, &s.key("marks_dy"), k.as_bytes(), None);
+                let plan = writes::set_mark_offset(a.h, s.track, &key, k.as_bytes(), None);
+                a.write_track(s.track, &plan);
+            }
+            let by = (t2 - t1).round() as i64;
+            let (t1, end) = (t1.round() as i64, end.round() as i64);
+            let valued: Vec<(Vec<u8>, i64, i64, f64)> = crate::track::mark_offsets(a.h, s.track, &key).into_iter()
+                .filter_map(|(k, v)| { let (t, voice) = crate::model::rest_value_of(std::str::from_utf8(&k).ok()?)?; Some((k, t, voice, v.f())) })
+                .filter(|e| e.1 >= t1 && e.1 < end).collect();
+            for (k, ..) in &valued {
+                let plan = writes::set_mark_offset(a.h, s.track, &key, k, None);
+                a.write_track(s.track, &plan);
+            }
+            for (_, t, voice, len) in valued.into_iter().filter(|e| e.1 >= t1 + by) {
+                let plan = writes::set_mark_offset(a.h, s.track, &key, crate::model::rest_value_key(t - by, voice).as_bytes(), Some(len));
                 a.write_track(s.track, &plan);
             }
             Ok(())

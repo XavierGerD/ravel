@@ -170,6 +170,11 @@ In note input, you can also click on a staff to put the note under the mouse the
 rests the same way. The note under the mouse turns into a rest of the value you picked. Click the rest again to go back
 to notes. If no notes are selected, the rest also starts note input. If notes are selected, it turns them into rests.
 
+Ravel works out how to write rests on its own, grouped to show the beat. To write a rest another way, click it and
+pick a value in the palette, or press <kbd data-key="rest_value">1–7</kbd> or <kbd data-key="dot_rest">.</kbd>. A
+shorter value leaves the rest of the gap to Ravel. A longer one replaces the notes it covers in the rest's voice, but
+can't run past the end of the bar. Ravel keeps the value you chose until you change it again or delete the rest.
+
 ![Notes typed by letter, the caret after the last one](images/notes.png)
 
 ## The radial menu
