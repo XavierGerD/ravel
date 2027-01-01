@@ -86,7 +86,8 @@ from it. An entry with no file yet, [Name](), shows greyed out; write it as manu
 
 # Files and working
 
-- [PDF and PNG export (macOS)]()
+- [PDF export (macOS)]()
+- [PNG export (macOS, Linux)]()
 - [SVG export]()
 - [MusicXML import and export]()
 - [Every part exported at once]()

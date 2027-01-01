@@ -11,6 +11,8 @@
 //! a` the pages' shadow, `P page` then that page's own drawing, `I page x y id` a line placed on a page.
 //!
 //! The overlays: `P page` then drawing on that page, `W` then drawing in the window's pixels.
+//!
+//! The export's list (PDF, PNG and video): `P w h` (the page's size in points) then that page's drawing, in points.
 
 /// One drawing operation (the colour applies to what follows it).
 #[derive(Clone, Debug, PartialEq)]
@@ -122,6 +124,35 @@ pub fn parse_op(line: &str) -> Option<Op> {
 /// A whole drawing list.
 pub fn parse_ops(text: &str) -> Vec<Op> {
     text.lines().filter_map(parse_op).collect()
+}
+
+/// A page of the export's drawing list: its size (points) and its drawing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListPage { pub w: f32, pub h: f32, pub ops: Vec<Op> }
+
+/// The export's drawing list read (score_core's export.rs list): each page after its `P w h` (points). Its music
+/// text ("T Leland ...", a glyph written as text: export.rs's glyphs_as_text) is put back on its baseline at its
+/// em, by the metrics it was written with (`metrics`: a face's ascent and descent per em, export.rs's), as macOS's
+/// CoreText draws it
+pub fn parse_list(text: &str, metrics: impl Fn(&str) -> (f64, f64)) -> Vec<ListPage> {
+    let mut out: Vec<ListPage> = vec![];
+    for line in text.lines() {
+        if let Some(size) = line.strip_prefix("P ") {
+            let v = nums(size.split_ascii_whitespace());
+            out.push(ListPage { w: v.first().copied().unwrap_or(0.0), h: v.get(1).copied().unwrap_or(0.0), ops: vec![] });
+            continue
+        }
+        let (Some(page), Some(op)) = (out.last_mut(), parse_op(line)) else { continue };
+        page.ops.push(match op {
+            Op::Text { face, size, bold, italic, x, y, s } if face == "Leland" || face == "Leland Text" => {
+                let (a, d) = metrics(&face);
+                let em = size as f64 / (a + d);
+                Op::Glyph { face, em: em as f32, bold, italic, x, y: (y as f64 + em * a) as f32, s }
+            }
+            op => op,
+        });
+    }
+    out
 }
 
 /// A line of music placed on a page (its drawing kept by id).
@@ -265,6 +296,18 @@ pub fn parse_overlay(text: &str) -> Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_exports_list() {
+        let metrics = |face: &str| if face == "Leland" { (2.0, 2.0) } else { (0.9, 0.22) };
+        let pages = parse_list("P 595.276 841.890\nR 1 2 3 4\nT Leland 40 0 0 10 20 c593\nP 100 200\nT Times_New_Roman 12 1 0 5 6 41\n", metrics);
+        assert_eq!(pages.len(), 2);
+        assert_eq!((pages[0].w, pages[0].h, pages[1].w, pages[1].h), (595.276, 841.89, 100.0, 200.0));
+        assert_eq!(pages[0].ops[0], Op::Rect { x: 1.0, y: 2.0, w: 3.0, h: 4.0 });
+        // (music text: a glyph again, its em the size over ascent plus descent, on its baseline: the cell's top plus the ascent)
+        assert_eq!(pages[0].ops[1], Op::Glyph { face: "Leland".into(), em: 10.0, bold: false, italic: false, x: 10.0, y: 40.0, s: "\u{153}".into() });
+        assert_eq!(pages[1].ops, [Op::Text { face: "Times New Roman".into(), size: 12.0, bold: true, italic: false, x: 5.0, y: 6.0, s: "A".into() }]);
+    }
 
     #[test]
     fn ops() {

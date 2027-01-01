@@ -35,14 +35,19 @@ impl Default for Choice {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Progress { pub title: String, pub text: String, pub done: Option<f64>, pub left: bool }
 
-/// what can be written besides SVG and MusicXML: PDF and PNG (the macOS extension), a video (the extension in
-/// REAPER, on macOS or Windows, whose render gives its sound)
+/// what can be written besides SVG and MusicXML: PDF (macOS's extension and app), PNG (those, and Linux's), a
+/// video (the extension in REAPER, on macOS or Windows, whose render gives its sound)
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Can { pub pdf: bool, pub video: bool }
+pub struct Can { pub pdf: bool, pub png: bool, pub video: bool }
 
 impl Can {
+    /// as an act's facts say it: pdf (PDF and PNG, as macOS's write them), png (PNG alone, as Linux's), video
+    pub fn of(op: &Value) -> Can {
+        let on = |k: &str| op.get(k).is_some_and(|v| v == true);
+        Can { pdf: on("pdf"), png: on("pdf") || on("png"), video: on("video") }
+    }
     fn fmt(&self, id: &str) -> bool {
-        match id { "pdf" | "png" => self.pdf, "video" => self.video, _ => true }
+        match id { "pdf" => self.pdf, "png" => self.png, "video" => self.video, _ => true }
     }
 }
 
@@ -283,7 +288,8 @@ fn hint(c: &Choice, can: Can, part: bool, name: &str) -> String {
         return if fmt == "video" { format!("{each}. Each part's video has its sound alone.") } else { each }
     }
     if fmt == "video" { return "A 4K video of the pages as the music plays, its sound rendered by REAPER.".into() }
-    if !can.pdf { return "PDF and PNG need the macOS extension.".into() }
+    if !can.png { return "PDF needs macOS; PNG, macOS or Linux.".into() }
+    if !can.pdf { return "PDF needs macOS.".into() }
     if !can.video { return "Video needs REAPER's extension, on macOS or Windows.".into() }
     "Export... asks where the file goes.".into()
 }
@@ -388,9 +394,10 @@ mod tests {
     use crate::render::MockFonts;
 
     fn texts(r: &Value) -> Vec<String> { r["draw"].as_array().unwrap().iter().filter(|o| o[0] == "text").filter_map(|o| o[3].as_str().map(String::from)).collect() }
-    const SVG: Can = Can { pdf: false, video: false };
-    const PDF: Can = Can { pdf: true, video: false };
-    const ALL: Can = Can { pdf: true, video: true };
+    const SVG: Can = Can { pdf: false, png: false, video: false };
+    const PDF: Can = Can { pdf: true, png: true, video: false };
+    const PNG: Can = Can { pdf: false, png: true, video: false };
+    const ALL: Can = Can { pdf: true, png: true, video: true };
     fn picks(c: &Choice, can: Can, part: Option<&str>, parts: &[&str]) -> Vec<Vec<Option<Pick>>> {
         rows(c, can, part, &parts.iter().map(|s| s.to_string()).collect::<Vec<_>>()).into_iter().map(|r| r.1).collect()
     }
@@ -403,6 +410,18 @@ mod tests {
         assert_eq!((c("score").fmt_for(SVG), c("score").fmt_for(PDF)), ("svg", "pdf"), "PDF only with the extension");
         let video = Choice { fmt: "video".into(), ..Choice::default() };
         assert_eq!((video.fmt_for(PDF), video.fmt_for(ALL)), ("svg", "video"), "a video only in REAPER, with the extension");
+        let png = Choice { fmt: "png".into(), ..Choice::default() };
+        assert_eq!((c("score").fmt_for(PNG), png.fmt_for(PNG), png.fmt_for(SVG)), ("svg", "png", "svg"), "Linux's: PNG, not PDF");
+    }
+
+    #[test]
+    fn what_a_host_can_write() {
+        assert_eq!(Can::of(&json!({ "pdf": true, "video": true })), ALL, "macOS's: PDF, and PNG with it");
+        assert_eq!(Can::of(&json!({ "png": true })), PNG, "Linux's: PNG alone");
+        assert_eq!(Can::of(&json!({})), SVG);
+        let (c, png) = (Choice::default(), Choice { fmt: "png".into(), ..Choice::default() });
+        assert_eq!([hint(&c, SVG, false, "Trio"), hint(&png, PNG, false, "Trio")], ["PDF needs macOS; PNG, macOS or Linux.", "PDF needs macOS."]);
+        assert_eq!(picks(&c, PNG, None, &[])[0], vec![None, Some(Pick::Fmt("svg")), None, Some(Pick::Fmt("png")), Some(Pick::Fmt("musicxml")), None], "PDF and Video greyed");
     }
 
     #[test]

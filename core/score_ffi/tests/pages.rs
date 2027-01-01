@@ -387,7 +387,7 @@ fn export_panel() {
     s.tab_menu("score", "Export");
     s.idle(2);
     let t = texts(&s);
-    for w in ["Export", "Format", "SVG", "PDF", "MusicXML", "Full score", "Every part", "Parts chosen", "Score and parts", "Cancel", "Export...", "PDF and PNG need the macOS extension."] {
+    for w in ["Export", "Format", "SVG", "PDF", "MusicXML", "Full score", "Every part", "Parts chosen", "Score and parts", "Cancel", "Export...", "PDF needs macOS; PNG, macOS or Linux."] {
         assert!(t.iter().any(|x| x == w), "{w} drawn: {t:?}");
     }
     assert_eq!((s.st()["export"]["fmt"].as_str(), s.win(|w| w.last_input.is_none())), (Some("svg"), true), "no extension: SVG offered; nothing asked yet");

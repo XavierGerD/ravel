@@ -137,6 +137,20 @@ whose inputs changed since they last passed. `-n` shows what would run and why, 
 (`undo`, `cargo:`) runs only the suites that match it. `tests/reaper_rt` has the scripts that run the editor in a real
 REAPER.
 
+The export's pages are tested pixel by pixel: `linux/score_linux/tests/visual.rs` opens each project in
+`linux/score_linux/tests/visual/` (`<name>/score.mid` and its `.rv`), exports its score as PNG pages as Ravel on Linux
+does, and compares them with those kept in `<name>/expected/`. The one there now, `concerto`, is
+`examples/Concerto Test.rpp` saved as Ravel's app saves a project, with its MIDI profile in `profiles/`. The pages are
+drawn in software with the fonts kept there, so they're the same on any system. When a page differs, the test fails, and what it drew, with where it differs in
+red, is in `target/visual/<name>/` (on GitHub, the run's `visual-diff` artifact). After a change that's meant to change
+the pages, keep the new ones and commit them:
+
+```sh
+cd linux/score_linux && cargo test --test visual -- --ignored bless
+```
+
+To add a project, save one from Ravel's app as `score.mid` in a folder of its own there, and run the same command.
+
 ## Releasing
 
 GitHub builds and tests every push to `main` on macOS, Windows and Linux, and keeps the packages as the run's

@@ -70,11 +70,27 @@ unsafe extern "C" fn editor_window(json: *const c_char) -> *const c_char {
     kept(&ANSWER, guard(r#"{"open":false}"#.to_string(), || window::op(&j)))
 }
 unsafe extern "C" fn editor_window_v(a: *mut *mut c_void, n: c_int) -> *mut c_void { if n < 1 { return NONE } editor_window(*a as *const c_char) as *mut c_void }
+/// the export's pages written (export.rs), with the fonts the view draws with (their own, when the view's are in use)
+unsafe extern "C" fn export(list: *const c_char, out: *const c_char, fmt: *const c_char, dpi: f64) -> c_int {
+    let (list, out, fmt) = (text(list), text(out), text(fmt));
+    guard(0, || {
+        let Ok(list) = std::fs::read_to_string(&list) else { return 0 };
+        let write = |f: &mut crate::fonts::Fonts| crate::export::write(&list, &out, &fmt, dpi, f);
+        window::with_fonts(write).unwrap_or_else(|| write(&mut crate::fonts::Fonts::new(true))) as c_int
+    })
+}
+unsafe extern "C" fn export_v(a: *mut *mut c_void, n: c_int) -> *mut c_void {
+    if n < 4 { return NONE }
+    export(*a as *const c_char, *a.add(1) as *const c_char, *a.add(2) as *const c_char, dbl(*a.add(3))) as isize as *mut c_void
+}
+/// the formats ScoreEditor_Export writes here: PNG pages, not a PDF (macOS's writes both, and has no such function)
+unsafe extern "C" fn export_formats() -> *const c_char { c"png".as_ptr() }
+unsafe extern "C" fn export_formats_v(_: *mut *mut c_void, _: c_int) -> *mut c_void { export_formats() as *mut c_void }
 
 /// a function given: its name, the function, its ReaScript wrapper, its definition (REAPER's APIdef_)
 pub type Api = (&'static str, *mut c_void, *mut c_void, &'static str);
 
-/// The window's ScoreView_* functions
+/// The window's ScoreView_* functions, and the export's ScoreEditor_Export*
 pub fn apis() -> Vec<Api> {
     macro_rules! api {
         ($name:literal, $f:expr, $v:expr, $def:literal) => { ($name, $f as *mut c_void, $v as V as *mut c_void, $def) };
@@ -100,6 +116,10 @@ pub fn apis() -> Vec<Api> {
              "const char*\0const char*\0json\0The Score Editor's window (docked or floating): op open (title, dock as gfx.dock gives it, x, y, w, h, bg), frame, dock (docked, or floated), close. Its state as JSON.\0"),
         api!("ScoreView_GetClipboard", get_clipboard as unsafe extern "C" fn() -> *const c_char, get_clipboard_v, "const char*\0\0\0The system clipboard's text (empty when it has none).\0"),
         api!("ScoreView_SetClipboard", set_clipboard as unsafe extern "C" fn(*const c_char) -> bool, set_clipboard_v, "bool\0const char*\0text\0The system clipboard's text set: whether it was.\0"),
+        api!("ScoreEditor_Export", export as unsafe extern "C" fn(*const c_char, *const c_char, *const c_char, f64) -> c_int, export_v,
+             "int\0const char*,const char*,const char*,double\0list_path,out_path,format,dpi\0The Score Editor's drawing list drawn as PNG pages (format png) at dpi: out_path itself for one page, else out-1.png, out-2.png... The pages written (0: failed).\0"),
+        api!("ScoreEditor_ExportFormats", export_formats as unsafe extern "C" fn() -> *const c_char, export_formats_v,
+             "const char*\0\0\0The formats ScoreEditor_Export writes: png.\0"),
     ]
 }
 

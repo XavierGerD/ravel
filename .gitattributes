@@ -2,5 +2,8 @@
 *.dll binary
 *.dylib binary
 *.png binary
+# (a project's MIDI file as it was saved: its .rv beside it keeps the file's hash)
+*.mid binary
+*.ttf binary
 *.sh text eol=lf
 *.cmd text eol=crlf

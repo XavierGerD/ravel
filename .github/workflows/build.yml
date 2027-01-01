@@ -57,7 +57,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # the core's tests, platform-free: on Linux, the fastest runner, beside the builds (none of them waits for it)
+  # the core's tests, platform-free: on Linux, the fastest runner, beside the builds (none of them waits for it). With
+  # them score_linux's, its drawing in software on any system: its tests/visual.rs, the export's pages pixel by pixel
   core-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -79,11 +80,20 @@ jobs:
       # (a crate at a time: each with its features as when built alone, which one cargo for all would unify)
       - name: Test
         run: |
-          for crate in core/score_core core/score_host core/score_scene core/score_ffi core/file_host; do
+          for crate in core/score_core core/score_host core/score_scene core/score_ffi core/file_host linux/score_linux; do
             echo "::group::$crate"
             cargo test --locked --manifest-path "$crate/Cargo.toml"
             echo "::endgroup::"
           done
+
+      # (the export's pages as drawn, and where they differ from those kept, when they do: tests/visual.rs)
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: visual-diff
+          path: target/visual
+          if-no-files-found: ignore
+          retention-days: 7
 
   # macOS: the Rust of both outputs, an architecture a job, side by side (the core compiled once an architecture, for
   # the two); macos-reaper and macos-app then link the two architectures and package them
@@ -307,14 +317,9 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # (with the page view both outputs draw with, score_linux)
+      # (the page view both outputs draw with, score_linux, is tested with the core: core-tests)
       - name: Test
-        run: |
-          for crate in linux/score_linux hosts/reaper/reaper_linux; do
-            echo "::group::$crate"
-            cargo test --locked --manifest-path "$crate/Cargo.toml"
-            echo "::endgroup::"
-          done
+        run: cargo test --locked --manifest-path hosts/reaper/reaper_linux/Cargo.toml
 
       - name: Build the REAPER package
         run: hosts/reaper/installer/linux/build_tar.sh

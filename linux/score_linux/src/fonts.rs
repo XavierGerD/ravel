@@ -93,6 +93,12 @@ impl Fonts {
         for f in OWN { db.load_font_data(f.to_vec()) }
         Fonts { db, system, faces: HashMap::new(), data: HashMap::new() }
     }
+    /// the own fonts and these (a font file's data each), none of the system's: drawn the same on any system
+    pub fn only(extra: &[&[u8]]) -> Fonts {
+        let mut f = Fonts::new(false);
+        for d in extra { f.db.load_font_data(d.to_vec()) }
+        f
+    }
     fn load_system(&mut self) {
         if std::mem::take(&mut self.system) {
             self.db.load_system_fonts();
