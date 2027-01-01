@@ -155,7 +155,9 @@ pub(crate) fn drag(op: &Value) -> Result<V, String> {
     }
     if moved && kind == "band" && flag(d, "gap") && (my - dy).abs() > (mx - dx).abs() { return answer(act("gap_start", vec![])) }
     if kind == "staff_gap" { return answer(act("gap", vec![])) }
-    if moved && kind == "note" {                     // up / down: its pitch, in steps
+    if moved && kind == "note" {                     // up / down: its pitch, in steps; sideways: the room before it
+        let sideways = match axis { Some(a) => a == "x", None => (mx - dx).abs() > (my - dy).abs() };
+        if sideways { return answer(act("note_space", vec![V::Float(((mx - dx) / sp * 4.0 + 0.5).floor() / 4.0)])) }
         let steps = (dy - my) / (sp / 2.0) + 0.5;
         let st = floor(steps);
         let changed = match &st { V::Int(i) => (*i as f64) != num(op, "drag_steps"), _ => true };
@@ -198,6 +200,9 @@ pub(crate) fn release(op: &Value) -> Result<V, String> {
     else if kind == "mark" && flag(d, "target") { act("move_mark", vec![]) }
     else if kind == "slur_pin" { act("slur_pin", vec![V::Bool(moved), V::Bool(flag(d, "skipped"))]) }
     else if kind == "hairpin_pin" { if moved { act("hairpin_pin", vec![]) } else { none() } }
+    else if kind == "note" && text(d, "axis") == Some("x") {
+        if moved && num(d, "dx") != 0.0 { act("note_space_drop", vec![]) } else { none() }
+    }
     else if kind == "note" {
         let mode = if moved && num(d, "steps") != 0.0 { "move" }
                    else if !moved && flag(d, "was_sel") && !(shift || ctrl) { "select" } else { "none" };

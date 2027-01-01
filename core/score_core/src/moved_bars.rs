@@ -23,7 +23,7 @@ use crate::{moved_marks, parts, repeats, unmeasured};
 
 pub const KEY: &str = "bar_places";
 /// the project's settings kept by bar, or by a bar's place
-const BY_BAR: [&str; 9] = ["hidden_marks", "repeats", "keys", "breaks", "bar_widths", "line_gaps", "hide_staves", "unmeasured", parts::LAYOUTS];
+const BY_BAR: [&str; 10] = ["hidden_marks", "repeats", "keys", "breaks", "bar_widths", "note_space", "line_gaps", "hide_staves", "unmeasured", parts::LAYOUTS];
 /// how near two places are the same (quarter notes)
 pub(crate) const NEAR: f64 = 2e-3;
 /// the moves remembered, the bars looked at
@@ -227,6 +227,14 @@ fn view(h: &dyn Host, c: &Change) -> Writes {
         }).collect();
         out.push(("bar_widths".into(), list.join(";").into_bytes()));
     }
+    // (the room before notes, by their tick: gone with the bars taken out)
+    let spaces = project::note_space(h);
+    if !spaces.is_empty() {
+        let tpq = crate::theory::TPQ as f64;
+        let moved: Vec<(i64, f64)> = spaces.into_iter()
+            .filter_map(|(t, s)| Some(((c.place(t as f64 / tpq)? * tpq).round() as i64, s))).collect();
+        out.push((project::NOTE_SPACE.into(), project::note_space_text(&moved)));
+    }
     out
 }
 
@@ -425,7 +433,7 @@ mod tests {
     #[test]
     fn what_is_kept_by_bar_moves() {
         let f = Fake(HashMap::from([("repeats", "1:start;4:end2;6:ending1*3;"), ("keys", "0:1;5:2;6:-1;9:3"), ("breaks", "3:line 4:hold 5:page"), ("line_gaps", "4:line=2;5:{g}:1=3;"),
-            ("hide_staves", "2 5:{g}:1"), ("bar_widths", "8:1.5;20:2"), ("unmeasured", "20:8:4/4,4/4;"), ("hidden_marks", "dyn|a|b|19200|{a}:0\nslur||3840|{a}:0\nx"), ("part_layouts", "{\"{a}\":{\"breaks\":\"7:line\"}}")]));
+            ("hide_staves", "2 5:{g}:1"), ("bar_widths", "8:1.5;20:2"), ("note_space", "9:1;21.5:-0.5"), ("unmeasured", "20:8:4/4,4/4;"), ("hidden_marks", "dyn|a|b|19200|{a}:0\nslur||3840|{a}:0\nx"), ("part_layouts", "{\"{a}\":{\"breaks\":\"7:line\"}}")]));
         let of = |c: Change| writes(&f, &c).into_iter().map(|(k, v)| (k, String::from_utf8(v).unwrap())).collect::<HashMap<_, _>>();
         // two bars put in before bar 6 (5, from 0)
         let w = of(Change { q: 20.0, d: 8.0, from: 5, by: 2, last: 12 });
@@ -434,13 +442,14 @@ mod tests {
         assert_eq!((is("breaks"), is("line_gaps"), is("hide_staves")), (Some("3:line 4:hold 7:page"), Some("4:line=2;7:{g}:1=3;"), Some("2 7:{g}:1")));
         assert_eq!((is("bar_widths"), is("part_layouts")), (Some("8:1.5;28:2"), Some("{\"{a}\":{\"breaks\":\"9:line\"}}")));
         assert_eq!(is("hidden_marks"), Some("dyn|a|b|26880|{a}:0\nslur||3840|{a}:0\nx"));
+        assert_eq!(is("note_space"), Some("9:1;29.5:-0.5"), "the room before notes with them");
         assert_eq!(is("unmeasured"), Some("28.000000:8.000000:4/4,4/4;"));
         // (put in an ending: it goes on over them)
         assert_eq!(of(Change { q: 28.0, d: 4.0, from: 7, by: 1, last: 12 })["repeats"], "1:start;4:end2;6:ending1*4;");
         // bars 5 to 7 taken out (4 to 6): theirs gone, but the key the bars after them are in; the ending the bars left of it
         let w = of(Change { q: 16.0, d: -12.0, from: 7, by: -3, last: 12 });
         assert_eq!((&w["repeats"][..], &w["keys"][..], &w["breaks"][..], &w["bar_widths"][..]), ("1:start;4:ending1*2;", "0:1;4:-1;6:3", "3:line", "8:1.5"));
-        assert_eq!((&w["unmeasured"][..], &w["hide_staves"][..]), ("", "2"));
+        assert_eq!((&w["unmeasured"][..], &w["hide_staves"][..], &w["note_space"][..]), ("", "2", "9:1"));
         // (nothing after them: no key change there)
         assert_eq!(of(Change { q: 16.0, d: -32.0, from: 12, by: -8, last: 12 })["keys"], "0:1");
     }

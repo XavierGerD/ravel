@@ -15,7 +15,8 @@ use crate::util::lua_sort;
 
 /// something being dragged, laid out where it goes (the editor's, press_view.rs's press_live): a
 /// bar's width ("bar": the bar starting at tick, stretched by f), a trill line's end ("trill": the
-/// staff's trill at tick, to e), a marking on another note ("mark": from `from` to tick)
+/// staff's trill at tick, to e), a marking on another note ("mark": from `from` to tick), the room
+/// before a column of notes ("space": the column at tick, f spaces by hand)
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drag {
     pub kind: String,
@@ -34,12 +35,16 @@ pub struct DragMark {
     pub name: Option<String>,
 }
 
-/// a drag's place: the bars' stretch (bar_stretch, by bar, 1-based) or the staff changed
-fn with_drag(staves: &mut [Staff], measures: &[Measure], bar_stretch: &mut HashMap<usize, f64>, g: &Drag) {
+/// a drag's place: the bars' stretch (by bar, 1-based), the room before a column or the staff changed
+fn with_drag(staves: &mut [Staff], measures: &[Measure], lopts: &mut layout::Opts, g: &Drag) {
     if g.kind == "bar" {
         for (mi, m) in measures.iter().enumerate() {
-            if Some(m.start) == g.tick { *bar_stretch.entry(mi + 1).or_insert(1.0) *= g.f.unwrap_or(1.0) }
+            if Some(m.start) == g.tick { *lopts.bar_stretch.entry(mi + 1).or_insert(1.0) *= g.f.unwrap_or(1.0) }
         }
+        return;
+    }
+    if g.kind == "space" {
+        if let Some(t) = g.tick { lopts.note_space.insert(t, g.f.unwrap_or(0.0)); }
         return;
     }
     let Some(s) = g.staff.and_then(|i| staves.get_mut(i - 1)) else { return };
@@ -302,14 +307,14 @@ impl Core {
         }
         let mut lopts = self.lopts.clone();
         if let Some(g) = drag {
-            if g.kind != "bar" {
+            if g.kind != "bar" && g.kind != "space" {
                 if let Some(i) = g.staff.map(|s| s - 1).filter(|&i| i < staves.len()) {
                     self.undrag = Some((i, staves[i].clone()));
                     self.next_staff += 1;                 // (the dragged copy: a staff of its own)
                     staves[i].version = self.next_staff;
                 }
             }
-            with_drag(&mut staves, &self.measures, &mut lopts.bar_stretch, g);
+            with_drag(&mut staves, &self.measures, &mut lopts, g);
         }
         out.model_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let t1 = std::time::Instant::now();

@@ -66,6 +66,10 @@ pub fn drag(desk: &mut dyn Desk, frame: &Value) -> Result<V, String> {
     if is(b"slide") && act.get(2) == Some(&V::Bool(true)) || is(b"target") {
         live = follow(&mut desk.act(), frame)?;
     }
+    if is(b"note_space") {                         // (a note sideways: the room before it, as it goes)
+        let a = desk.act();
+        live = a.ed.press_live(a.lay, 0.0, None)?;
+    }
     if is(b"pan") {                                // (the pages dragged about)
         let by = |i: usize| match act.get(i) { Some(V::Float(x)) => *x, Some(V::Int(x)) => *x as f64, _ => 0.0 };
         let a = desk.act();

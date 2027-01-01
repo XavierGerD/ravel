@@ -150,6 +150,13 @@ impl Edits<'_> {
         Ok(true)
     }
 
+    /// a note let go after it was dragged sideways: the room before its column as it was laid out
+    fn drop_space(&mut self, p: &Press) -> Result<bool, String> {
+        let Some((tick, was)) = p.col else { return Ok(false) };
+        self.guarded(|d| d.desk.act().run(&json!({ "act": "note_space", "tick": tick, "spaces": was + p.dx })).map(|_| ()))?;
+        Ok(true)
+    }
+
     /// a trill line ends where its handle was let go
     fn drop_trill(&mut self, p: &Press, m: &Held) -> Result<bool, String> {
         let (Some(s), Some(end), Some(tick)) = (self.staff(m.rec.staff), p.end_tick, m.rec.tick) else { return Ok(false) };
@@ -334,6 +341,7 @@ pub fn release(desk: &mut dyn Desk, frame: &Value) -> Result<V, String> {
         },
         ("cc_drop", _) => d.drop_cc_point(&p).map(|_| true),
         ("barline_drop", _) => d.drop_barline(&p),
+        ("note_space_drop", _) => d.drop_space(&p),
         ("trill_drop", Some((m, _))) => d.drop_trill(&p, m),
         ("move_mark", Some((m, Some(to)))) => d.drop_mark(m, *to),
         ("slur_pin", Some((m, _))) if yes(1) => d.drop_slur(&p, m).map(|_| true),

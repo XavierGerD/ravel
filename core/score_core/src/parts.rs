@@ -22,7 +22,7 @@ use crate::undo::{PROJECT, TRACKS};
 pub const KEY: &str = "part";
 pub const LAYOUTS: &str = "part_layouts";
 /// the project's settings that are each view's own
-const VIEW: [&str; 4] = ["breaks", "bar_widths", "hide_staves", "line_gaps"];
+const VIEW: [&str; 5] = ["breaks", "bar_widths", "note_space", "hide_staves", "line_gaps"];
 
 fn string(h: &dyn Host, key: &str) -> String { String::from_utf8_lossy(&text(h, key)).into_owned() }
 

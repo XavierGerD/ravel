@@ -29,7 +29,7 @@ const TRACK_KEY: [&str; 26] = ["key", "clef", "clef_upper", "clef_lower", "clefs
     "ottava", "ottava_upper", "ottava_lower", "lyrics", "marks_dy", "marks_dy_upper", "marks_dy_lower",
     "dynamics_staff", "pins_text", "cues"];
 /// the project's data the score's content key is made of
-const PROJECT_KEY: [&str; 12] = ["repeats", "part", "unmeasured", "keys", "view", "tempo_text", "tempo_beats", "line_gaps", "score_key", "bar_widths",
+const PROJECT_KEY: [&str; 13] = ["repeats", "part", "unmeasured", "keys", "view", "tempo_text", "tempo_beats", "line_gaps", "score_key", "bar_widths", "note_space",
     "bar_numbers", "bar_numbers_dy"];
 
 fn id(p: *mut std::ffi::c_void) -> usize { p as usize }

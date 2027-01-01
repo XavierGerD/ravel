@@ -199,24 +199,30 @@ fn bars_made_wider() {
     assert_eq!(s.data("bar_widths"), "");
 }
 
-fn no_space_between_notes_by_hand() {
-    let same = |a: &[P], b: &[P]| a.len() == 8 && a.iter().zip(b).all(|(p, q)| (p.0 - q.0).abs() < 0.01);
+fn space_between_notes_by_hand() {
     let was = edit(scale()).heads();
-    let s = edit(scale().data("note_space", "1:0.5;2:2").setting("radial_menu", "0"));
-    assert!(same(&s.heads(), &was), "an older project's: not read");
+    // (how far each head is from where the score puts it, in spaces: 9 pixels each)
+    let moved = |h: &[P]| h.iter().zip(&was).map(|(a, b)| ((a.0 - b.0) / 9.0 * 100.0).round() / 100.0).collect::<Vec<_>>();
+    let s = edit(scale().data("note_space", "1:0.5;2:2"));
+    assert_eq!(moved(&s.heads()), [0.0, 0.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5], "kept with the project: the notes after them moved with them");
     drop(s);
-    let s = edit(scale().setting("radial_menu", "0"));
-    s.pick(1);
-    s.keys_with(&[RIGHT], ALT);
-    s.keys_with(&[LEFT], ALT | SHIFT);
-    assert!(same(&s.heads(), &was) && s.data("note_space").is_empty() && s.data("bar_widths").is_empty(), "Alt+Right on a note: nothing");
-    let m = s.menu_text(was[1]);
-    assert!(m.contains("Articulation") && !m.contains("Note spacing") && !m.contains("space before"));
-    off(&s);
-    s.drag(was[2], (was[2].0 + 18.0, was[2].1 + 1.0));
-    assert!(same(&s.heads(), &was) && s.pitches(0) == SCALE, "dragged sideways: nothing");
-    s.drag(was[2], (was[2].0 + 18.0, was[2].1 - 5.0));
-    assert_eq!(s.pitches(0)[2], 77, "and up: a step");
+    let s = edit(scale());
+    let at = was[2];
+    let (live, kept) = s.drag_with(at, (at.0 + 18.0, at.1 + 1.0), LMB, |s| (moved(&s.heads()), s.data("note_space")));
+    assert_eq!((live, kept.as_str()), (vec![0.0, 0.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0], ""), "dragged sideways: two spaces before it as it goes, nothing kept yet");
+    assert_eq!((s.data("note_space").as_str(), s.pitches(0), s.last_undo().as_str()), ("2:2", SCALE.to_vec(), "note spacing"), "let go: kept, one undo step, its pitch as it was");
+    let at = s.heads()[2];
+    s.drag(at, (at.0 - 13.0, at.1 - 1.0));
+    assert_eq!((s.data("note_space").as_str(), moved(&s.heads())[2]), ("2:0.5", 0.5), "back by a space and a half, by quarters: from what it had");
+    let at = s.heads()[2];
+    s.drag(at, (at.0 + 3.0, at.1 - 5.0));
+    assert_eq!((s.pitches(0)[2], s.data("note_space").as_str()), (77, "2:0.5"), "up: a step, its room as it was");
+    let at = s.heads()[2];
+    s.drag(at, (at.0 - 60.0, at.1));
+    let h = s.heads();
+    assert!(h[2].0 - h[1].0 > 13.0 && h[2].0 - h[1].0 < was[2].0 - was[1].0 - 9.0, "nearer the note before, no nearer than it needs: {:?}", moved(&h));
+    s.keys(&[26]);
+    assert_eq!(s.data("note_space"), "2:0.5", "Ctrl+Z: the room as it was");
 }
 
 // ---- bars put in ----

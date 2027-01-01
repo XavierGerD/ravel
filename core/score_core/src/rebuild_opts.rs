@@ -1,8 +1,8 @@
 //! What a rebuild lays the score out with besides its inputs and bars:
 //! the model's options (the score's key, kept with the project or
 //! worked out from the notes; the key changes; whether the notes are written pitch; one piece of
-//! a tied note selected on its own), the layout's (the tempo markings, the bars resized by hand,
-//! the room below a staff by hand, the default gaps, the bar numbers, each staff's room as first
+//! a tied note selected on its own), the layout's (the tempo markings, the bars resized by hand, the
+//! room before notes by hand, the room below a staff by hand, the default gaps, the bar numbers, each staff's room as first
 //! spaced, kept with the project) and the page's (the staff's size, the breaks, the bars kept on a line or a page, the
 //! credits, the staves hidden when empty, the room above a staff on a line), the hidden markings,
 //! and the slurs reshaped and flipped by hand. Read from the project and the tracks through the
@@ -269,6 +269,8 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
             lopts.bar_stretch.insert(mi + 1, f);
         }
     }
+    // the room by hand before the notes at a tick (a note dragged sideways)
+    lopts.note_space = project::note_space(h).into_iter().collect();
 
     // the page: the breaks after bar mi (1-based), the bars kept on its line with the next, those
     // kept on its page with the next. Focus on staves lays its staves out afresh: none of the page's

@@ -279,6 +279,21 @@ impl Act<'_> {
         r.map(|_| true)
     }
 
+    /// a note let go after it was dragged sideways: the room before its column (tick) that many spaces
+    /// more than the score gives (0: as it spaces them)
+    fn note_space(&mut self, op: &Value) -> Result<bool, String> {
+        let tick = need(op, "tick")?;
+        let spaces = op.get("spaces").and_then(Value::as_f64).filter(|s| s.is_finite()).ok_or("act: no spaces")?;
+        if !self.shown { return Ok(false) }
+        let w = project::set_note_space(self.h, tick, (spaces.abs() >= 0.005).then_some(spaces));
+        if w.iter().all(|(k, v)| self.h.project_get_bytes(SECTION, k).unwrap_or_default() == *v) { return Ok(false) }
+        self.undo.begin(self.h);
+        self.write(&w);
+        let flags = ITEMS | self.undo.touched();
+        self.undo.end(self.h, self.live, "Score Editor: note spacing", flags);
+        Ok(true)
+    }
+
     /// markings (their places in the layout, 1-based) hidden (still in force, drawn greyed out), or shown
     /// again when they all are hidden: one step
     fn toggle_hidden(&mut self, is: &[usize]) -> bool {
@@ -340,6 +355,7 @@ impl Act<'_> {
             "show_all_staves" => self.show_all(),
             "bar_width" => self.bar_width(op)?,
             "barline" => self.barline(op)?,
+            "note_space" => self.note_space(op)?,
             "hide_mark" => {
                 let i = int(op, "i").map(|i| i as usize).or(self.ed.mark.as_ref().map(|m| m.i));
                 self.toggle_hidden(&i.into_iter().collect::<Vec<_>>())

@@ -105,6 +105,9 @@ pub struct Opts {
     pub spacing: f64,
     pub bar_stretch: HashMap<usize, f64>, // (by bar, 1-based)
     pub bar_extra: HashMap<usize, f64>,
+    /// the room by hand before the notes at a tick (spaces: less, at most what the notes before need
+    /// of theirs); the rest of the bar moves with them
+    pub note_space: HashMap<i64, f64>,
     pub multirest: bool,
     /// the repeats, endings and signs (repeats.rs)
     pub repeats: Repeats,
@@ -198,6 +201,7 @@ impl Opts {
         let get = |k: &str| v.get(k).map(num_table).unwrap_or_default();
         o.bar_stretch = get("bar_stretch").into_iter().filter_map(|(k, f)| k.parse().ok().map(|i| (i, f))).collect();
         o.bar_extra = get("bar_extra").into_iter().filter_map(|(k, f)| k.parse().ok().map(|i| (i, f))).collect();
+        o.note_space = get("note_space").into_iter().filter_map(|(k, f)| k.parse().ok().map(|t| (t, f))).collect();
         o.staff_gap = get("staff_gap").into_iter().collect();
         o.default_staff_gap = v.get("default_staff_gap").and_then(Value::as_f64);
         o.folder_gap = v.get("folder_gap").and_then(Value::as_f64);
@@ -1383,11 +1387,14 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
             }
             extra = 0.0;
         }
+        let mut free = 0.0;                           // (what the slice before can give of its room)
         for i in 0..slices.len() {
             let a = adv[i] + if total > 0.0 { extra * adv[i] / total } else { 0.0 };
-            x += slices[i].lead;
+            let by = opts.note_space.get(&(m.start + slices[i].t)).copied().filter(|s| s.is_finite()).unwrap_or(0.0);
+            x += slices[i].lead + by.max(-free);
             slices[i].x = x;
             x += a;
+            free = (a - slices[i].minw).max(0.0);
             timemap.push(((m.start + slices[i].t) as f64, slices[i].x));
         }
         let multi_n = multi.get(&mi).copied();
