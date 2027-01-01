@@ -3,7 +3,8 @@
 //! start goes a tick before it, inside a held note at the tick itself; a hairpin ramps from the level at its start to
 //! the dynamic written at its end (else one marking on, implied). The swell on one whole note, written either way; a
 //! dynamic inside a hairpin's ramp its goal; a held note's later piece; the other hand mirrored; a text hairpin. Then
-//! the row itself: a click there picks a beat, a drag a span, Ctrl+E a dynamic, H / Shift+H a hairpin.
+//! the row itself: a click or a drag under the staff picks nothing there; a dynamic goes on a note clicked (Ctrl+E), a
+//! span from one dynamic Shift+clicked to another (H / Shift+H: a hairpin).
 use crate::common;
 use common::edit::{edit, CTRL_E};
 use common::*;
@@ -106,7 +107,7 @@ fn the_other_hand_and_a_text_hairpin() {
     assert!(v.undo().len() == steps && v.notice().unwrap_or_default().contains("needs a span"), "a hairpin at a place, no span: nothing written, it says what it needs: {:?}", v.notice());
 }
 
-// ---- the editor's way in: a click or drag in the dynamics row, then Ctrl+E or H ----
+// ---- the editor's way in: a note clicked, then Ctrl+E; a dynamic, Shift+click on another, then H ----
 
 /// the screen point at a tick in staff 1's dynamics row (spaces under the staff's bottom line)
 fn row_point(s: &Session, tick: i64, below: f64) -> P {
@@ -116,7 +117,8 @@ fn row_point(s: &Session, tick: i64, below: f64) -> P {
     p.screen(x, num(&p.lay["staves"][0]["top"]) + 4.0 + below)
 }
 fn span_of(s: &Session) -> Option<(i64, i64, i64)> { let d = s.st()["dyn_span"].clone(); (!d.is_null()).then(|| (num(&d["t1"]) as i64, num(&d["t2"]) as i64, d["voice"].as_i64().unwrap_or(1))) }
-fn dyn_at(s: &Session, tick: i64, name: &str) { s.click(row_point(s, tick, 2.0)); s.key_menu(CTRL_E, name) }
+/// a dynamic on the note of this head (0: the first)
+fn dyn_on(s: &Session, head: usize, name: &str) { s.click(s.heads()[head]); s.key_menu(CTRL_E, name) }
 /// the layout's dynamics and hairpins: their ticks
 fn drawn(s: &Session) -> (Vec<i64>, Vec<i64>) {
     s.idle(1);
@@ -133,33 +135,28 @@ fn the_dynamics_row() {
     s.idle(4);
     let r = row_point(&s, 1920, 2.0);
     s.click((r.0 + 0.3 * s.space(), r.1));
-    assert_eq!(span_of(&s).map(|d| (d.0, d.2)), Some((1920, 1)), "a point just right of beat 3 under the staff is beat 3, voice 1");
-    s.keys(&[ESC]);
-    s.click(row_point(&s, 1920, -2.0));
-    assert_eq!(span_of(&s), None, "inside the staff: nothing");
+    assert_eq!(span_of(&s), None, "a click under the staff: no place picked in its dynamics row");
+    s.click(row_point(&s, 0, 2.0));
+    assert_eq!(span_of(&s), None, "nor right under a note");
+    s.drag(row_point(&s, 7680, 2.0), row_point(&s, 9600, 2.0));
+    assert_eq!(span_of(&s), None, "nor a span dragged along the row");
     s.keys(&[ESC]);
 
-    dyn_at(&s, 0, "pp");
-    dyn_at(&s, 1920, "mf");
-    dyn_at(&s, 3840, "pp");
-    assert_eq!(lane(&s, 0), [(0, 33, 0), (1920, 80, 0), (3839, 33, 0)], "clicks in the dynamics row and Ctrl+E: pp, mf on beat 3, pp on the next bar");
+    dyn_on(&s, 0, "pp");
+    dyn_on(&s, 1, "mf");
+    dyn_on(&s, 2, "pp");
+    assert_eq!(lane(&s, 0), [(0, 33, 0), (3839, 80, 0), (7679, 33, 0)], "notes clicked and Ctrl+E: pp, mf on bar 2's note, pp on bar 3's");
+    s.keys(&[ESC]);
 
     s.click(mark_point(&s, 0));
-    s.click_with(mark_point(&s, 1920), LMB | SHIFT);
+    s.click_with(mark_point(&s, 3839), LMB | SHIFT);
     let span1 = span_of(&s);
     s.typed("h");
-    s.click(mark_point(&s, 1920));
-    s.click_with(mark_point(&s, 3839), LMB | SHIFT);
+    s.click(mark_point(&s, 3839));
+    s.click_with(mark_point(&s, 7679), LMB | SHIFT);
     let span2 = span_of(&s);
     s.typed_with("H", SHIFT);
-    assert_eq!((span1.map(|d| (d.0, d.1)), span2.map(|d| (d.0, d.1)), lane(&s, 0)), (Some((0, 1920)), Some((1920, 3839)), SWELL.to_vec()),
+    assert_eq!((span1.map(|d| (d.0, d.1)), span2.map(|d| (d.0, d.1)), lane(&s, 0)), (Some((0, 3839)), Some((3839, 7679)), vec![(0, 33, 1), (3839, 80, 1), (7679, 33, 0)]),
                "a dynamic clicked, Shift+click on the next: the span between them; H, Shift+H: the swell");
-    assert_eq!(drawn(&s), (vec![0, 1920, 3839], vec![0, 1920]), "laid out: the three markings, a hairpin from each of the first two");
-
-    s.drag(row_point(&s, 7680, 2.0), row_point(&s, 9600, 2.0));
-    let span3 = span_of(&s);
-    s.typed("h");
-    assert_eq!((span3.map(|d| (d.0, d.1)), lane(&s, 0)[3..].to_vec()), (Some((7680, 9600)), vec![(7679, 33, 1), (9600, 50, 0)]),
-               "a drag along the row where nothing is written: that span; H: a crescendo from bar 3's note to its beat 3");
+    assert_eq!(drawn(&s), (vec![0, 3839, 7679], vec![0, 3839]), "laid out: the three markings, a hairpin from each of the first two");
 }
-

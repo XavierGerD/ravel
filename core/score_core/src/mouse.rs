@@ -117,7 +117,7 @@ fn press(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
     }
     if ed.input { return answer("input", none()) }
     if u.trill_end() { return answer("trill_end", act("trill_end", vec![])) }
-    // the score: a break's mark, a note, a barline, a marking, else a band (or a place in a dynamics row)
+    // the score: a break's mark, a note, a barline, a marking, else a band
     if let Some(bar) = u.a_break() { return answer("break", with("click_break", json!({ "brk": bar }))) }
     if let Some(i) = u.note() {
         let between = shift && ed.others.anchor.is_some();
