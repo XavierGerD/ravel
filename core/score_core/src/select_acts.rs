@@ -393,7 +393,10 @@ impl Edits<'_> {
         a.ed.select_mark(a.lay, None)?;
         a.ed.clear_passage();
         let drums = at.and_then(note_input::drums).cloned();
-        self.press_with(|p| { p.steps = 0.0; p.was_sel = was; p.pitch = Some(pitch as f64); p.fifths = Some(fifths as f64); p.shift = shift; p.drums = drums });
+        // (its column, as the layout places it: its bar's start and its place there; the room by hand before it)
+        let col = a.lay.mticks.get(hit.ev.1.mi).map(|m| m.0 + a.staves[hit.ev.0].ev(hit.ev.1).t)
+            .map(|t| (t, crate::project::note_space(a.h).into_iter().find(|e| e.0 == t).map_or(0.0, |e| e.1)));
+        self.press_with(|p| { p.steps = 0.0; p.was_sel = was; p.pitch = Some(pitch as f64); p.fifths = Some(fifths as f64); p.shift = shift; p.drums = drums; p.col = col });
         if flag(op, "piece") { self.take_piece(i)? } else { self.desk.act().ed.change("piece_tick", Field::Nil)? }
         match text(op, "how").unwrap_or("") {
             "toggle" => for (take, index) in self.head_refs(&[i]) { self.desk.picks().toggle(take, index) },

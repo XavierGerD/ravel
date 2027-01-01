@@ -178,7 +178,11 @@ pub fn paste(st: &Staged, t: Track, part: i64, d: &Data, first: i64, last: i64) 
 /// the bars' own data of a passage (project_copy's): widths, breaks and page holds by tick from
 /// its start
 #[derive(Default, Debug)]
-pub struct ProjectData { pub widths: Vec<(Num, Num)>, pub breaks: Vec<(Num, Vec<u8>)>, pub holds: Vec<Num> }
+pub struct ProjectData {
+    pub widths: Vec<(Num, Num)>, pub breaks: Vec<(Num, Vec<u8>)>, pub holds: Vec<Num>,
+    /// the room by hand before notes (from the passage's start, in ticks; spaces)
+    pub spaces: Vec<(i64, f64)>,
+}
 
 /// the bar's start (layout.mticks[bar + 1].start, starts: by 0-based bar)
 fn start_of(starts: &[i64], bar: Num) -> Option<i64> {
@@ -191,6 +195,7 @@ pub fn project_copy(h: &dyn Host, first: i64, last: i64, bars: bool, starts: &[i
     for (tick, v) in project::bar_widths(h)? {
         if within(tick, first, last) { d.widths.push((sub(tick, first), v)) }
     }
+    d.spaces = project::note_space(h).into_iter().filter(|(t, _)| *t >= first && *t < last).map(|(t, s)| (t - first, s)).collect();
     for (bar, kind) in project::breaks(h) {
         if let Some(s) = start_of(starts, bar).filter(|s| *s >= first && *s < last) { d.breaks.push((Num::I(s - first), kind)) }
     }
@@ -214,6 +219,9 @@ pub fn project_paste(st: &Staged, d: &ProjectData, first: i64, last: i64, bars: 
     let mut parts: Vec<Vec<u8>> = widths.iter().map(|(t, v)| format!("{}:{}", c_g(t.f() / TPQ as f64, 10), c_g(v.f(), 10)).into_bytes()).collect();
     parts.sort();
     stage_project(st, vec![("bar_widths".into(), parts.join(&b";"[..]))]);
+    let mut spaces: Vec<(i64, f64)> = project::note_space(st).into_iter().filter(|(t, _)| *t < first || *t >= last).collect();
+    spaces.extend(d.spaces.iter().map(|(dt, s)| (first + dt, *s)).filter(|(t, _)| *t < last));
+    stage_project(st, vec![(project::NOTE_SPACE.into(), project::note_space_text(&spaces))]);
     let mut breaks = project::breaks(st);
     let mut holds = project::page_holds(st);
     for (i, &s) in starts.iter().enumerate() {

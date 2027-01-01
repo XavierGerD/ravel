@@ -195,6 +195,35 @@ pub fn bar_widths(h: &dyn Host) -> Result<Vec<(Num, Num)>, String> {
     Ok(out)
 }
 
+/// the key of the room by hand before the notes at a tick
+pub const NOTE_SPACE: &str = "note_space";
+/// the room by hand before the notes at a tick (a note dragged sideways): "quarters:spaces;..." ->
+/// (tick, spaces more, or less, than the score gives), by tick; what isn't read left out
+pub fn note_space(h: &dyn Host) -> Vec<(i64, f64)> { note_space_of(&get(h, NOTE_SPACE)) }
+pub fn note_space_of(v: &[u8]) -> Vec<(i64, f64)> {
+    let mut out: Vec<(i64, f64)> = String::from_utf8_lossy(v).split(';').filter_map(|e| {
+        let (q, s) = e.split_once(':')?;
+        let (q, s) = (q.trim().parse::<f64>().ok()?, s.trim().parse::<f64>().ok()?);
+        (q.is_finite() && q >= 0.0 && s.is_finite()).then(|| ((q * TPQ as f64 + 0.5).floor() as i64, s))
+    }).collect();
+    out.sort_by_key(|e| e.0);
+    out.dedup_by_key(|e| e.0);
+    out
+}
+/// ...as it's kept: those not 0 (within a hundredth of a space), by tick
+pub fn note_space_text(list: &[(i64, f64)]) -> Vec<u8> {
+    let mut list: Vec<(i64, f64)> = list.iter().copied().filter(|e| e.1.abs() >= 0.005).collect();
+    list.sort_by_key(|e| e.0);
+    let parts: Vec<String> = list.iter().map(|(t, s)| format!("{}:{}", c_g(*t as f64 / TPQ as f64, 10), c_g(*s, 4))).collect();
+    parts.join(";").into_bytes()
+}
+/// the room before the notes at tick set (none: as the score spaces them)
+pub fn set_note_space(h: &dyn Host, tick: i64, spaces: Option<f64>) -> Writes {
+    let mut list: Vec<(i64, f64)> = note_space(h).into_iter().filter(|e| e.0 != tick).collect();
+    if let Some(s) = spaces { list.push((tick, s)) }
+    vec![(NOTE_SPACE.into(), note_space_text(&list))]
+}
+
 /// one of the score's tempo texts (S.tempo_text's), its numbers None where Lua can't read them
 pub type TempoText = crate::tempo::TempoText;
 pub fn tempo_text(h: &dyn Host) -> Vec<TempoText> { crate::tempo::tempo_text(&get(h, "tempo_text")) }

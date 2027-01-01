@@ -28,7 +28,8 @@ use crate::sel_other::DynSpan;
 /// facts so far (f: a bar's stretch, end_tick: a trill line's end, as laid out), and what the press
 /// found: a barline's bar (0-based) and its stretchable width (w0), a hairpin's end (which: 1 its
 /// start, 2 its end), the pins of a slur that move (moves: 1 to 4), a note's pitch, a staff of the
-/// bars selected and the bar there, dragged up or down (gap: [staff, 1-based, bar, 0-based])
+/// bars selected and the bar there, dragged up or down (gap: [staff, 1-based, bar, 0-based]). A note
+/// goes one way only, as it first moves: up or down its pitch (axis y), sideways the room before it (x)
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Press {
     pub kind: String, pub x: f64, pub y: f64, pub sx: f64, pub sy: f64, pub cap: i64, pub moved: bool,
@@ -46,6 +47,8 @@ pub struct Press {
     pub pencil: Option<Pencil>,
     /// a controller's point dragged in a MIDI lane: the controller (vel: its value; which: its place among the lane's points)
     pub cc: Option<i64>,
+    /// a note's column (dragged sideways, dx: by how much, in spaces): its tick, the room by hand before it
+    pub col: Option<(i64, f64)>,
 }
 
 /// a curve drawn across a MIDI lane, pressed where it has no bar: its staff (0-based), where it was pressed
@@ -212,6 +215,7 @@ impl Editor {
         let (mx, my) = (frame.get("mx").and_then(Value::as_f64).unwrap_or(0.0), frame.get("my").and_then(Value::as_f64).unwrap_or(0.0));
         match name_of(&a).as_slice() {
             b"note" => {
+                if p.axis.is_none() { p.axis = Some("y".into()) }
                 p.steps = num_of(a.get(1)).unwrap_or(0.0);
                 if flag_of(a.get(2)) {
                     self.change("drag_steps", Field::Num(p.steps))?;
@@ -219,6 +223,10 @@ impl Editor {
                 }
             }
             b"slide" => p.dx = num_of(a.get(1)).unwrap_or(0.0),
+            b"note_space" => {
+                p.axis = Some("x".into());
+                p.dx = num_of(a.get(1)).unwrap_or(0.0);
+            }
             b"velocity" => p.steps = num_of(a.get(1)).unwrap_or(0.0),
             b"pencil" => {
                 let sp = frame.get("sp").and_then(Value::as_f64).unwrap_or(1.0);
@@ -240,7 +248,8 @@ impl Editor {
     /// what's being dragged laid out where it goes as it moves (lifts.rs's drag): the score is built again only when
     /// that place changes. A barline: its bar wider or narrower, in 2 % steps (the press's f); a trill
     /// line's end (x: the mouse in score units): on the grid of the value being entered (its
-    /// end_tick), none before the trill; a marking: on the note it goes to (target, its tick).
+    /// end_tick), none before the trill; a marking: on the note it goes to (target, its tick); a note
+    /// dragged sideways: the room before its column, by quarter spaces.
     /// Whether that changed
     pub fn press_live(&mut self, lay: &Layout, x: f64, target: Option<i64>) -> Result<bool, String> {
         let Some(mut p) = self.press.clone() else { return Ok(false) };
@@ -262,6 +271,8 @@ impl Editor {
                     Drag { kind: "trill".into(), staff, tick: Some(from as i64), e: Some(t), ..Drag::default() }
                 })
             }
+            "note" => p.col.filter(|_| p.axis.as_deref() == Some("x"))
+                .map(|(tick, was)| Drag { kind: "space".into(), tick: Some(tick), f: Some(was + p.dx), ..Drag::default() }),
             "mark" => {
                 let m = held()?;
                 let mark = DragMark { kind: m.rec.kind.to_string(), label: m.rec.label.clone(), name: m.rec.name.clone() };
