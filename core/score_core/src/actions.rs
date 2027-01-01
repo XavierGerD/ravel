@@ -403,7 +403,7 @@ impl Act<'_> {
 /// staff_menu (staff), bar_menu (m, x, staff), barline_menu (m, staff) and bar_hotkey (kind: time, key,
 /// clef, tempo), and menu_item (the item picked of the menu one of them offered, or the ribbon's button pressed);
 /// switch and setting (name) and own (run: what the script does itself); mark_menu (i: the marking right-clicked), slur_menu
-/// and flip_slur (the slur selected), dynamics_menu, typed_text (class, title, prompt, default: a text
+/// and flip_slur (the slur selected), flip_tie (the tie selected), dynamics_menu, typed_text (class, title, prompt, default: a text
 /// for the selected notes), add_marking (apply: put on the notes selected too) and dictionary (the
 /// project's custom markings), credits, page_setup, page_settings (seed: the project given those it
 /// doesn't have), staff_data (writes: [track, key, value]...), transposition (tracks, name),

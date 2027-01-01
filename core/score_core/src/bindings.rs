@@ -147,7 +147,7 @@ fn slot_key(id: &str, slot: &str) -> String { format!("{id}:{slot}") }
 /// the states the editor can be in, one of each kind (When's), for what a key would do there
 pub fn states() -> Vec<State> {
     use When::*;
-    [Editing, Input, Nothing, Notes, Bars, Mark("slur"), Mark("artic"), Mark("clef"), Mark("rest"), Mark("dyn"), Marks,
+    [Editing, Input, Nothing, Notes, Bars, Mark("slur"), Mark("tie"), Mark("artic"), Mark("clef"), Mark("rest"), Mark("dyn"), Marks,
      Break, Rubato, RubatoResult, Said, Always].into_iter().map(When::state).collect()
 }
 
@@ -342,7 +342,7 @@ mod tests {
     fn what_a_key_takes_over() {
         let b = Bindings::default();
         let names = |v: Vec<&Shortcut>| v.iter().map(|s| s.id).collect::<Vec<_>>();
-        assert_eq!(names(b.takes_from("slur", "S", &combo("X"))), ["flip_stems", "flip_slur", "flip_articulations"]);
+        assert_eq!(names(b.takes_from("slur", "S", &combo("X"))), ["flip_stems", "flip_slur", "flip_tie", "flip_articulations"]);
         assert_eq!(names(b.takes_from("go_to_bar", "Ctrl+G", &combo("Ctrl+J"))), Vec::<&str>::new());
         assert_eq!(names(b.takes_from("copy", "Ctrl+C", &combo("Ctrl+V"))), ["paste"]);
     }

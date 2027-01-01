@@ -31,7 +31,7 @@ use crate::sel_other::{Anchor, Barline, DynSpan};
 use crate::theory::TPQ;
 
 /// what a box doesn't take: what the notes are written with
-const BOX_SKIP: [&str; 7] = ["rest", "clef", "keysig", "timesig", "beam", "flag", "repeat"];
+const BOX_SKIP: [&str; 8] = ["rest", "clef", "keysig", "timesig", "beam", "flag", "repeat", "tie"];
 
 fn flag(op: &Value, k: &str) -> bool { op.get(k).and_then(Value::as_bool).unwrap_or(false) }
 fn num(op: &Value, k: &str) -> Result<f64, String> { op.get(k).and_then(Value::as_f64).filter(|x| x.is_finite()).ok_or_else(|| format!("act: no {k}")) }

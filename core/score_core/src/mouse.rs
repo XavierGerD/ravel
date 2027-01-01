@@ -167,7 +167,7 @@ pub(crate) fn drag(op: &Value) -> Result<V, String> {
         return answer(act("velocity", vec![floor((dy - my) / per + 0.5)]));
     }
     if kind == "barline" || kind == "trill_end" { return answer(act("slide", vec![V::Float((mx - dx) / sp), V::Bool(moved)])) }
-    if mark == Some("repeat") && kind == "mark" { return answer(none()) }   // (kept by bar: it stays there)
+    if matches!(mark, Some("repeat" | "tie")) && kind == "mark" { return answer(none()) }   // (kept by bar, by its notes: it stays there)
     if kind == "mark" && moved && axis.is_none() {   // up or down: moved by hand; sideways: to a note
         let vertical = mark == Some("beam") || mark == Some("flag") || (my - dy).abs() > (mx - dx).abs();
         return answer(act("axis", vec![V::Bool(mark != Some("clef") && vertical)]));

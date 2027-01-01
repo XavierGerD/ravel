@@ -110,6 +110,9 @@ impl Edits<'_> {
             items.extend([Item::line(), repeats::items(h, m1, m2)]);
             return self.offer(items)
         }
+        if m.rec.kind == "tie" {
+            return if picked == Some(1) { self.flip_tie() } else if picked.is_none() { self.choose("mark_menu", json!({ "i": i }), &["Flip\tX".into()]) } else { Ok(false) }
+        }
         let text = if m.rec.kind == "pin" { self.as_text(&m) } else { None };
         match (picked, text) {
             (None, _) => {
@@ -156,6 +159,24 @@ impl Edits<'_> {
         self.step(name, |d| {
             let mut a = d.desk.act();
             let plan = f(a.h, s.track, &s.key("slurs"), tick as i64)?;
+            a.write_track(s.track, &plan);
+            Ok(true)
+        })
+    }
+
+    /// X on the tie selected: to the other side of its notes, or back to its own (kept with its staff's
+    /// markings moved by hand, by layout.rs's tie_key), one undo step
+    fn flip_tie(&mut self) -> Result<bool, String> {
+        let a = self.desk.act();
+        let m = a.ed.mark.as_ref().filter(|_| a.shown).and_then(|m| Held::of(a.lay, a.staves, m.i)).filter(|m| m.rec.kind == "tie");
+        let Some(m) = m else { return Ok(false) };
+        let Some(s) = self.staff(m.rec.staff) else { return Ok(false) };
+        let key = crate::layout::mark_key(&m.rec);
+        self.step("flip tie", |d| {
+            let mut a = d.desk.act();
+            let which = s.key("marks_dy");
+            let flipped = track::mark_offsets(a.h, s.track, &which).iter().any(|(k, v)| k == key.as_bytes() && v.f() != 0.0);
+            let plan = writes::set_mark_offset(a.h, s.track, &which, key.as_bytes(), (!flipped).then_some(1.0));
             a.write_track(s.track, &plan);
             Ok(true)
         })
@@ -418,6 +439,7 @@ impl Edits<'_> {
             "mark_menu" => self.mark_menu(op),
             "slur_menu" => self.slur_menu(op),
             "flip_slur" => self.on_slur("flip slur", writes::toggle_slur_flip),
+            "flip_tie" => self.flip_tie(),
             "dynamics_menu" => self.dynamics_menu(op),
             "typed_text" => self.typed_text(op),
             "add_marking" => self.add_marking(op),
