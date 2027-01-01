@@ -23,9 +23,11 @@ fn a_barline_dragged() {
     let bl = end(&s);
     let live = s.drag_with((bl + 1.0, y), (bl + 28.0, y), LMB, |s| barlines(&s.score_ops()));
     assert!(live.iter().any(|x| (x - bl - 28.0).abs() <= 3.0) && !live.contains(&bl), "laid out as it goes, under the mouse: {bl} {live:?}");
-    let kept = s.data("bar_widths");
-    assert!(kept.strip_prefix("0:").and_then(|k| k.split(';').next().unwrap().parse::<f64>().ok()).is_some_and(|w| w > 1.05), "bar 1 wider: {kept}");
-    assert_eq!(s.undo().last().map(String::as_str), Some("bar width"));
+    // (on the pages: bar 1 wider by the room bar 2 gives, barline_drag.rs)
+    let kept = s.data("bar_room");
+    let room: Vec<f64> = kept.split(';').filter_map(|e| e.split_once(':')?.1.parse().ok()).collect();
+    assert!(kept.starts_with("0:") && room.len() == 2 && room[0] > 1.0 && near(room[0], -room[1]), "bar 1 wider, bar 2 as much narrower: {kept}");
+    assert_eq!(s.undo().last().map(String::as_str), Some("move barline"));
     let menu = s.menu_text((end(&s) + 1.0, y));
     for item in ["Time signature at bar 2", "Key signature at bar 2", "Clef change before bar 2"] { assert!(menu.contains(item), "{item} in {menu}") }
 }

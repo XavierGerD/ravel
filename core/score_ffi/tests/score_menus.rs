@@ -152,18 +152,67 @@ fn a_barline_clicked_near_it() {
             .setting("space", &sp.to_string()).size(1100.0, 1400.0));
         s.idle(3);
         // (the barlines drawn, through a staff or more: clicked in their top staff; a double one's thin line left out)
-        let drawn: Vec<P> = s.ops().into_iter().filter(|o| !o.over && o.is(common::draw::Kind::Rect) && o.y > 94.0 && o.h > 3.9 * sp && o.w < 0.7 * sp + 2.0)
-            .map(|o| (o.x + o.w / 2.0, o.y + 2.0 * sp)).collect();
-        let lines: Vec<P> = drawn.iter().copied().filter(|&(x, y)| !drawn.iter().any(|&(x2, y2)| y2 == y && x2 > x && x2 - x < sp)).collect();
+        let drawn: Vec<(P, f64, f64)> = s.ops().into_iter().filter(|o| !o.over && o.is(common::draw::Kind::Rect) && o.y > 94.0 && o.h > 3.9 * sp && o.w < 0.7 * sp + 2.0)
+            .map(|o| ((o.x + o.w / 2.0, o.y), o.h, o.w)).collect();
+        // (each barline: its last line's middle, its top, its height, and the middle of all its lines, a double one's two)
+        let lines: Vec<(P, f64, f64)> = drawn.iter().copied().filter(|&((x, y), ..)| !drawn.iter().any(|&((x2, y2), ..)| y2 == y && x2 > x && x2 - x < sp))
+            .map(|((x, y), h, w)| {
+                let left = drawn.iter().filter(|&&((x2, y2), ..)| y2 == y && x2 <= x && x - x2 < sp).map(|&((x2, _), _, w2)| x2 - w2 / 2.0).fold(x - w / 2.0, f64::min);
+                ((x, y), h, (left + x + w / 2.0) / 2.0)
+            }).collect();
         let sel = |at: P| { s.act("deselect", json!({})); s.click(at); s.st()["sel_barline"].clone() };
-        let mut seen = 0;
-        for (x, y) in lines {
+        let (mut seen, mut across) = (0, 0);
+        for ((x, top), h, mid) in lines {
+            let y = top + 2.0 * sp;
             let on = sel((x, y));
             if on.is_null() { continue }                          // (a line's first, the last's thin line: no bar ends there)
             let (l, r) = (sel((x - 4.0, y)), sel((x + 4.0, y)));
             assert!(l == on && r == on, "sp {sp}: 4 pixels either side of the barline at {x:.1}, {y:.0}: {on}, left {l}, right {r}");
+            // (shown over it as drawn: centred on it, from its top to its bottom, not past them)
+            // (what's drawn over the score with it selected and not: the edit cursor the click took there left out)
+            sel((x, y));
+            let rects = |s: &Session| s.ops().into_iter().filter(|o| o.over && o.is(common::draw::Kind::Rect) && o.h >= h - 1.0 && (o.x + o.w / 2.0 - x).abs() < 3.0 * sp).collect::<Vec<_>>();
+            let with = rects(&s);
+            s.act("deselect", json!({}));
+            let without: Vec<(f64, f64, f64, f64)> = rects(&s).iter().map(|o| (o.x, o.y, o.w, o.h)).collect();
+            let over: Vec<_> = with.into_iter().filter(|o| !without.contains(&(o.x, o.y, o.w, o.h))).collect();
+            assert!(over.len() == 2 && over.iter().all(|o| (o.x + o.w / 2.0 - mid).abs() <= 1.0 && (o.y - top).abs() <= 1.0 && (o.y + o.h - top - h).abs() <= 1.0),
+                    "sp {sp}: the barline at {mid:.1} shown centred on it, all its height ({top:.0} to {:.0}): {:?}", top + h, over.iter().map(|o| (o.x, o.w, o.y, o.h)).collect::<Vec<_>>());
+            // (a grand staff's, between its staves: clicked there too)
+            if h > 8.0 * sp {
+                let mid = top + h / 2.0;
+                let (m, l, r) = (sel((x, mid)), sel((x - 4.0, mid)), sel((x + 4.0, mid)));
+                assert!(m["m"] == on["m"] && l["m"] == on["m"] && r["m"] == on["m"], "sp {sp}: between the staves, at {x:.1}, {mid:.0}: {m}, left {l}, right {r}");
+                across += 1;
+            }
             seen += 1;
         }
-        assert!(seen >= 30, "sp {sp}: {seen} barlines clicked");
+        assert!(seen >= 30 && across >= 10, "sp {sp}: {seen} barlines clicked, {across} between a grand staff's staves");
     }
+}
+
+/// a grand staff's barline selected on a line its staves were moved apart on (the room under the upper one given by
+/// hand: drawn a staff at a time): shown once, over both staves and the line joining them, not a piece a staff
+#[test]
+fn a_barline_shown_whole_across_a_grand_staff_moved_apart() {
+    let _one = alone();
+    let q: Vec<N> = (0..16).map(|i| n(i * Q, (i + 1) * Q, 72)).chain((0..16).map(|i| n(i * Q, (i + 1) * Q, 43))).collect();
+    let s = Session::new(project(vec![track("Piano", vec![item(0.0, 8.0, &q)])]).data("line_gaps", &format!("0:{}:2=4;", guid(0))).setting("page", "1"));
+    s.idle(3);
+    let sp = s.space();
+    // (bar 1's barline as drawn, through both staves: its middle, top and bottom)
+    let p = s.placed();
+    let m = &p.lay["measures"][0];
+    let end = p.screen(num(&m["x"]) + num(&m["w"]) - 0.08, num(&p.lay["staves"][0]["top"]) + 2.0);
+    let line = s.ops().into_iter().filter(|o| !o.over && o.is(common::draw::Kind::Rect) && o.h > 8.0 * sp && (o.x + o.w / 2.0 - end.0).abs() < sp)
+        .map(|o| (o.x + o.w / 2.0, o.y, o.y + o.h)).next().expect("bar 1's barline, through both staves");
+    let rects = |s: &Session| s.ops().into_iter().filter(|o| o.over && o.is(common::draw::Kind::Rect) && (o.x + o.w / 2.0 - line.0).abs() < 2.0 * sp)
+        .map(|o| (o.x, o.y, o.w, o.h)).collect::<Vec<_>>();
+    s.act("deselect", json!({}));
+    let without = rects(&s);
+    s.click(end);
+    assert_eq!(s.st()["sel_barline"]["m"], 0, "bar 1's barline selected");
+    let shown: Vec<_> = rects(&s).into_iter().filter(|r| !without.contains(r)).collect();
+    assert!(shown.len() == 2 && shown.iter().all(|&(x, y, w, h)| (y - line.1).abs() <= 1.0 && (y + h - line.2).abs() <= 1.0 && (x + w / 2.0 - line.0).abs() <= 1.0),
+            "its box and its line, each once, from its top, not above it, ({:.0}) to its bottom ({:.0}), centred on it ({:.1}): {shown:?}", line.1, line.2, line.0);
 }

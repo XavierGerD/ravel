@@ -116,7 +116,7 @@ fn key_bar(key: &[u8]) -> Option<f64> {
 }
 
 /// Clear formatting on bars m1 to m2 (0-based): the breaks after them, the rooms by hand on their
-/// lines, their widths and the room before their notes by hand let go. The writes, and whether anything was set by hand.
+/// lines, their widths, the room before their notes and the room their barlines were dragged by let go. The writes, and whether anything was set by hand.
 pub fn clear(h: &dyn Host, lay: &Layout, pg: Option<&Pages>, m1: i64, m2: i64) -> Result<(Writes, bool), String> {
     let (mut writes, mut changed) = (Vec::new(), false);
     let (mut br, mut holds) = (project::breaks(h), project::page_holds(h));
@@ -152,6 +152,10 @@ pub fn clear(h: &dyn Host, lay: &Layout, pg: Option<&Pages>, m1: i64, m2: i64) -
         let kept: Vec<(i64, f64)> = spaces.iter().copied().filter(|(t, _)| *t < a.0 || *t >= z.0 + z.1).collect();
         if kept.len() != spaces.len() { writes.push((project::NOTE_SPACE.into(), project::note_space_text(&kept))); changed = true }
     }
+    // (the room barlines dragged moved: those bars', and before and after their lines)
+    let starts: Vec<i64> = (m1..=m2).filter_map(span).map(|t| t.0).collect();
+    let room = project::clear_room(h, &starts);
+    if !room.is_empty() { writes.extend(room); changed = true }
     Ok((writes, changed))
 }
 

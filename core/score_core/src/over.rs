@@ -155,7 +155,9 @@ impl Over<'_> {
         let names = (sy.names_w * sp).floor();
         let content = sy.header_w.map_or(names, |w| ((sy.names_w + self.lay.left + w) * sp).floor());
         let end = sy.m2.checked_sub(1).and_then(|m| lay.measures.get(m)).map_or(sy.xb, |m| sy.xb.max(m.x + m.w));
-        let end = r.w.ceil().min((r.ox - bx + end * sp).floor() + PAST);
+        // (past it a space at the most, short of the next page: a line's last barline selected shown whole)
+        let past = PAST.max(sp.ceil()).min(win.gap.max(PAST));
+        let end = (r.w.ceil() + past).min((r.ox - bx + end * sp).floor() + past);
         let bleed = (BLEED * sp).ceil();
         let mut pane = Pane { sy, ox: r.ox, oy: r.oy, l: bx + content, r: bx + end, fold: None };
         let (top, height) = (by - bleed, sy.h.unwrap_or(lay.height) * sp + 2.0 * bleed);
@@ -197,6 +199,7 @@ impl Over<'_> {
                     self.tempo(pen, &pane);
                     self.cursors(pen, &pane);
                     self.passage(pen, &pane);
+                    self.barline_sel(pen, &pane);
                     // (a lane: once, moved with its staff as the score moves it, not a band at a time: a band's
                     // edge can cross it, drawing it twice)
                     self.velocities(pen, &pane);
@@ -211,6 +214,7 @@ impl Over<'_> {
                     self.caret(pen, &pane);
                     self.passage(pen, &pane);
                     self.at_ends(pen, &pane);
+                    self.barline_sel(pen, &pane);
                     self.ghost(pen, &pane, at);
                     self.velocities(pen, &pane);
                     self.marks(pen, &pane);
@@ -417,15 +421,26 @@ impl Over<'_> {
             pen.ghost(x, y(g.pos), sp, g.head, &ledgers, &dots);
         }
     }
-    /// the barline selected, on its staff; the line's own break set by hand, a faint mark over its end
-    fn at_ends(&self, pen: &mut Pen, p: &Pane) {
+    /// the barline selected, once over the whole of it: across, its thin line or its thin and thick ones; down, from
+    /// the first staff it goes through to the last (a grand staff's two and the line joining them), each where its
+    /// line moved it (p.fold)
+    fn barline_sel(&self, pen: &mut Pen, p: &Pane) {
         let sp = self.ed.sp;
         // (on its bar's line only: the line after it starts at the same place across)
-        let b = self.ed.others.barline.as_ref().filter(|b| b.m as usize + 1 >= p.sy.m1 && (b.m as usize) < p.sy.m2);
-        if let Some((m, s)) = b.and_then(|b| Some((self.bar(b.m)?, self.staff(b.staff)?))) {
-            let x = (p.ox + (m.x + m.w) * sp + 0.5).floor();
-            if x >= p.l && x <= p.r { pen.barline(x, p.oy + (s.top - 0.5) * sp, 5.0 * sp) }
-        }
+        let Some(b) = self.ed.others.barline.as_ref().filter(|b| b.m as usize + 1 >= p.sy.m1 && (b.m as usize) < p.sy.m2) else { return };
+        let Some((x1, x2)) = crate::under::drawn_barline(self.lay, b.m as usize) else { return };
+        let Some((a, z)) = (b.staff as usize).checked_sub(1).and_then(|i| crate::under::barline_staves(self.lay, i)) else { return };
+        // (its staves the line shows: a hidden one has no place on it)
+        let shown = || (a..=z).filter_map(|i| Some((i, match &p.fold { Some(f) => f.staff_dy(i)?, None => 0.0 })));
+        let (Some((a, up_a)), Some((z, up_z))) = (shown().next(), shown().last()) else { return };
+        let (top, bottom) = (self.lay.staves[a].top - up_a, self.lay.staves[z].top + 4.0 - up_z);
+        let (x1, x2) = (p.ox + x1 * sp, p.ox + x2 * sp);
+        // (down, the staves' own height: their top line to their bottom one, not past)
+        if x2 >= p.l && x1 <= p.r { pen.barline(x1, x2, p.oy + top * sp, (bottom - top) * sp, sp) }
+    }
+    /// the line's own break set by hand, a faint mark over its end
+    fn at_ends(&self, pen: &mut Pen, p: &Pane) {
+        let sp = self.ed.sp;
         if let (Some(page), Some(s)) = (self.break_of(p.sy), self.lay.staves.first()) {
             let (side, left, over) = BREAK_BOX;
             pen.break_mark(p.ox + (p.sy.xb - left) * sp, p.oy + (s.top - over) * sp, side * sp, page, self.ed.others.brk == Some(p.sy.m2 as f64 - 1.0));

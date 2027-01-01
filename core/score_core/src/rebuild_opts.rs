@@ -304,6 +304,11 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
     hide.sort();
     hide.dedup();
     let line_gaps = project::line_gaps(h).into_iter().filter(|_| formatted).filter_map(|(k, n)| finite(n).map(|g| (lossy(&k), g))).collect();
+    // the room barlines dragged moved, by the bar (1-based) starting at each tick
+    let by_bar = |key: &str| -> HashMap<usize, f64> {
+        project::room(h, key).into_iter().filter(|_| formatted)
+            .filter_map(|(t, s)| Some((rd.measures.iter().position(|m| m.start == t)? + 1, s))).collect()
+    };
     let page = PageIn {
         staff_mm: ed.staff_mm,
         paper: ed.paper(),
@@ -317,6 +322,9 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
         ids: Vec::new(),                            // (the staves' ids, the names' room: the core's)
         full_w: names,
         short_w: names,
+        bar_room: by_bar(project::BAR_ROOM),
+        line_before: by_bar(project::LINE_BEFORE),
+        line_after: by_bar(project::LINE_AFTER),
     };
     let hidden = project::hidden_marks(h).iter().map(|k| lossy(k)).collect();
     Ok(Settings { mopts, lopts, page, hidden, score_key, shapes })

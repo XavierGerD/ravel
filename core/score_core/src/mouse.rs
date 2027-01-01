@@ -62,8 +62,9 @@ pub(crate) fn lua_of(v: &Value) -> V {
 }
 
 /// a barline's facts (i: the repeat sign there, if it has one)
-fn at_barline(u: &Under, m: i64, staff: usize) -> Value {
+fn at_barline(u: &Under, m: i64, staff: usize, start: bool) -> Value {
     let mut v = json!({ "m": m, "staff": staff });
+    if start { v["start"] = json!(true); return v }       // (a line's first: its system's barline, dragged only)
     if let Some(i) = u.mark().filter(|&i| u.lay.marks[i].kind == "repeat") { v["i"] = json!(i + 1) }
     v
 }
@@ -87,6 +88,10 @@ fn press(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
     if let Some(b) = u.filter(|_| left && !alt).and_then(Under::scrollbar) { return answer(b.kind(), act("scrollbar", vec![])) }
     if let Some(si) = u.filter(|_| left).and_then(Under::lane_picker) { return answer("gutter", with("lane_menu", json!({ "staff": si }))) }
     if let Some(si) = u.filter(|_| left).and_then(Under::midi_name) { return answer("gutter", with("midi_lane", json!({ "staff": si }))) }
+    // (a line's first barline, just left of it: where the names end)
+    if let Some((m, staff, true)) = u.filter(|_| left && !alt && !middle && !ed.input).and_then(Under::barline_near) {
+        return answer("barline", with("click_barline", at_barline(u.unwrap(), m, staff, true)));
+    }
     if u.is_some_and(|u| mx < u.names_end()) { return answer("gutter", none()) }
     // the selected marking's handles: a hairpin's ends, an anchor (a beam's end, a flag's stem tip),
     // a slur's pins
@@ -125,7 +130,7 @@ fn press(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
                   else if !u.note_selected(i) { "only" } else { "none" };
         return answer("note", with("click_note", json!({ "i": i + 1, "piece": !(shift || ctrl), "how": how, "anchor": !between })));
     }
-    if let Some((m, staff)) = u.barline() { return answer("barline", with("click_barline", at_barline(u, m, staff))) }
+    if let Some((m, staff, start)) = u.barline() { return answer("barline", with("click_barline", at_barline(u, m, staff, start))) }
     // (Shift or Ctrl+click on a rest: the passage grows, not the rest picked)
     if let Some(i) = u.mark().filter(|&i| !(u.lay.marks[i].kind == "rest" && (shift || ctrl))) {
         // (Shift+click on a dynamic in the row of the span chosen or of a selected one: the span to it)
@@ -135,7 +140,7 @@ fn press(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
         return answer("mark", with("click_mark", json!({ "i": i + 1 })));
     }
     // (near a barline, over nothing else: it, not its bar; with Shift or Ctrl the passage grows)
-    if let Some((m, staff)) = u.barline_near().filter(|_| !(shift || ctrl)) { return answer("barline", with("click_barline", at_barline(u, m, staff))) }
+    if let Some((m, staff, start)) = u.barline_near().filter(|_| !(shift || ctrl)) { return answer("barline", with("click_barline", at_barline(u, m, staff, start))) }
     let p = u.place();
     answer("band", with("click_band", json!({ "x": p.x, "y": p.y, "staff": p.staff })))
 }
@@ -239,9 +244,9 @@ fn right(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
         return act("slur_menu", vec![]);
     }
     if let Some(i) = u.note() { return with(if ed.radial_menu { "note_radial" } else { "note_menu" }, json!({ "i": i + 1 })) }
-    if let Some((m, staff)) = u.barline() { return with("barline_menu", at_barline(u, m, staff)) }
+    if let Some((m, staff, false)) = u.barline() { return with("barline_menu", at_barline(u, m, staff, false)) }
     if let Some(i) = mark.filter(|&i| u.lay.marks[i].kind != "rest") { return with("mark_menu", json!({ "i": i + 1 })) }
-    if let Some((m, staff)) = u.barline_near() { return with("barline_menu", at_barline(u, m, staff)) }
+    if let Some((m, staff, false)) = u.barline_near() { return with("barline_menu", at_barline(u, m, staff, false)) }
     let p = u.place();
     u.bar().map_or(none(), |m| with("bar_menu", json!({ "m": m, "x": p.x, "staff": p.staff })))
 }

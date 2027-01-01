@@ -750,7 +750,9 @@ impl Geo {
     /// the line's score as it's drawn (into its bleed), and its header
     fn score(&self, sy: &System, diff: bool, export: bool) -> View {
         let (lh, bleed) = self.drawn_h(sy);
-        View { x0: self.ox, y0: 0.0, sp: self.sp, left: self.content, right: self.iw, line_right: Some(self.end.min(self.iw)), top: -bleed, bottom: lh + bleed, bars: Some((sy.m1, sy.m2)), diff: diff && !export, export }
+        // (room by hand after the line: what's past its end, the next line's, cut off where the room starts)
+        let right = self.iw - (sy.after * self.sp).floor();
+        View { x0: self.ox, y0: 0.0, sp: self.sp, left: self.content, right, line_right: Some(self.end.min(self.iw)), top: -bleed, bottom: lh + bleed, bars: Some((sy.m1, sy.m2)), diff: diff && !export, export }
     }
     /// (ending where the paper over what's before the bars does, its staff lines meeting theirs)
     fn header_view(&self, export: bool) -> View {
@@ -799,7 +801,7 @@ fn line_into(rec: &mut Rec, lay: &Layout, pg: &Pages, sy: &System, diff: bool, e
     // (kept to the line's own rect, the staff lines running the score's length; taller with room
     // added, and its bleed above and below)
     let (lh, bleed) = g.drawn_h(sy);
-    rec.clip(0.0, -bleed, g.iw, lh + 2.0 * bleed);
+    rec.clip(0.0, -bleed, g.iw - (sy.after * sp).floor(), lh + 2.0 * bleed);    // (short of the room by hand after it)
     draw_folded(&lay.prims, Some(lay), lay.height, &g.score(sy, diff, export), rec, fonts, fold.as_ref());
     rec.set(PAPER, 1.0);
     let ph = sy.h.map_or(g.ih, |h| (h * sp).ceil());   // (as tall as the line is drawn, not the score: B47)
@@ -818,7 +820,7 @@ fn line_into(rec: &mut Rec, lay: &Layout, pg: &Pages, sy: &System, diff: bool, e
 pub fn line_key(lay: &Layout, pg: &Pages, sy: &System, diff: bool) -> u64 {
     let g = geo(lay, pg, sy);
     let mut h = Key::new();
-    for v in [pg.space, lay.left, lay.height, sy.names_w, sy.xb - sy.xa, g.content, g.iw, g.ih, g.xe - g.ox, g.end - g.ox] { h.f(v) }
+    for v in [pg.space, lay.left, lay.height, sy.names_w, sy.after, sy.xb - sy.xa, g.content, g.iw, g.ih, g.xe - g.ox, g.end - g.ox] { h.f(v) }
     h.u(sy.m1 as u64);
     h.u(sy.m2 as u64);
     h.u(sy.full as u64 | (diff as u64) << 1);

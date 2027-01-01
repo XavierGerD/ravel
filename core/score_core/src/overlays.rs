@@ -189,12 +189,17 @@ impl Pen {
     pub fn plus(&mut self, x: f64, y: f64, size: f64, open: bool) {
         self.out.push(json!(["text", x.floor(), y.floor(), if open { "\u{2212}" } else { "+" }, size, "accent"]));
     }
-    /// the barline selected at x (on the pixel grid), from y, h tall (its staff's 4 spaces and half a space over
-    /// and under): drawn over, in a box shaded as a selected bar is, a space wide (8 points at the least)
-    pub fn barline(&mut self, x: f64, y: f64, h: f64) {
-        let (dx, w, half) = (self.p(2.0), self.p(3.0), (h / 10.0).max(self.p(4.0)).floor());
-        self.rect(x - half, y.floor(), 2.0 * half, h.floor(), json!("sel"), 0.18);
-        self.rect(x - dx, y.floor(), w, h.floor(), json!("sel"), 0.9);
+    /// the barline selected at x (on the pixel grid), from y, h tall (its staves' top line to their bottom one, not
+    /// past): drawn over, in a box shaded as a selected bar is, a space wide (8 points at the least)
+    pub fn barline(&mut self, x1: f64, x2: f64, y: f64, h: f64, sp: f64) {
+        // (both centred on the line as drawn, x1 to x2: the box half a space or 4 points either side of it, the line
+        // over it a point either side, the two on the same pixels either side)
+        let (mid, one) = ((x1 + x2) / 2.0, self.p(1.0));
+        let (line, half) = (((x2 - x1) / 2.0 + one).ceil(), ((x2 - x1) / 2.0 + (sp / 2.0).max(self.p(4.0))).ceil());
+        // (down, y to y + h on whole pixels: the staff lines' own)
+        let (mid, y1, y2) = (mid.round(), y.round(), (y + h).round());
+        self.rect(mid - half, y1, 2.0 * half, y2 - y1, json!("sel"), 0.18);
+        self.rect(mid - line, y1, 2.0 * line, y2 - y1, json!("sel"), 0.9);
     }
     /// the note a click would add (note input): its head at (x, y), sp pixels a space, its ledger lines at
     /// these ys, its dots at these points

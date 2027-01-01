@@ -49,6 +49,9 @@ pub struct Press {
     pub cc: Option<i64>,
     /// a note's column (dragged sideways, dx: by how much, in spaces): its tick, the room by hand before it
     pub col: Option<(i64, f64)>,
+    /// a barline on the pages (bar: the bar it ends, or a line's first bar for its first barline): which one, how far
+    /// it can go left and right (barline_drag.rs's reach); none: its bar made wider or narrower instead (f)
+    pub room: Option<(crate::barline_drag::Side, f64, f64)>,
 }
 
 /// a curve drawn across a MIDI lane, pressed where it has no bar: its staff (0-based), where it was pressed
@@ -246,7 +249,8 @@ impl Editor {
     }
 
     /// what's being dragged laid out where it goes as it moves (lifts.rs's drag): the score is built again only when
-    /// that place changes. A barline: its bar wider or narrower, in 2 % steps (the press's f); a trill
+    /// that place changes. A barline on the pages: the rooms it moves, in tenths of a space (barline_drag.rs);
+    /// elsewhere its bar wider or narrower, in 2 % steps (the press's f); a trill
     /// line's end (x: the mouse in score units): on the grid of the value being entered (its
     /// end_tick), none before the trill; a marking: on the note it goes to (target, its tick); a note
     /// dragged sideways: the room before its column, by quarter spaces.
@@ -255,6 +259,13 @@ impl Editor {
         let Some(mut p) = self.press.clone() else { return Ok(false) };
         let held = || self.held.as_ref().ok_or_else(|| format!("press: a {} dragged, no marking held", p.kind));
         let new = match p.kind.as_str() {
+            "barline" if p.room.is_some() => {
+                let bar = p.bar.ok_or("press: a barline dragged, no bar held")?;
+                let (side, lo, hi) = p.room.unwrap();
+                let by = crate::barline_drag::kept(p.dx, lo, hi);
+                p.f = Some(by);
+                lay.mticks.get(bar.max(0) as usize).map(|mt| Drag { kind: side.drag_kind().into(), tick: Some(mt.0), f: Some(by), ..Drag::default() })
+            }
             "barline" => {
                 let bar = p.bar.ok_or("press: a barline dragged, no bar held")?;
                 let w0 = p.w0.unwrap_or(1.0);

@@ -335,13 +335,18 @@ impl Edits<'_> {
             // end (the marking and the bars let go: sel_other.rs)
             "click_barline" => {
                 let (m, staff) = (need(op, "m")?, num(op, "staff")?);
+                let start = op.get("start").is_some_and(|v| v == true);
                 let a = self.desk.act();
-                let ml = a.lay.measures.get(usize::try_from(m).map_err(|_| "act: no m")?).ok_or("act: no such bar")?;
+                let mi = usize::try_from(m).map_err(|_| "act: no m")?;
+                let ml = a.lay.measures.get(mi).ok_or("act: no such bar")?;
                 let w0 = ml.x + ml.w - ml.first_x;
-                a.ed.select_barline(Some(Barline { m: m as f64, staff }))?;
+                // (on the pages, as formatted: the rooms it moves, barline_drag.rs; a line's first isn't selected)
+                let room = a.pages.filter(|_| a.ed.page && a.ed.focus.is_none()).and_then(|pg| crate::barline_drag::reach(a.lay, pg, mi, start));
+                if start && room.is_none() { return Ok(()) }
+                a.ed.select_barline((!start).then(|| Barline { m: m as f64, staff }))?;
                 // (a repeat's: its sign selected too)
                 if op.get("i").is_some() { let i = place(op, "i")?; a.ed.select_mark(a.lay, Some(i + 1))? }
-                self.press_with(|p| { p.bar = Some(m); p.w0 = Some(w0) });
+                self.press_with(|p| { p.bar = Some(m); p.w0 = Some(w0); p.room = room });
                 self.clear_notes();
             }
             // (a dynamic in the row of the span: the span to it)
@@ -430,8 +435,8 @@ impl Edits<'_> {
     }
     /// A band let go: a span chosen in a staff's dynamics row (from a dynamic: click_row), else (dragged) the notes in it, or
     /// with none its markings (dynamics, hairpins, techniques, articulations, slurs, pedal...: Delete deletes
-    /// them, Ctrl+Shift+H hides or shows them), else (a click) the bar on the staff there (Shift: the passage
-    /// up to it), or nothing. A click takes the edit cursor there. at: the mouse (mx, my) and what's there
+    /// them, Ctrl+Shift+H hides or shows them), else (a click) the bar on the staff there, or between a grand staff's
+    /// two staves on both (Shift: the passage up to it), or nothing. A click takes the edit cursor there. at: the mouse (mx, my) and what's there
     /// (staff, x, y), the window as the pages are in it (view)
     pub(crate) fn band_end(&mut self, p: &Press, at: &Value, moved: bool, shift: bool) -> Result<(), String> {
         let (x, y, si) = (num(at, "x")?, num(at, "y")?, need(at, "staff")? as usize);
@@ -442,10 +447,18 @@ impl Edits<'_> {
         if moved { return self.boxed(p, at, (mx, my), (x, y), shift) }
         let a = self.desk.act();
         let on = si.checked_sub(1).and_then(|i| a.lay.staves.get(i)).is_some_and(|s| y >= s.top - 1.0 && y <= s.top + 5.0);
+        // (between a grand staff's two staves, or two of one instrument's: the bar on both, however close they are)
+        let both = between_staves(&a.lay.staves, y);
         let tick = tick_at(&a.lay.timemap, x);
-        match bar_at(a.lay, x).filter(|_| on) {
+        // (its line's bars only: past a line's last barline is the margin, not the next line's first bar)
+        let line = at["line"].as_array().and_then(|l| Some((l.first()?.as_i64()?, l.get(1)?.as_i64()?)));
+        match bar_at(a.lay, x).filter(|_| on || both.is_some()).filter(|b| line.is_none_or(|(m1, m2)| *b >= m1 && *b <= m2)) {
             Some(bar) => {
-                a.ed.select_bar(a.lay, si, bar, shift)?;
+                match both {
+                    Some((s1, s2)) if !shift => a.ed.set_passage(a.lay, (s1, bar), (s2, bar))?,
+                    Some((_, s2)) => a.ed.select_bar(a.lay, s2, bar, true)?,
+                    None => a.ed.select_bar(a.lay, si, bar, shift)?,
+                }
                 a.ed.select_mark(a.lay, None)?;
                 self.pick_passage()?;
                 self.reselected();
@@ -603,6 +616,13 @@ pub(crate) fn lines_around(systems: &[System], m1: i64, m2: i64, page: bool) -> 
         (systems.iter().find(|sy| sy.page == p1)?, systems.iter().rfind(|sy| sy.page == p2)?)
     } else { (first, last) };
     Some((bars(first).0, bars(last).1))
+}
+
+/// the two staves (1-based) of one instrument (instruments_of's: a grand staff's) that layout y falls between, in the
+/// room between the one's bottom line and the other's top line, half a space from each (the staff's own there)
+fn between_staves(staves: &[StaffInfo], y: f64) -> Option<(usize, usize)> {
+    let i = staves.windows(2).position(|w| y > w[0].top + 4.5 && y < w[1].top - 0.5)? + 1;
+    (instruments_of(staves, i, i).1 > i).then_some((i, i + 1))
 }
 
 /// staves s1 to s2 (1-based) widened to the whole of the instruments they are staves of: a grand

@@ -6,6 +6,7 @@
 
 pub mod actions;
 pub mod asks;
+pub mod barline_drag;
 pub mod clipboard;
 pub mod collect;
 pub mod core;
