@@ -420,7 +420,7 @@ impl Act<'_> {
 /// switch and setting (name) and own (run: what the script does itself); mark_menu (i: the marking right-clicked), slur_menu
 /// and flip_slur (the slur selected), flip_tie (the tie selected), dynamics_menu, typed_text (class, title, prompt, default: a text
 /// for the selected notes), add_marking (apply: put on the notes selected too) and dictionary (the
-/// project's custom markings), credits, page_setup, page_settings (seed: the project given those it
+/// project's custom markings), credits, page_setup, engraving, page_settings (seed: the project given those it
 /// doesn't have), staff_data (writes: [track, key, value]...), transposition (tracks, name),
 /// link_menu; setup_cell (which: midi, MIDI Setup's; row, from 1; col:
 /// a cell of Instrument Setup's pressed), setup_name, setup_abbr and setup_clef (track: its GUID), and on

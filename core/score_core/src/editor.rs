@@ -160,6 +160,8 @@ editor! {
     margin: Num = 12.0,
     // a cue's notes, to a note (cues.rs)
     cue_scale: Num = 0.5,
+    // a stem's beam or flag: how far from its notehead, by default (spaces; Engraving settings)
+    stem_len: Num = 2.5,
     // note input: on, its caret (a tick) and staff, the value being entered (its length in ticks,
     // dots, tuplet), the voice, the last pitch, a grace note next, rests entered (the palette's rest: the
     // note under the mouse a rest, a click's a rest)
@@ -256,6 +258,7 @@ impl Editor {
             paper_h: num("paper_h", 297.0),
             margin: num("margin", 12.0),
             cue_scale: num("cue_scale", 0.5).clamp(0.2, 1.0),
+            stem_len: num("stem_len", 2.5).clamp(2.0, 6.0),
             ribbon_tab: crate::ribbon_view::saved_tab(h),
             keys: crate::bindings::Bindings::load(h),
             ..Editor::default()
@@ -414,7 +417,7 @@ mod tests {
         let t = e.lua();
         assert!(t.starts_with("return {scroll_x=0.0,scroll_y=0.0,sp=9.0,follow=true,"), "{t}");
         assert!(t.contains("tuplet=3.0,") && !t.contains("caret=") && t.contains("caret_staff=1.0,"), "{t}");
-        assert_eq!(Editor::FIELDS.len(), 32);
+        assert_eq!(Editor::FIELDS.len(), 33);
     }
 
     use score_host::{Cc, Clip};

@@ -40,7 +40,7 @@ pub(crate) fn act_of(item: &str) -> Option<Value> {
         "diff" => switch("show_diff"),
         "settings" => act("settings"),
         "focus" | "go_to_bar" | "credits" | "transposed"
-        | "dictionary" | "humanize" | "quantize" | "make_system" | "make_page" | "page_setup" | "hide_staves" => act(item),
+        | "dictionary" | "humanize" | "quantize" | "make_system" | "make_page" | "page_setup" | "engraving" | "hide_staves" => act(item),
         "push" | "pull" => json!({ "act": item, "say": true }),      // (the selected notes, never the whole score at once)
         "optimize" => act("even"),
         "fit_page" => act("fit"),

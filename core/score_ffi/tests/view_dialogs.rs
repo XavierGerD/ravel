@@ -2,7 +2,7 @@
 //! While one's open it takes the keys and the mouse; OK (Enter) gives its values to what asked, which closes it or
 //! says what's wrong in it, kept open to fix; Cancel (Esc) closes it. Tab and Shift+Tab between fields, a click
 //! focuses one; Ctrl+C, X and V (Ctrl+Insert, Shift+Delete, Shift+Insert) through the clipboard. The time signature's,
-//! the tempo's, Page setup's; the custom markings', a written marking's, a rit.'s, the credits', Go to bar's;
+//! the tempo's, Page setup's, Engraving settings'; the custom markings', a written marking's, a rit.'s, the credits', Go to bar's;
 //! Instrument Setup's and MIDI Setup's, over the setup; a press closing one held: nothing under it gets it.
 use crate::common;
 use common::*;
@@ -246,6 +246,36 @@ fn page_setup_s_bar_numbers() {
     picked(&s, KEY_LEFT);
     picked(&s, KEY_LEFT);
     assert_eq!(s.data("bar_numbers"), "", "every bar again");
+}
+
+#[test]
+fn engraving_settings_the_stems_length() {
+    let _one = alone();
+    let s = session();
+    let engraving = |s: &Session| s.tab_menu("layout", "Engraving settings...");
+    // (the quarter's stem, C5's: down, from its notehead's middle to its end)
+    let stem = |s: &Session| { s.idle(2); let h = s.hit(0, 72); num(&h["ev"]["tip"]) - (num(&h["y1"]) + num(&h["y2"])) / 2.0 };
+    let was = stem(&s);
+    engraving(&s);
+    assert!(dialog(&s)["title"] == "Engraving settings" && shows(&s, "Beam and flag distance from the notehead (spaces, 2 to 6)")
+            && fields(&s).len() == 1 && field(&s).0 == "2.5", "one field, at 2.5 spaces: {:?}", fields(&s));
+    let n = s.undo().len();
+    s.keys(&[KEY_DELETE; 3]);
+    typed(&s, "4.5");
+    s.keys(&[ENTER]);
+    let now = stem(&s);
+    assert!(dialog(&s).is_null() && s.data("stem_len") == "4.5" && s.setting("stem_len") == "4.5" && s.undo().len() == n + 1,
+            "4.5 typed: kept with the project and for new ones, one step");
+    assert!(was > 0.0 && (now / was - 4.5 / 2.5).abs() < 0.02, "...the stem that much longer: {was} then {now}");
+    engraving(&s);
+    assert_eq!(field(&s).0, "4.5", "opened at the project's");
+    s.keys(&[KEY_DELETE; 3]);
+    typed(&s, "9");
+    s.keys(&[ENTER]);
+    assert!(error(&s).starts_with("Enter the beams' and flags' distance") && s.data("stem_len") == "4.5", "9: said, nothing changed");
+    s.keys(&[ESC]);
+    s.keys(&[26]);
+    assert!((stem(&s) - was).abs() < 1e-6 && s.data("stem_len") != "4.5", "undone: the stem as it was");
 }
 
 #[test]
