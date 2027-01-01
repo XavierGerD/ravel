@@ -60,13 +60,23 @@ fn tie_of(notes: &[Vec<Head>], clicked: Option<(usize, i64)>) -> Tie {
     if off.is_empty() { Tie::On(None) } else { Tie::Off(off) }
 }
 
+/// a length that is one value (a 64th to a whole, up to two dots): its undotted base and its dots
+fn one_value(len: i64) -> Option<(i64, i64)> {
+    [(1, 1, 0), (2, 3, 1), (4, 7, 2)].into_iter().find_map(|(n, d, dots)| {
+        let base = (len * n % d == 0).then_some(len * n / d)?;
+        let units = (base % (TPQ / 16) == 0 && base <= 4 * TPQ).then_some(base / (TPQ / 16))?;
+        (units > 0 && (units as u64).is_power_of_two()).then_some((base, dots))
+    })
+}
+
 impl Edits<'_> {
     /// The selected notes given a value: the one being entered, a menu's (dur: it's entered then),
     /// or the first one's own with other dots (dots: "dot" the next of none, one and two,
     /// "single-dot", "double-dot"; a tied note's, the one entered; toggle: none if it has those already). A piece of a tied note selected on
     /// its own: that piece alone (its own value dotted), the others keeping theirs. In a tuplet, a value of the tuplet's (an 8th of a quintuplet made a
     /// 16th: a 16th of it), unless one is being entered. No note selected, a rest (outside note input): the
-    /// rest given the value (rest_value), its dots as a note's.
+    /// rest given the value (rest_value), its dots as a note's. Dots given to what's selected (outside note input) leave
+    /// the value and dots being entered as they were: the palette's dot stays as it was, what's entered next undotted.
     fn set_value(&mut self, op: &Value) -> Result<bool, String> {
         let a = self.desk.act();
         if !a.shown { return Ok(false) }
@@ -78,6 +88,7 @@ impl Edits<'_> {
             Some(other) => return Err(format!("act: no dots {other:?}")),
         };
         let toggle = op["toggle"].as_bool().unwrap_or(false);
+        let entering = (dots.is_some() && !a.ed.input).then_some((a.ed.dur, a.ed.dots));
         if let Some(dur) = int(op, "dur") {
             a.ed.change("dur", Field::Num(dur as f64))?;
             a.ed.change("dots", Field::Num(0.0))?;
@@ -113,8 +124,13 @@ impl Edits<'_> {
                     Some(n) if toggle && now == n => 0.0,
                     Some(n) => n,
                 };
-                let (dur, dots) = match first.filter(|_| heads.len() == 1 || piece.is_some()) {
-                    Some(ev) => (ev.base as f64, next(ev.dots as f64)),
+                // (a tied note's: the value its pieces make together, where they make one)
+                let own = match first.filter(|_| heads.len() == 1 || piece.is_some()) {
+                    Some(ev) => Some((ev.base, ev.dots)),
+                    None => one_value(evs.iter().map(|ev| ev.dur).sum()),
+                };
+                let (dur, dots) = match own {
+                    Some((base, dots)) => (base as f64, next(dots as f64)),
                     None => (a.ed.dur, next(a.ed.dots)),
                 };
                 a.ed.change("dur", Field::Num(dur))?;
@@ -132,6 +148,11 @@ impl Edits<'_> {
             }
             Ok(())
         })?;
+        if let Some((dur, dots)) = entering {
+            let ed = self.desk.act().ed;
+            ed.change("dur", Field::Num(dur))?;
+            ed.change("dots", Field::Num(dots))?;
+        }
         Ok(true)
     }
 
@@ -273,5 +294,11 @@ mod tests {
         assert_eq!(tie_of(&notes, None), Tie::Off(vec![(0, 3840), (1, 7680)]), "none clicked: those tied, at their first");
         assert_eq!(tie_of(&[c, vec![]], None), Tie::On(None));
         assert_eq!(tie_of(&[a], Some((0, 960))), Tie::On(None), "the notehead gone since: tied on");
+    }
+
+    #[test]
+    fn lengths_that_are_one_value() {
+        assert_eq!([3360, 2880, 1920, 60, 105, 3840].map(one_value), [Some((1920, 2)), Some((1920, 1)), Some((1920, 0)), Some((60, 0)), Some((60, 2)), Some((3840, 0))]);
+        assert_eq!([0, 1200, 4800, 7680, 30].map(one_value), [None, None, None, None, None]);
     }
 }
