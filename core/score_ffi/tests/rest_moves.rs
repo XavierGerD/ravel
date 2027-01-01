@@ -120,6 +120,6 @@ fn kept_by_voice_and_gone_with_the_rest() {
     let lower = s.marks_of("rest").into_iter().filter(|m| m["tick"].as_f64() == Some(Q as f64)).max_by(|a, b| s.mark_center(a).1.total_cmp(&s.mark_center(b).1)).unwrap();
     s.click(s.mark_center(&lower));
     s.keys(&[DELETE]);
-    assert_eq!(s.last_undo(), "delete rest");
+    assert_eq!(s.last_undo(), "delete voice 2", "a rest of voice 2: voice 2 out of its bar");
     assert_eq!(s.track_data(0, "marks_dy"), "", "its height gone with it");
 }

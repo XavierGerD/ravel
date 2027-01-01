@@ -107,7 +107,7 @@ impl Edits<'_> {
     /// The marking selected deleted: a change made there taken away (what was in force before it
     /// goes on), a signature, a tempo marking; a beam or a stem moved by hand, the bar numbers and the
     /// first tempo back where the score puts them (those stay selected, not the tempo); a rest: the
-    /// notes after it in its bar move back
+    /// notes after it in its bar move back (a rest of voice 2: voice 2 out of its bar)
     pub(crate) fn delete_selected_mark(&mut self) -> Result<bool, String> {
         let a = self.desk.act();
         let m = a.ed.mark.as_ref().filter(|_| a.shown).and_then(|m| Held::of(a.lay, a.staves, m.i));
@@ -157,6 +157,7 @@ impl Edits<'_> {
                 let takes = d.desk.act().h.track_clips(s.track);
                 d.undo("remove ornament", |d| d.edit(&takes, &[], |h, env, _| retime::remove_ornament_at(h, env, &takes, tick))).map(|_| ())
             })?,
+            "rest" if m.voice == 2 => self.guarded(|d| d.delete_voice2(&s, r, tick))?,
             "rest" => self.guarded(|d| d.close_gap(&s, r, tick))?,
             _ => self.guarded(|d| { d.use_voice(m.voice); d.remove_mark(&s, m) })?,
         }
@@ -203,6 +204,39 @@ impl Edits<'_> {
             }
             for (_, t, voice, len) in valued.into_iter().filter(|e| e.1 >= t1 + by) {
                 let plan = writes::set_mark_offset(a.h, s.track, &key, crate::model::rest_value_key(t - by, voice).as_bytes(), Some(len));
+                a.write_track(s.track, &plan);
+            }
+            Ok(())
+        }).map(|_| ())
+    }
+
+    /// A rest of voice 2 deleted: voice 2 out of its bar, on its staff (its notes starting there gone, one tied on
+    /// into the next bar whole; one sounding into the bar cut where the bar starts; its rests with them), voice 1 as it was. What was kept of its rests by hand in
+    /// the bar (moved up or down, given a value) goes too. One staff of a grand staff: its own notes alone
+    fn delete_voice2(&mut self, s: &StaffAt, m: &MarkRec, tick: f64) -> Result<(), String> {
+        let Some(end) = m.bar_end else { return Err("no end of the rest's bar".into()) };
+        let q = tick / TPQ as f64;
+        let start = self.desk.act().h.qn_measure(q + 1e-6).map_or(q, |b| b.1);
+        let (q1, q2) = (start, end as f64 / TPQ as f64);
+        let shift = { let a = self.desk.act(); m.staff.and_then(|i| a.lay.staves.get(i - 1)).map_or(0, |s| s.shift) };
+        let keep = part_notes(s.part, shift);
+        let takes = self.desk.act().h.track_clips(s.track);
+        self.undo("delete voice 2", |d| {
+            d.edit(&takes, &[], |h, env, _| edits::clear_voice_span(h, env, &takes, q1, q2, &keep, Some(true)))?;
+            let mut a = d.desk.act();
+            let key = s.key("marks_dy");
+            let (t1, t2) = ((q1 * TPQ as f64).round() as i64, end);
+            let voice2_rest = |k: &str| {
+                let (t, v) = crate::model::rest_value_of(k).or_else(|| {
+                    let mut f = k.strip_prefix("rest:")?.split(':');
+                    Some((f.next()?.parse().ok()?, f.next()?.parse().ok()?))
+                })?;
+                (v == 2 && t >= t1 && t < t2).then_some(())
+            };
+            let gone: Vec<Vec<u8>> = crate::track::mark_offsets(a.h, s.track, &key).into_iter().map(|(k, _)| k)
+                .filter(|k| std::str::from_utf8(k).ok().and_then(voice2_rest).is_some()).collect();
+            for k in &gone {
+                let plan = writes::set_mark_offset(a.h, s.track, &key, k, None);
                 a.write_track(s.track, &plan);
             }
             Ok(())
