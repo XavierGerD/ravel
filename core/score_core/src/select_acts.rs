@@ -360,8 +360,8 @@ impl Edits<'_> {
                 a.ed.clear_passage();
                 self.clear_notes();
             }
-            // elsewhere: a selected staff (dragged up or down, the room above it), a place in a staff's
-            // dynamics row
+            // elsewhere: a selected staff (dragged up or down, the room above it). Under a staff, nothing is picked in
+            // its dynamics row: a dynamic goes on a note clicked, a span runs from one dynamic to another (click_row)
             "click_band" => {
                 let (x, y, si) = (num(op, "x")?, num(op, "y")?, need(op, "staff")? as usize);
                 let a = self.desk.act();
@@ -369,8 +369,7 @@ impl Edits<'_> {
                 let on = si.checked_sub(1).and_then(|i| a.lay.staves.get(i)).is_some_and(|s| y >= s.top - 1.0 && y <= s.top + 5.0);
                 let gap = a.passage().zip(bar_at(a.lay, x)).filter(|(r, bar)| on && si >= r.s1 && si <= r.s2 && *bar >= r.m1 && *bar <= r.m2)
                     .map(|(_, bar)| (si, bar));
-                let at = dyn_at(a.lay, a.staves, x, y, si);
-                self.press_with(|p| { p.gap = gap; p.dyn_at = at });
+                self.press_with(|p| p.gap = gap);
             }
             other => return Err(format!("act: no {other:?}")),
         }
@@ -429,7 +428,7 @@ impl Edits<'_> {
         self.desk.picks().select(&takes, &[(take, head.index)], false);
         self.reselected();
     }
-    /// A band let go: a place or a span chosen in a staff's dynamics row, else (dragged) the notes in it, or
+    /// A band let go: a span chosen in a staff's dynamics row (from a dynamic: click_row), else (dragged) the notes in it, or
     /// with none its markings (dynamics, hairpins, techniques, articulations, slurs, pedal...: Delete deletes
     /// them, Ctrl+Shift+H hides or shows them), else (a click) the bar on the staff there (Shift: the passage
     /// up to it), or nothing. A click takes the edit cursor there. at: the mouse (mx, my) and what's there
@@ -459,8 +458,8 @@ impl Edits<'_> {
         self.cursor_to(tick / TPQ as f64, false);
         Ok(())
     }
-    /// A press in a staff's dynamics row let go: a click there chooses that place (Shift: the span from the
-    /// place, span or dynamic chosen before in that row to it), a drag along the row the span it covers
+    /// A Shift+press on a dynamic in a staff's dynamics row let go: a click chooses the span from the span or dynamic
+    /// chosen before in that row to it, a drag along the row the span it covers
     /// (where a dynamic or a hairpin goes next: mark_acts.rs). The notes' selection goes, the edit cursor goes
     /// to its start. False for a drag off the row, or up or down (a box, as elsewhere). from: where it was
     /// pressed; by: how far the mouse went since; to: where it is
