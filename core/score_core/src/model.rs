@@ -607,37 +607,43 @@ struct QNote<'a> {
     src: &'a InNote,
 }
 
-/// a place a value can start at: a 64th's, or a tuplet's (a tick off: TPQ / 7 isn't whole)
+/// whether n ticks is a / m: exactly when that's a whole number of ticks, to a tick when it isn't (TPQ / 7's)
+fn ticks_of(n: i64, a: i64, m: i64) -> bool { if a % m == 0 { n * m == a } else { (n * m - a).abs() <= m } }
+/// a place a value can start at: a 64th's, or a tuplet's. (A tick off one that's a whole number of ticks is a
+/// note as it was played: every beat is a septuplet's place too.)
 fn on_a_value(t: i64) -> bool {
-    [16, 12, 10, 14, 6, 5, 7].iter().any(|&k| { let r = (t as f64 * k as f64 / TPQ as f64).round() * TPQ as f64 / k as f64; (t as f64 - r).abs() <= 1.0 })
+    [16, 12, 10, 14, 6, 5, 7].iter().any(|&k| ticks_of(t, (t as f64 * k as f64 / TPQ as f64).round() as i64 * TPQ, k))
 }
-/// a length that is one value: a value of VALUES, or one of a tuplet's (a tick off)
+/// a length that is one value: a value of VALUES, or one of a tuplet's (to a tick only where it isn't whole)
 fn one_value(d: i64) -> bool {
-    VALUES.iter().any(|&(v, _)| [(1, 1), (2, 3), (4, 6), (4, 5), (4, 7)].iter().any(|&(n, m)| (d * m - v * n).abs() <= m))
+    VALUES.iter().any(|&(v, _)| [(1, 1), (2, 3), (4, 6), (4, 5), (4, 7)].iter().any(|&(n, m)| ticks_of(d, v * n, m)))
 }
-/// a note written as it was entered (each of its pieces, from cut to cut, one value, from a place a value starts
-/// at): it isn't snapped (snap_auto's tolerance is for notes as they were played), its pieces are what they were
-/// given (a quarter tied to a 16th isn't a dotted quarter, nor its tie anywhere else)
-fn as_entered(n: &InNote) -> bool {
-    if n.e <= n.s || !on_a_value(n.s) { return false }
-    let mut cuts: Vec<i64> = n.cuts.iter().copied().filter(|&c| c > n.s && c < n.e).collect();
-    cuts.sort();
-    cuts.dedup();
-    let mut at = n.s;
-    for c in cuts.into_iter().chain([n.e]) {
-        if !one_value(c - at) { return false }
-        at = c;
-    }
-    true
+/// a note's start, its ties (the cuts inside it, in order) and its end
+fn bounds(n: &InNote) -> Vec<i64> {
+    let mut b: Vec<i64> = n.cuts.iter().copied().filter(|&c| c > n.s && c < n.e).collect();
+    b.sort();
+    b.dedup();
+    b.insert(0, n.s);
+    b.push(n.e);
+    b
 }
+/// whether each of a note's pieces, from tie to tie, is one value
+fn pieces_are_values(b: &[i64]) -> bool { b.windows(2).all(|w| one_value(w[1] - w[0])) }
+/// a note as it was entered (each of its pieces one value, from a place a value starts at): it stays as it is,
+/// however it's engraved (a quarter a 16th off the beat; a quarter tied to a 16th, not a dotted quarter). The
+/// grid (snap_auto) is for notes a little off those places, as they're played.
+fn as_entered(n: &InNote, b: &[i64]) -> bool { n.e > n.s && on_a_value(n.s) && pieces_are_values(b) }
 
 fn quantize<'a>(notes: &[&'a InNote], grid: i64, shift: i64) -> Vec<QNote<'a>> {
     let mut out: Vec<QNote> = notes.iter().map(|n| {
-        if grid <= 0 && as_entered(n) {
-            let mut cuts: Vec<i64> = n.cuts.iter().copied().filter(|&c| c > n.s && c < n.e).collect();
-            cuts.sort();
-            cuts.dedup();
-            return QNote { s: n.s, e: n.e, p: n.p + shift, cuts, src: n };
+        if grid <= 0 {
+            let b = bounds(n);
+            // (as entered: as it is. Tied, its pieces values, a little off the grid (its ties go with its start):
+            // its start onto the grid, the pieces with it as they are, none made another value)
+            let d = if as_entered(n, &b) { Some(0) } else if b.len() > 2 && pieces_are_values(&b) { Some(snap_auto(n.s, n.e - n.s) - n.s) } else { None };
+            if let (Some(d), [s, cuts @ .., e]) = (d, &b[..]) {
+                return QNote { s: s + d, e: e + d, p: n.p + shift, cuts: cuts.iter().map(|c| c + d).collect(), src: n };
+            }
         }
         let (s, mut e) = if grid > 0 {
             (idiv(n.s + idiv(grid, 2), grid) * grid, idiv(n.e + idiv(grid, 2), grid) * grid)
@@ -1959,6 +1965,49 @@ mod tests {
         assert_eq!(chords[1].dur, 3 * TPQ / 2);
         assert_eq!(chords[1].dots, 1);
         assert!(chords[1].notes[0].tie_end);
+    }
+
+    /// a voice's chords as written: (tick, length of the head with its dots)
+    fn chords_of(notes: Vec<InNote>) -> Vec<(i64, i64)> {
+        let measures = vec![Measure { start: 0, len: 4 * TPQ, num: 4, den: 4 }, Measure { start: 4 * TPQ, len: 4 * TPQ, num: 4, den: 4 }];
+        let staves = build(&[Input { name: "Violin".into(), notes, ..Default::default() }], &measures, &Opts::default());
+        staves[0].measures.iter().flat_map(|m| m.events.iter().filter(|e| e.chord).map(|e| (e.tick, e.dur))).collect()
+    }
+
+    #[test]
+    fn a_value_exactly_or_a_septuplets_to_a_tick() {
+        // (a tick off a beat, or off any place a whole number of ticks: played, not entered)
+        assert_eq!([2 * TPQ, 2 * TPQ - 1, 2 * TPQ + 1, TPQ / 4, TPQ / 4 + 1, 80, 96, 60].map(on_a_value), [true, false, false, true, false, true, true, true]);
+        // (a septuplet's places aren't whole: to a tick)
+        assert_eq!([137, 274, 411, 548, 549].map(on_a_value), [true, true, true, true, true]);
+        assert_eq!([TPQ / 2, TPQ / 2 - 1, TPQ / 2 + 1, 320, 137, 138, 7 * TPQ / 8].map(one_value), [true, false, false, true, true, true, true]);
+    }
+
+    #[test]
+    fn a_note_entered_stays_as_it_is_a_note_played_goes_on_the_grid() {
+        // (a quarter a 16th off the beat, as entered: there, however it's engraved)
+        let c = chords_of(vec![InNote { s: TPQ / 4, e: 5 * TPQ / 4, p: 67, ..Default::default() }]);
+        assert_eq!((c[0].0, c.iter().map(|c| c.1).sum::<i64>()), (TPQ / 4, TPQ), "{c:?}");
+        // (an 8th played a tick early, its written length a whole 8th: on the beat, as ever)
+        assert_eq!(chords_of(vec![InNote { s: TPQ - 1, e: 3 * TPQ / 2 - 1, p: 67, ..Default::default() }]), [(TPQ, TPQ / 2)]);
+        // (...next to an 8th played on the one before: the two 8ths, no sliver between them)
+        let c = chords_of(vec![InNote { s: TPQ / 2 + 17, e: TPQ + 17, p: 68, ..Default::default() }, InNote { s: TPQ - 1, e: 3 * TPQ / 2 - 1, p: 56, ..Default::default() }]);
+        assert_eq!(c, [(TPQ / 2, TPQ / 2), (TPQ, TPQ / 2)]);
+    }
+
+    #[test]
+    fn a_tied_note_played_keeps_its_pieces() {
+        // (a quarter from the and of 1 tied to a 16th, each a little late: the 16th isn't made an 8th)
+        let c = chords_of(vec![InNote { s: TPQ / 2 + 2, e: 7 * TPQ / 4 + 2, p: 67, cuts: vec![3 * TPQ / 2 + 2], ..Default::default() }]);
+        assert_eq!(c, [(TPQ / 2, TPQ), (3 * TPQ / 2, TPQ / 4)]);
+        // (...as entered: the same)
+        assert_eq!(chords_of(vec![InNote { s: TPQ / 2, e: 7 * TPQ / 4, p: 67, cuts: vec![3 * TPQ / 2], ..Default::default() }]), c);
+        // (three pieces a tick off, the middle one a 64th: each kept, none taken into the next; written as the same
+        // note entered is)
+        let c = chords_of(vec![InNote { s: 1, e: 2 * TPQ + 61, p: 67, cuts: vec![TPQ + 1, TPQ + 61], ..Default::default() }]);
+        assert_eq!(c, chords_of(vec![InNote { s: 0, e: 2 * TPQ + 60, p: 67, cuts: vec![TPQ, TPQ + 60], ..Default::default() }]));
+        assert_eq!(c[..2], [(0, TPQ), (TPQ, TPQ / 16)]);
+        assert_eq!((c[2].0, c[2..].iter().map(|c| c.1).sum::<i64>()), (TPQ + TPQ / 16, TPQ), "{c:?}");
     }
 
     #[test]
