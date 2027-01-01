@@ -161,7 +161,8 @@ editor! {
     // a cue's notes, to a note (cues.rs)
     cue_scale: Num = 0.5,
     // note input: on, its caret (a tick) and staff, the value being entered (its length in ticks,
-    // dots, tuplet), the voice, the last pitch, a grace note next
+    // dots, tuplet), the voice, the last pitch, a grace note next, rests entered (the palette's rest: the
+    // note under the mouse a rest, a click's a rest)
     input: Bool = false,
     caret: OptNum = None,
     caret_staff: Num = 1.0,
@@ -171,6 +172,7 @@ editor! {
     tuplet: OptNum = None,
     voice: OptNum = None,
     grace_next: Bool = false,
+    rest_next: Bool = false,
     // the selection: one piece of a tied note selected on its own (its tick: the script's
     // st.sel_piece, while that note is the only one selected)
     piece_tick: OptNum = None,
@@ -412,7 +414,7 @@ mod tests {
         let t = e.lua();
         assert!(t.starts_with("return {scroll_x=0.0,scroll_y=0.0,sp=9.0,follow=true,"), "{t}");
         assert!(t.contains("tuplet=3.0,") && !t.contains("caret=") && t.contains("caret_staff=1.0,"), "{t}");
-        assert_eq!(Editor::FIELDS.len(), 31);
+        assert_eq!(Editor::FIELDS.len(), 32);
     }
 
     use score_host::{Cc, Clip};

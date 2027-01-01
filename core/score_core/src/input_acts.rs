@@ -30,8 +30,8 @@ fn flag(op: &Value, k: &str) -> bool { op.get(k).and_then(Value::as_bool).unwrap
 impl Edits<'_> {
     /// Note input starts: from a selected bar's start (the passage let go), else after the last
     /// selected note (its pitch the one letters go near), else at the edit cursor on the grid (the
-    /// staff it was on)
-    fn input_start(&mut self) -> Result<(), String> {
+    /// staff it was on); rest: rests entered at the mouse (the palette's rest), else notes
+    fn input_start(&mut self, op: &Value) -> Result<(), String> {
         let a = self.desk.act();
         let (caret, staff) = if let Some(r) = a.passage() {
             a.ed.clear_passage();
@@ -51,6 +51,7 @@ impl Edits<'_> {
         };
         let ed = self.desk.act().ed;
         ed.change("input", Field::Bool(true))?;
+        ed.change("rest_next", Field::Bool(flag(op, "rest")))?;
         ed.change("caret", Field::Num(caret as f64))?;
         ed.change("caret_staff", Field::Num(staff as f64))
     }
@@ -133,7 +134,7 @@ impl Edits<'_> {
     /// a letter typed: its note at the caret, over what's there (start: note input starts first)
     fn letter(&mut self, op: &Value) -> Result<bool, String> {
         if !self.desk.act().shown { return Ok(false) }
-        if flag(op, "start") { self.input_start()? }
+        if flag(op, "start") { self.input_start(op)? }
         self.guarded(|d| {
             let (tick, si) = d.caret()?;
             let a = d.desk.act();
@@ -158,7 +159,8 @@ impl Edits<'_> {
         })?;
         Ok(true)
     }
-    /// a click in note input: the note there (x, y: layout units, on the staff given)
+    /// a click in note input: the note there (x, y: layout units, on the staff given); entering rests,
+    /// a rest there, as the caret's
     pub(crate) fn click(&mut self, op: &Value) -> Result<bool, String> {
         if !self.desk.act().shown { return Ok(false) }
         self.guarded(|d| {
@@ -166,24 +168,26 @@ impl Edits<'_> {
             let (si, x, y) = (need(op, "staff")? as usize, num("x")?, num("y")?);
             let a = d.desk.act();
             let at = note_input::spot(a.ed, a.lay, si, x, y).ok_or("note input: no staff")?;
-            d.enter(si, at.tick, &[at.pitch], false)
+            if a.ed.rest_next { d.rest_at(si, at.tick) } else { d.enter(si, at.tick, &[at.pitch], false) }
         })?;
         Ok(true)
     }
-    /// a rest of the value being entered at the caret (it clears the notes there; on a grand staff's
-    /// staff, only its own), the caret after it
+    /// a rest of the value being entered at the caret, the caret after it
     fn rest(&mut self) -> Result<bool, String> {
         if !self.desk.act().shown { return Ok(false) }
-        self.guarded(|d| {
-            let (tick, si) = d.caret()?;
-            let end = tick + note_input::entered_at(d.desk.act().ed, tick);
-            if let Some(s) = d.staff(Some(si)) {
-                let keep = part_notes(s.part, d.desk.act().lay.staves[si - 1].shift);
-                d.undo("rest", |d| d.clear(s.track, qn(tick), qn(end), &keep))?;
-            }
-            d.caret_to(end)
-        })?;
+        self.guarded(|d| { let (tick, si) = d.caret()?; d.rest_at(si, tick) })?;
         Ok(true)
+    }
+    /// a rest of the value being entered on staff si (1-based) at a tick (it clears the notes there; on a
+    /// grand staff's staff, only its own), the caret after it, on that staff
+    fn rest_at(&mut self, si: usize, tick: i64) -> Result<(), String> {
+        let end = tick + note_input::entered_at(self.desk.act().ed, tick);
+        if let Some(s) = self.staff(Some(si)) {
+            let keep = part_notes(s.part, self.desk.act().lay.staves[si - 1].shift);
+            self.undo("rest", |d| d.clear(s.track, qn(tick), qn(end), &keep))?;
+            self.desk.act().ed.change("caret_staff", Field::Num(si as f64))?;
+        }
+        self.caret_to(end)
     }
     /// Pitches heard on a track's instrument (live.rs: nothing while REAPER plays), as from QN q for
     /// `len` quarter notes: with the articulations, technique, mute and dynamic in force there
@@ -228,7 +232,7 @@ impl Edits<'_> {
     /// again
     pub(crate) fn input_act(&mut self, act: &str, op: &Value) -> Option<Result<bool, String>> {
         Some(match act {
-            "input" => if self.desk.act().shown { self.input_start().map(|_| false) } else { Ok(false) },
+            "input" => if self.desk.act().shown { self.input_start(op).map(|_| false) } else { Ok(false) },
             "letter" => self.letter(op),
             "played" => self.played(op),
             "rest" => self.rest(),
