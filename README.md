@@ -2,13 +2,13 @@
 
 # Ravel
 
-A score editor for your MIDI. Ravel engraves the MIDI in your DAW, or in a MIDI file, as pages you can edit, print and
-play from, and writes your edits and markings back as MIDI.
+Ravel is a score editor for MIDI. It takes the MIDI in your DAW, or in a MIDI file, and engraves it as a score you can
+edit, print and play from. Your edits and markings are written back to the MIDI.
 
-It runs inside REAPER, where its action and button are called *Score Editor*, and as an app of its own on MIDI files.
-It's in alpha: macOS first, Windows and Linux in testing. The site is [docs/index.html](docs/index.html), and the
-manual, an entry for each thing Ravel does, is [manual/](manual/README.md), published at
-<https://xaviergerd.github.io/ravel/manual/>.
+Ravel runs inside REAPER, where its action and toolbar button are called *Score Editor*. It also runs as a standalone
+app that opens MIDI files. It's in alpha: macOS is the main platform, and Windows and Linux are still in testing. The
+website's source is [docs/index.html](docs/index.html). The manual has an entry for each feature. Its source is in
+[manual/](manual/README.md), and it's published at <https://xaviergerd.github.io/ravel/manual/>.
 
 <p align="center"><img src="docs/score.svg" width="520" alt="A page engraved by Ravel: Petite valse, for flute, clarinet, harp and strings"></p>
 
@@ -19,46 +19,48 @@ flowchart LR
     score -- export --> out["PDF, PNG, SVG,<br>MusicXML, parts"]
 ```
 
-A marking sends nothing until its instrument has a MIDI profile. The profile says what it sends: a keyswitch, a CC, a
-program change, velocity. The settings a sample library needs beyond that are in
-[core/score_core/profiles/SETTINGS.md](core/score_core/profiles/SETTINGS.md).
+Markings only change the MIDI once their instrument has a MIDI profile. The profile says what each marking sends: a
+keyswitch, a CC, a program change or a velocity. Some sample libraries need more settings than that, and those are
+described in [core/score_core/profiles/SETTINGS.md](core/score_core/profiles/SETTINGS.md).
 
-Several markings can share one CC with different values, such as legato 1 and staccato 2. Wherever a marking starts or
-ends, that CC gets the value of the first marking still in force, in the profile's order, else ord.'s value, else 0.
-Techniques, mutes and slurs carry on into the next item. A note's own articulations end after an item's last note.
+Several markings can share a CC by using different values, for example legato at 1 and staccato at 2. Each time one of
+them starts or ends, the CC takes the value of the first marking still in force, in the order the profile lists them.
+If none is in force, it takes ord.'s value, or 0 if there's no ord. Techniques, mutes and slurs stay in force from one
+item into the next, but articulations on a single note end after the item's last note.
 
 ## Install
 
-From the [releases](https://github.com/XavierGerD/ravel/releases):
+Download the package for your system from the [releases](https://github.com/XavierGerD/ravel/releases):
 
-| | In REAPER | The app |
+| | REAPER extension | Standalone app |
 |---|---|---|
 | macOS 10.13+ | `Ravel-REAPER-<version>-macOS.pkg` | `Ravel-<version>-macOS.pkg` |
 | Windows 10+, 64-bit | `Ravel-REAPER-<version>-Windows.zip`: unzip, then run `Install.cmd` | `Ravel-<version>-Windows.zip`: unzip and open `Ravel.exe` |
 | Linux x86_64 | `Ravel-REAPER-<version>-Linux-x86_64.tar.gz`: unpack, then run `./install.sh` | `Ravel-<version>-Linux-x86_64.tar.gz`: unpack, then run `./install.sh` or `./ravel` |
 
-For REAPER, start it once and close it before installing. On Linux the app needs GTK 4.8 or later (Debian 12, Ubuntu
-23.04, Fedora 37), and a General MIDI SoundFont (`fluid-soundfont-gm`) to play the score.
+Before you install the REAPER extension, open REAPER once and quit it. On Linux, the app needs GTK 4.8 or later
+(Debian 12, Ubuntu 23.04 or Fedora 37), plus a General MIDI SoundFont (`fluid-soundfont-gm`) to play scores.
 
-The packages aren't signed yet. macOS blocks one the first time you open it: allow it in System Settings > Privacy &
-Security > Open Anyway. Windows may warn about the zip's files too.
+The packages aren't signed yet, so macOS blocks them the first time you open one. To allow it, go to System Settings >
+Privacy & Security and click Open Anyway. Windows may also warn you about the files in the zip.
 
 ### With ReaPack
 
-Ravel is also a [ReaPack](https://reapack.com) repository, for REAPER on macOS, Windows (64-bit) and Linux (x86_64). In
-REAPER, choose Extensions > ReaPack > Import repositories, paste this, and click OK:
+You can also install the REAPER extension through [ReaPack](https://reapack.com), on macOS, Windows (64-bit) and Linux
+(x86_64). In REAPER, choose Extensions > ReaPack > Import repositories, paste this URL and click OK:
 
 ```
 https://github.com/XavierGerD/ravel/raw/main/index.xml
 ```
 
-Then install *Ravel* from Extensions > ReaPack > Browse packages and restart REAPER. ReaPack updates it from there. Use
-ReaPack or a package from the releases, not both: they put the same extension in UserPlugins. On Windows the action is
-*Script: Score Editor.lua*, and the toolbar button and opening at startup come only with the release's `Install.cmd`.
+Then install *Ravel* from Extensions > ReaPack > Browse packages and restart REAPER. ReaPack keeps it up to date from
+then on. Install it through ReaPack or from a release package, but not both, since they put the same extension in
+UserPlugins. On Windows the action is called *Script: Score Editor.lua*. The toolbar button, and opening Ravel when
+REAPER starts, only come with the release's `Install.cmd`.
 
-[index.xml](index.xml) is made from the published releases by [tools/reapack_index.py](tools/reapack_index.py), run
-by [.github/workflows/reapack.yml](.github/workflows/reapack.yml) whenever a release is published, edited or deleted.
-Each release carries the extension's file for each system for it (build.yml).
+[tools/reapack_index.py](tools/reapack_index.py) generates [index.xml](index.xml) from the published releases.
+[.github/workflows/reapack.yml](.github/workflows/reapack.yml) runs it whenever a release is published, edited or
+deleted. Each release includes the extension for every system, built by build.yml.
 
 ## How it's built
 
@@ -71,8 +73,8 @@ flowchart TB
     hosts --> core
 ```
 
-A host depends on the core, never the core on a host, and no host on another. When a second host needs something
-from `hosts/reaper`, it moves to `core/`, or to a system's folder if it belongs to a system.
+Hosts depend on the core. The core never depends on a host, and hosts don't depend on each other. If a second host
+needs code from `hosts/reaper`, move that code to `core/`, or to one system's folder if only that system uses it.
 
 ```
 core/
@@ -98,25 +100,25 @@ docs/               the site
 tests/, tools/      the Python suites, the test runner, and scripts
 ```
 
-The crates form one Cargo workspace, so they share a `Cargo.lock` and a `target/` at the root.
+All the crates are in one Cargo workspace, so they share the `Cargo.lock` and `target/` at the root.
 
 ## Building
 
-You need Rust. On macOS, also the Xcode command line tools and both targets
-(`rustup target add aarch64-apple-darwin x86_64-apple-darwin`). On Windows, Visual Studio's C++ build tools. On
-Debian or Ubuntu, `build-essential pkg-config`, plus `libgtk-4-dev libasound2-dev` for the app.
+You need Rust on every system. On macOS you also need the Xcode command line tools and both Apple targets
+(`rustup target add aarch64-apple-darwin x86_64-apple-darwin`). On Windows you need Visual Studio's C++ build tools.
+On Debian or Ubuntu, install `build-essential pkg-config`, and `libgtk-4-dev libasound2-dev` as well to build the app.
 
-| | In REAPER | The app |
+| | REAPER extension | Standalone app |
 |---|---|---|
 | macOS | `hosts/reaper/build_mac.sh` → `hosts/reaper/dist/UserPlugins/reaper_ScoreEditor.dylib` | `hosts/app/build_mac.sh` → `hosts/app/build/Ravel.app` |
 | Windows | `hosts\reaper\install.ps1` builds and installs it | `cargo build --release --bin ravel` in `hosts\app` |
 | Linux | `hosts/reaper/build_linux.sh` → `hosts/reaper/dist/UserPlugins/reaper_ScoreEditor.so` | `cargo run --release --manifest-path hosts/app/Cargo.toml --bin ravel` |
 
-On macOS and Linux, `hosts/reaper/install.sh` copies the built extension into REAPER (close REAPER first).
+On macOS and Linux, close REAPER and run `hosts/reaper/install.sh` to copy the extension you built into it.
 
-The packages:
+To build the install packages:
 
-| | In REAPER, into `hosts/reaper/installer/out/` | The app, into `hosts/app/build/` |
+| | REAPER extension, built into `hosts/reaper/installer/out/` | Standalone app, built into `hosts/app/build/` |
 |---|---|---|
 | macOS | `hosts/reaper/installer/macos/build_pkg.sh` | `hosts/app/installer/build_pkg.sh` |
 | Windows | `hosts\reaper\installer\windows\build_zip.ps1` | `hosts\app\installer\windows\build_zip.ps1` |
@@ -124,39 +126,42 @@ The packages:
 
 ## Tests
 
-Most of the editor's tests are Rust: `cargo test` in a crate runs its own, and `core/score_ffi/tests` drives the whole
-editor on a file host and a fake DAW. The suites in `tests/test_*.py` are still Python, and need `lupa` and `pillow`:
+Most of the tests are in Rust. `cargo test` in a crate's folder runs that crate's tests, and `core/score_ffi/tests`
+runs the whole editor against a file host and a fake DAW. The suites in `tests/test_*.py` are still in Python and need
+`lupa` and `pillow`:
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install lupa pillow
 .venv/bin/python tests/run.py
 ```
 
-`tests/run.py` builds the core's library, then runs the Python suites and each crate's `cargo test`, but only the ones
-whose inputs changed since they last passed. `-n` shows what would run and why, `--all` runs everything, and a name
-(`undo`, `cargo:`) runs only the suites that match it. `tests/reaper_rt` has the scripts that run the editor in a real
-REAPER.
+`tests/run.py` builds the core library, then runs the Python suites and each crate's `cargo test`. It skips any whose
+inputs haven't changed since they last passed. Use `-n` to see what would run and why, `--all` to run everything, or a
+name such as `undo` or `cargo:` to run only the suites that match it. The scripts in `tests/reaper_rt` run the editor
+inside REAPER itself.
 
-The export's pages are tested pixel by pixel: `linux/score_linux/tests/visual.rs` opens each project in
-`linux/score_linux/tests/visual/` (`<name>/score.mid` and its `.rv`), exports its score as PNG pages as Ravel on Linux
-does, and compares them with those kept in `<name>/expected/`. The one there now, `concerto`, is
-`examples/Concerto Test.rpp` saved as Ravel's app saves a project, with its MIDI profile in `profiles/`. The pages are
-drawn in software with the fonts kept there, so they're the same on any system. When a page differs, the test fails, and what it drew, with where it differs in
-red, is in `target/visual/<name>/` (on GitHub, the run's `visual-diff` artifact). After a change that's meant to change
-the pages, keep the new ones and commit them:
+The exported pages are checked pixel by pixel. `linux/score_linux/tests/visual.rs` opens each project in
+`linux/score_linux/tests/visual/` (a `<name>/score.mid` and its `.rv` file), exports the score as PNG pages the way
+Ravel does on Linux, and compares them with the pages saved in `<name>/expected/`. There's one project so far,
+`concerto`, which is `examples/Concerto Test.rpp` saved from Ravel's app. Its MIDI profile is in `profiles/`. The
+pages are drawn in software with the fonts in that folder, so they come out the same on every system. If a page
+doesn't match, the test fails and saves what it drew to `target/visual/<name>/`, with the differences in red. On
+GitHub, you'll find them in the run's `visual-diff` artifact. When you make a change that's meant to alter the pages,
+accept the new ones and commit them:
 
 ```sh
 cd linux/score_linux && cargo test --test visual -- --ignored bless
 ```
 
-To add a project, save one from Ravel's app as `score.mid` in a folder of its own there, and run the same command.
+To add a project, save it from Ravel's app as `score.mid` in a new folder under `linux/score_linux/tests/visual/`, then
+run the same command.
 
 ## Releasing
 
-GitHub builds and tests every push to `main` on macOS, Windows and Linux, and keeps the packages as the run's
-artifacts. To release:
+GitHub Actions builds and tests every push to `main` on macOS, Windows and Linux, and saves the packages as artifacts
+of the run. To release:
 
-1. Set `version` under `[workspace.package]` in the root `Cargo.toml`: every crate and package takes it from there.
-   Run `cargo update --workspace` so `Cargo.lock` has it too.
-2. Commit, and push the tag `v<version>`.
-3. GitHub makes a draft release with the six packages. Publish it, and the site picks it up.
+1. Set `version` under `[workspace.package]` in the root `Cargo.toml`. Every crate and package takes its version from
+   there. Then run `cargo update --workspace` so `Cargo.lock` picks it up too.
+2. Commit, then push the tag `v<version>`.
+3. GitHub creates a draft release with the six packages. Once you publish it, the website picks it up.
