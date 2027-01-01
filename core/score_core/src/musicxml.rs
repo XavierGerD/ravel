@@ -13,6 +13,7 @@ use crate::pages::{Credits, Paper};
 use crate::profiles::c_g;
 use crate::repeats::{Repeats, Until};
 use crate::theory::{self as t, TPQ};
+use crate::time_symbols::Sym;
 use crate::util::{idiv, imod};
 
 /// the score besides its staves
@@ -20,6 +21,8 @@ pub struct Score<'a> {
     pub bars: &'a [Measure],
     /// the bars (0-based) that show no time signature
     pub unmeasured: &'a [usize],
+    /// each bar's time signature drawn as C or ¢ (0-based; none past the end)
+    pub syms: &'a [Option<Sym>],
     pub tempos: &'a [Tempo],
     pub repeats: &'a Repeats,
     pub credits: &'a Credits,
@@ -503,9 +506,11 @@ impl Writer<'_> {
                 key = Some(fifths);
             }
             let free = sc.unmeasured.contains(&mi);
-            if time != Some((bar.num, bar.den, free)) {
-                let _ = write!(attr, "<time{}><beats>{}</beats><beat-type>{}</beat-type></time>", if free { " print-object=\"no\"" } else { "" }, bar.num, bar.den);
-                time = Some((bar.num, bar.den, free));
+            let sym = sc.syms.get(mi).copied().flatten().filter(|_| !free);
+            if time != Some((bar.num, bar.den, free, sym)) {
+                let how = if free { " print-object=\"no\"".to_string() } else { sym.map_or(String::new(), |s| format!(" symbol=\"{}\"", s.name())) };
+                let _ = write!(attr, "<time{how}><beats>{}</beats><beat-type>{}</beat-type></time>", bar.num, bar.den);
+                time = Some((bar.num, bar.den, free, sym));
             }
             if mi == 0 && part.n > 1 { let _ = write!(attr, "<staves>{}</staves>", part.n); }
             for (own, si) in (first..=last).enumerate() {
@@ -636,7 +641,7 @@ mod tests {
         let notes = (0..8).map(|i| InNote { s: i * TPQ / 2, e: (i + 1) * TPQ / 2, p: 72, look: (i == 4).then(|| "j".to_string()), ..Default::default() }).collect();
         let staves = model::build(&[Input { name: "Flute".into(), key: Some(0), notes, ..Default::default() }], &bars, &model::Opts::default());
         let (repeats, credits, breaks) = (Repeats::default(), Credits::default(), HashMap::new());
-        let xml = write(&staves, &Score { bars: &bars, unmeasured: &[], tempos: &[], repeats: &repeats, credits: &credits, breaks: &breaks,
+        let xml = write(&staves, &Score { bars: &bars, unmeasured: &[], syms: &[], tempos: &[], repeats: &repeats, credits: &credits, breaks: &breaks,
             folder: &|_| None, tempo_at: &|_| None, paper: Paper { w: 210.0, h: 297.0, margin: 15.0 }, staff_mm: 7.0 });
         let beams: Vec<&str> = xml.lines().filter(|l| l.contains("<note>")).map(|l| {
             let a = l.find("<beam number=\"1\">").map(|i| i + 17);

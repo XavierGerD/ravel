@@ -13,6 +13,7 @@ use crate::glyphs::{self as gl, glyph};
 use crate::model::{Event, EvRef, Measure, Note, Staff};
 use crate::repeats::{self, Repeats};
 use crate::theory::{self as t, TPQ};
+use crate::time_symbols::Sym;
 use crate::util::{idiv, imod, lua_sort};
 
 pub const BAR_PAD: f64 = 4.0;
@@ -119,6 +120,8 @@ pub struct Opts {
     pub breaks: HashSet<usize>,
     /// the bars without a time signature (0-based): theirs isn't shown, the one after them is again
     pub unmeasured: Vec<usize>,
+    /// each bar's time signature drawn as C or ¢ (0-based; time_symbols.rs; none past the end: numbers)
+    pub time_syms: Vec<Option<Sym>>,
     pub staff_gap: HashMap<String, f64>, // (by track)
     pub default_staff_gap: Option<f64>,
     pub folder_gap: Option<f64>,
@@ -519,6 +522,8 @@ pub struct Header {
     pub key_x: Option<f64>,
     pub time_x: Option<f64>,
     pub time_w: Option<f64>,
+    /// the time signature drawn as C or ¢
+    pub time_sym: Option<Sym>,
     pub clef_change_x: Option<f64>,
     pub key_change: bool,
     pub repeat_x: Option<f64>, // (a repeat starting)
@@ -660,7 +665,7 @@ fn same_frame(a: &Place, b: &Place) -> bool {
 fn same_bar(a: &BarPlace, b: &BarPlace) -> bool {
     let (ha, hb) = (&a.header, &b.header);
     a.x == b.x && a.w == b.w && a.first_x == b.first_x && a.folded == b.folded && a.multi == b.multi && a.all_whole == b.all_whole
-        && ha.clef_x == hb.clef_x && ha.key_x == hb.key_x && ha.time_x == hb.time_x && ha.time_w == hb.time_w
+        && ha.clef_x == hb.clef_x && ha.key_x == hb.key_x && ha.time_x == hb.time_x && ha.time_w == hb.time_w && ha.time_sym == hb.time_sym
         && ha.clef_change_x == hb.clef_change_x && ha.repeat_x == hb.repeat_x && ha.key_change == hb.key_change
         && a.slices.len() == b.slices.len()
         && a.slices.iter().zip(&b.slices).all(|(s, t)| s.t == t.t && s.x == t.x && s.lead == t.lead && s.minw == t.minw)
@@ -1291,7 +1296,8 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
     let mut mx = 0.0;
     let mut timemap: Vec<(f64, f64)> = Vec::new();
     let mut mlayout: Vec<BarPlace> = Vec::new();
-    let (mut prev_num, mut prev_den) = (None, None);
+    let (mut prev_num, mut prev_den, mut prev_sym) = (None, None, None);
+    let sym = |mi: usize| opts.time_syms.get(mi).copied().flatten();
     let mut multi: HashMap<usize, usize> = HashMap::new();
     let mut folded: HashMap<usize, usize> = HashMap::new();
     let mut run = (0.0, 0.0, 0usize); // (x0, x1, n)
@@ -1306,7 +1312,7 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
             let mut j = mi;
             if empty(mi, staves) {
                 while j + 1 < measures.len() && !opts.breaks.contains(&(j + 1)) && !opts.unmeasured.iter().any(|&u| u == mi || u == j + 1) && empty(j + 1, staves) && measures[j + 1].num == measures[mi].num
-                      && measures[j + 1].den == measures[mi].den && !tempo_in(&measures[j + 1]) { j += 1 }
+                      && measures[j + 1].den == measures[mi].den && sym(j + 1) == sym(mi) && !tempo_in(&measures[j + 1]) { j += 1 }
                 if j > mi {
                     multi.insert(mi, j - mi + 1);
                     for k in mi + 1..=j { folded.insert(k, k - mi); }
@@ -1321,6 +1327,7 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
             timemap.push((m.start as f64, run.0 + (run.1 - run.0) * f as f64 / run.2 as f64));
             prev_num = Some(m.num);
             prev_den = Some(m.den);
+            prev_sym = sym(mi);
             continue;
         }
         let mut header = Header::default();
@@ -1346,13 +1353,15 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
             if n > 0 { header.key_x = Some(x + 0.3); header.key_change = true; x += 0.3 + n as f64 * 1.0 + 0.6 }
         }
         let measured = !opts.unmeasured.contains(&mi);
-        if measured && (Some(m.num) != prev_num || Some(m.den) != prev_den) {
+        let own_sym = if measured { sym(mi) } else { None };
+        if measured && (Some(m.num) != prev_num || Some(m.den) != prev_den || own_sym != prev_sym) {
             header.time_x = Some(x);
-            let tw = digits_w(m.num).max(digits_w(m.den));
+            let tw = own_sym.map_or_else(|| digits_w(m.num).max(digits_w(m.den)), |s| glyph(s.glyph()).adv);
             header.time_w = Some(tw);
+            header.time_sym = own_sym;
             x += tw + 1.2;
         }
-        (prev_num, prev_den) = if measured { (Some(m.num), Some(m.den)) } else { (None, None) };
+        (prev_num, prev_den, prev_sym) = if measured { (Some(m.num), Some(m.den), own_sym) } else { (None, None, None) };
         // (a repeat's start: after them)
         if opts.repeats.get(&mi).is_some_and(|s| s.start) {
             header.repeat_x = Some(if x > 0.8 { x } else { 0.0 });
@@ -1935,7 +1944,8 @@ fn draw_bars(d: &mut Draw, staves: &mut [Staff], si: usize, m1: usize, m2: usize
         }
         if let Some(tx) = h.time_x {
             let tw = h.time_w.unwrap();
-            for (n, pos) in [(m.num, 6), (m.den, 2)] {
+            if let Some(s) = h.time_sym { d.add(glyph_p(s.glyph(), tx, staff_y(top, 4))) }
+            for (n, pos) in [(m.num, 6), (m.den, 2)].into_iter().filter(|_| h.time_sym.is_none()) {
                 let s = n.to_string();
                 let w: f64 = s.chars().map(|c| glyph(time_glyph(c)).adv).sum();
                 let mut x = tx + (tw - w) / 2.0;
@@ -3222,6 +3232,7 @@ pub fn measures_value(l: &Layout) -> Value {
                        ("clef_change_x", b.header.clef_change_x)] {
             if let Some(v) = v { hm.insert(k.into(), json!(v)); }
         }
+        if let Some(s) = b.header.time_sym { hm.insert("time_sym".into(), json!(s.name())); }
         if b.header.key_change { hm.insert("key_change".into(), json!(true)); }
         bm.insert("header".into(), Value::Object(hm));
         let slice = |s: &Slice| json!({ "t": s.t, "lead": s.lead, "minw": s.minw, "x": s.x });

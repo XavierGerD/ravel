@@ -114,6 +114,7 @@ pub mod take_acts;
 pub mod tempo;
 pub mod tempo_acts;
 pub mod theory;
+pub mod time_symbols;
 pub mod track;
 pub mod tracks;
 pub mod under;

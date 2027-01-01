@@ -133,6 +133,9 @@ To add a time signature:
 2. Press <kbd data-key="time">T</kbd> and choose a time signature, such as *3/4*. For any other, such as 7/8, choose
    *Other...*.
 
+For 4/4 drawn as C, choose *Common time (C)*. For 2/2 drawn as ¢, choose *Cut time (alla breve)*. In *Other...* you
+can also type C or C|. Choose *4/4* or *2/2* to show the numbers again.
+
 To add a key signature:
 
 1. Select a bar or a note in it, as for a time signature.

@@ -265,7 +265,9 @@ impl Edits<'_> {
         }
         let bar = bar as i32;
         let (num, den) = if bar > 0 { self.desk.act().h.measure(bar - 1).map(|m| (m.2, m.3)).ok_or("no bar before it")? } else { (4, 4) };
-        self.time_signature(bar, num, den)
+        // (C or ¢ before it goes on too)
+        let sym = if bar > 0 { crate::time_symbols::at(self.desk.act().h, bar as i64 - 1) } else { None };
+        self.time_signature(bar, num, den, sym)
     }
 
     /// a tempo marking out of the tempo map; the first one, which stays: back where the score puts it

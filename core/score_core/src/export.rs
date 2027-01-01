@@ -197,8 +197,9 @@ fn notation(a: &Act) -> Result<String, String> {
     }).collect::<Option<_>>().ok_or("no time map")?;
     let place = a.lay.place.as_ref().ok_or("no score")?;
     let breaks = project::breaks(a.h).into_iter().map(|(m, k)| (m.f() as usize + 1, String::from_utf8_lossy(&k).into_owned())).collect();
+    let free = unmeasured::among(a.h, &bars);
     Ok(musicxml::write(a.staves, &musicxml::Score {
-        bars: &bars, unmeasured: &unmeasured::among(a.h, &bars), tempos: &place.tempos, repeats: &place.repeats,
+        bars: &bars, unmeasured: &free, syms: &crate::time_symbols::among(a.h, &bars, &free), tempos: &place.tempos, repeats: &place.repeats,
         credits: &a.pages.ok_or("no pages")?.credits, breaks: &breaks,
         folder: &|g| (0..a.h.track_count()?).filter_map(|i| a.h.track_at(i)).find(|&t| a.h.track_guid(t).as_deref() == Some(g)).and_then(|t| a.h.track_name(t)),
         tempo_at: &|q| crate::edits::tempo::qpm_at(a.h, q).ok(),

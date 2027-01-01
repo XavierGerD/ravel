@@ -208,7 +208,7 @@ fn taken(name: &str) -> (Option<String>, Vec<String>) { (None, vec![name.into()]
 fn a_time_signature_typed() {
     let _one = alone();
     let s = two_notes();
-    let refused = (Some("Write the time signature as two numbers, e.g. 7/8 (the lower one 1, 2, 4, 8, 16 or 32).".to_string()), vec![]);
+    let refused = (Some("Write the time signature as two numbers, e.g. 7/8 (the lower one 1, 2, 4, 8, 16 or 32), or C for common time and C| for cut time.".to_string()), vec![]);
     for t in ["7/7", "0/4"] { assert_eq!(answered(&s, "time_signature", json!({ "m": 1 }), &[t]), refused, "{t}") }
     assert_eq!(answered(&s, "time_signature", json!({ "m": 1 }), &[" 7 / 8 "]), taken("time signature 7/8"));
 }

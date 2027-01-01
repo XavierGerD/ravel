@@ -34,7 +34,7 @@ fn meters(s: &Session) -> Vec<(i32, i32)> { (0..s.h.tempo_count().unwrap()).filt
 fn tempos(s: &Session) -> Vec<f64> { (0..s.h.tempo_count().unwrap()).filter_map(|i| s.h.tempo_marker(i)).map(|m| (m.bpm * 1000.0).round() / 1000.0).collect() }
 /// a dialog of one field opened for the test, holding `value`
 fn open_field(s: &Session, value: &str) { s.dialog(json!({ "op": "open", "title": "A dialog", "fields": [{ "label": "Name", "value": hex(value) }] })); s.idle(1) }
-const TIME_SIG: &str = "Write the time signature as two numbers, e.g. 7/8 (the lower one 1, 2, 4, 8, 16 or 32).";
+const TIME_SIG: &str = "Write the time signature as two numbers, e.g. 7/8 (the lower one 1, 2, 4, 8, 16 or 32), or C for common time and C| for cut time.";
 const TEMPO: &str = "Write the beat (q, q., h, h., e or e.: a dot for a dotted note) and the beats per minute, e.g. q. and 60.";
 const PAGE: &str = "Enter staff size from 3 to 12 mm, and spacing values from 0 to 12 spaces.";
 const KEY_DELETE: i64 = 6579564;
@@ -51,7 +51,7 @@ fn a_time_signature_s() {
     other(&s);
     assert!(dialog(&s)["title"] == "Time signature at bar 1" && s.win(|w| w.last_input.is_none()), "a dialog in the view, not REAPER's");
     assert_eq!(field(&s), f("4/4", 3, 0), "its value, selected");
-    assert!(["Time signature at bar 1", "Time signature (e.g. 7/8)", "4/4", "OK (Enter)", "Cancel (Esc)"].iter().all(|t| shows(&s, t)), "its title, label, value and buttons drawn");
+    assert!(["Time signature at bar 1", "Time signature (e.g. 7/8, C or C|)", "4/4", "OK (Enter)", "Cancel (Esc)"].iter().all(|t| shows(&s, t)), "its title, label, value and buttons drawn");
     typed(&s, "7/8");
     assert_eq!(field(&s), f("7/8", 3, 3), "typing replaces the selection");
     s.keys(&[ENTER]);

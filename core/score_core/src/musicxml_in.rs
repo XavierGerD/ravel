@@ -9,6 +9,7 @@ use crate::drums::{self, Drum, DrumMap};
 use crate::musicxml::{ARTICS, HEADS, KINDS, ORNAMENTS, STEPS, TYPES};
 use crate::pages::Paper;
 use crate::repeats::{self, Repeats};
+use crate::time_symbols::Sym;
 use crate::theory::{self, STEP_PC, TPQ};
 use crate::util::{idiv, imod};
 use crate::xml::Node;
@@ -18,7 +19,8 @@ const GRACE: i64 = TPQ / 8;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bar { pub start: i64, pub len: i64, pub num: i64, pub den: i64, /// its time signature isn't shown
-    pub free: bool }
+    pub free: bool, /// its time signature drawn as C or ¢ (time symbol="common" or "cut")
+    pub sym: Option<Sym> }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Note {
@@ -208,7 +210,7 @@ fn moves(n: &Node) -> f64 {
 fn bars(parts: &[(String, Vec<&Node>)], numbers: &dyn Fn(usize) -> bool) -> Vec<Bar> {
     let n = parts.iter().map(|p| p.1.len()).max().unwrap_or(0);
     let mut div = vec![1.0; parts.len()];
-    let (mut sig, mut free, mut start) = (Some((4, 4)), false, 0);
+    let (mut sig, mut free, mut sym, mut start) = (Some((4, 4)), false, None, 0);
     let mut out = Vec::with_capacity(n);
     for m in 0..n {
         let mut most: f64 = 0.0;
@@ -220,6 +222,7 @@ fn bars(parts: &[(String, Vec<&Node>)], numbers: &dyn Fn(usize) -> bool) -> Vec<
                     if let Some(t) = e.at("time") {
                         sig = time(t);
                         free = sig.is_none() || t.attr("print-object") == Some("no");
+                        sym = t.attr("symbol").and_then(Sym::of);
                     }
                 }
                 at = (at + moves(e) / div[k]).max(0.0);
@@ -233,7 +236,7 @@ fn bars(parts: &[(String, Vec<&Node>)], numbers: &dyn Fn(usize) -> bool) -> Vec<
         let filled = (filled + TPQ / 32) / (TPQ / 16) * (TPQ / 16);
         let own = filled > 0 && filled != whole && (sig.is_none() || filled > whole || numbers(m));
         let (num, den, len) = match own.then(|| signature(filled, den)).flatten().filter(|s| s.0 <= 255) { Some((n, d)) => (n, d, filled), None => (num, den, whole) };
-        out.push(Bar { start, len, num, den, free });
+        out.push(Bar { start, len, num, den, free, sym: sym.filter(|s| s.sig() == (num, den)) });
         start += len;
     }
     out

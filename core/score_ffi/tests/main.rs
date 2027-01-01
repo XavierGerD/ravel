@@ -87,6 +87,7 @@ mod tab_menus;
 mod take_acts;
 mod tempo_edits;
 mod text_hairpins;
+mod time_symbols;
 mod transposition;
 mod two_voices;
 mod undo_steps;
