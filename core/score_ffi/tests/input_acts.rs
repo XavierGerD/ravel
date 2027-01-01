@@ -81,6 +81,31 @@ fn letters_voices_grace_notes_rests() {
 }
 
 #[test]
+fn a_rest_in_one_voice_leaves_the_others_notes() {
+    let _one = alone();
+    let s = session();
+    pick(&s, 0, &[960]);
+    entered(&s, "input", json!({}));
+    s.set("voice", json!(2));
+    for (at, letter) in [(1920, "d"), (2880, "d")] { s.set("caret", json!(at)); entered(&s, "letter", json!({ "letter": letter })); }
+    let both = midi(&s, 0, 1920, 3840);
+    assert_eq!(both.iter().filter(|n| n.3 == 1).count(), 2, "two notes in voice 2: {both:?}");
+    s.set("caret", json!(2400));
+    assert_eq!(entered(&s, "rest", json!({})), did(true, &["rest"], Some(3360), Some(1), Some(3360)));
+    let v2_at = |v: &[(i64, i64, i32, i32)]| v.iter().filter(|n| n.3 == 1).map(|n| (n.0, n.1)).collect::<Vec<_>>();
+    let got = midi(&s, 0, 1920, 3840);
+    assert_eq!(got.iter().filter(|n| n.3 == 0).copied().collect::<Vec<_>>(), [(1920, 2880, 76, 0), (2880, 3840, 79, 0)],
+               "a rest in voice 2: voice 1's notes as they were, the one sounding into it not cut: {got:?}");
+    assert_eq!(v2_at(&got), [(1920, 2400)], "...voice 2's own note sounding into it cut, the one under it gone");
+    s.set("voice", json!(1));
+    s.set("caret", json!(1920));
+    entered(&s, "rest", json!({}));
+    let got = midi(&s, 0, 1920, 3840);
+    assert_eq!(got.iter().filter(|n| n.3 == 0).map(|n| n.0).collect::<Vec<_>>(), [2880], "a rest in voice 1: its note there gone: {got:?}");
+    assert_eq!(v2_at(&got), [(1920, 2400)], "...voice 2's kept");
+}
+
+#[test]
 fn a_click_joins_the_chord_and_whats_heard() {
     let _one = alone();
     let s = session();

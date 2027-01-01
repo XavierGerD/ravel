@@ -64,10 +64,11 @@ impl Edits<'_> {
         Ok(())
     }
 
-    /// a rest on a track from QN q1 to q2, over what its notes `keep` lets it take
-    pub(crate) fn clear(&mut self, track: Track, q1: f64, q2: f64, keep: &edits::Keep) -> Result<(), String> {
+    /// a rest on a track from QN q1 to q2, over what its notes `keep` lets it take: of one voice's notes
+    /// (voice2: voice 2's, else voice 1's; none: every voice's)
+    pub(crate) fn clear(&mut self, track: Track, q1: f64, q2: f64, keep: &edits::Keep, voice2: Option<bool>) -> Result<(), String> {
         let takes = self.desk.act().h.track_clips(track);
-        self.edit(&takes, &[], |h, env, _| edits::clear_span(h, env, &takes, q1, q2, keep)).map(|_| ())
+        self.edit(&takes, &[], |h, env, _| edits::clear_voice_span(h, env, &takes, q1, q2, keep, voice2)).map(|_| ())
     }
     /// the take a note from QN q1 to q2 goes in on a track: an item of its made longer where it
     /// must be (what its end hid of its take gone: edits::uncover), or one made
@@ -108,7 +109,7 @@ impl Edits<'_> {
         let (q1, q2) = (qn(tick), qn(end));
         let mut takes = self.takes();
         self.undo("insert note", |d| {
-            if let Some(keep) = &keep { d.clear(s.track, q1, q2, keep)? }
+            if let Some(keep) = &keep { d.clear(s.track, q1, q2, keep, None)? }
             let take = d.take_for(s.track, q1, q2)?;
             takes.push(take);                                // (the one it goes in: last)
             for (&p, &v2) in pitches.iter().zip(&voices) { d.edit(&takes, &[], |h, env, _| edits::insert_note(h, env, &takes, q1, q2, p, VELOCITY, v2 as i64))?; }
@@ -179,8 +180,8 @@ impl Edits<'_> {
         self.guarded(|d| { let (tick, si) = d.caret()?; d.rest_at(si, tick) })?;
         Ok(true)
     }
-    /// a rest of the value being entered on staff si (1-based) at a tick (it clears the notes there; on a
-    /// grand staff's staff, only its own), the caret after it, on that staff. Of one value (no tuplet's) and in
+    /// a rest of the value being entered on staff si (1-based) at a tick, in the voice being entered (it clears
+    /// that voice's notes there, the other's kept; on a grand staff's staff, only its own), the caret after it, on that staff. Of one value (no tuplet's) and in
     /// its bar, the rest's value is kept (as a rest given one by hand): written so, where there was rest
     /// already (an empty bar's one rest cut at it)
     fn rest_at(&mut self, si: usize, tick: i64) -> Result<(), String> {
@@ -193,7 +194,7 @@ impl Edits<'_> {
         if let Some(s) = self.staff(Some(si)) {
             let keep = part_notes(s.part, self.desk.act().lay.staves[si - 1].shift);
             self.undo("rest", |d| {
-                d.clear(s.track, qn(tick), qn(end), &keep)?;
+                d.clear(s.track, qn(tick), qn(end), &keep, Some(voice == 2))?;
                 if let Some(len) = kept { d.keep_rest_value(&s, tick, voice, len) }
                 Ok(())
             })?;

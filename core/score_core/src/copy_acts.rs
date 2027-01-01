@@ -261,7 +261,7 @@ impl Edits<'_> {
     /// over the span's, after which the destination's own state is back
     fn put(&mut self, track: Track, copied: &Copied, q1: f64, q2: f64, keep: &Keep) -> Result<(), String> {
         let dynamics = Some(crate::codes::CC_DYNAMICS);
-        self.clear(track, q1, q2, keep)?;
+        self.clear(track, q1, q2, keep, None)?;
         let take = self.take_for(track, q1, q2)?;
         self.edit(&[take], &[], |h, env, _| edits::paste(h, env, take, q1, q2, copied, dynamics, keep)).map(|_| ())
     }

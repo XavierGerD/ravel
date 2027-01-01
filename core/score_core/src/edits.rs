@@ -4,7 +4,7 @@
 //! interval (E.delete, E.transpose, E.move_steps, E.set_accidental, E.respell, E.set_voice,
 //! E.cross, E.add_interval); then the lengths and ties: a note value, a tied note's piece's value
 //! or deletion, tie, untie (E.set_duration, E.set_piece_duration, E.delete_piece, E.tie, E.untie);
-//! then inserting notes: a rest over a span (clear_span: E.insert_rest, and a typed note's or a
+//! then inserting notes: a rest over a span (clear_voice_span: E.insert_rest, and a typed note's or a
 //! paste's), a note typed or clicked in, a grace note, grace notes before the selected notes, a
 //! tuplet (E.insert_note, E.insert_grace, E.add_grace, E.make_tuplet); then a copied staff pasted
 //! (copy, a reader, outside any edit; paste); then the rest of the group: the
@@ -1331,11 +1331,8 @@ pub fn fit_items(h: &dyn Host, takes: &[Clip], fits: &[Fit]) -> Result<(), Strin
 /// takes, in its items' order): the notes starting inside it go, and a note sounding into it is
 /// cut where it starts (a staccato note keeps its share of the shorter value); keep: the notes it
 /// may take. A note is where the score has it: its written start, snapped as the score snaps it, so
-/// one played a little early or late (humanized) goes or stays with the beat it's written on
-pub fn clear_span(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], qs: f64, qe: f64, keep: &Keep) -> Result<Out, String> {
-    clear_voice_span(h, env, takes, qs, qe, keep, None)
-}
-/// ...of one voice's notes only (voice2: voice 2's, else voice 1's; none: every voice's)
+/// one played a little early or late (humanized) goes or stays with the beat it's written on. Of one voice's notes
+/// only (voice2: voice 2's, else voice 1's; none: every voice's)
 pub fn clear_voice_span(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], qs: f64, qe: f64, keep: &Keep, voice2: Option<bool>) -> Result<Out, String> {
     let tick = |q: f64| round(q * theory::TPQ as f64);
     let (t1, t2) = (tick(qs), tick(qe));
