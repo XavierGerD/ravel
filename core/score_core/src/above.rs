@@ -44,7 +44,7 @@ pub fn run(op: &Value, ed: &mut Editor, h: &dyn Host, lay: &Layout, staves: &[St
     if !native { paint(&mut rec, &[json!(["rect", 0, 0, v["w"], v["h"], [1, 1, 1]])])? }   // (no pages: the message's paper)
     text.push_str(&std::mem::take(&mut rec.out));
     if v["layout"] == true && ed.palette {
-        let picked = crate::palette::picked_dots(ed, lay, staves);
+        let picked = crate::palette::picked(ed, lay, staves);
         text.push_str(ed.draw_palette(op, fonts, picked)?)
     }
     let mut rec = Rec::pixels();
