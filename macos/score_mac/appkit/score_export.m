@@ -11,9 +11,10 @@
 static CTFontRef export_font(const char *face, double size, int bold, int italic)
 {
     NSString *fam = [[NSString stringWithUTF8String:face] stringByReplacingOccurrencesOfString:@"_" withString:@" "];
-    CTFontDescriptorRef d = score_mac_descriptor(fam);
+    CTFontDescriptorRef d = score_mac_face(fam, bold != 0, italic != 0);
     CTFontRef unit = CTFontCreateWithFontDescriptor(d, 100, NULL);
-    double per = (CTFontGetAscent(unit) + CTFontGetDescent(unit)) / 100.0;
+    double per, ascent;
+    score_mac_cell(unit, &per, &ascent);
     CFRelease(unit);
     CTFontRef f = CTFontCreateWithFontDescriptor(d, per > 0 ? size / per : size, NULL);
     CFRelease(d);
@@ -87,7 +88,9 @@ static void export_draw(CGContextRef ctx, NSArray<NSString *> *lines, NSUInteger
                 CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)as);
                 CGContextSaveGState(ctx);
                 CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));   /* (the page is flipped: y down) */
-                CGContextSetTextPosition(ctx, x, y + CTFontGetAscent(f));          /* baseline: the cell's top + ascent */
+                double cell, ascent;
+                score_mac_cell(f, &cell, &ascent);
+                CGContextSetTextPosition(ctx, x, y + ascent * CTFontGetSize(f));   /* baseline: the cell's top + ascent */
                 CTLineDraw(line, ctx);
                 CGContextRestoreGState(ctx);
                 CFRelease(line); CGColorRelease(col); CFRelease(f);

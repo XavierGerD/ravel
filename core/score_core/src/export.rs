@@ -28,6 +28,7 @@ pub fn metrics(face: &str) -> (f64, f64) {
     match face {
         "Leland" => (2.012, 2.012),
         "Leland Text" => (0.8, 0.381),
+        "Edwin" => (1.116, 0.302),          // (its Windows ones, as every view takes them: score_mac.m's score_mac_cell)
         "Arial" => (0.9053, 0.2119),
         "Times New Roman" => (0.8911, 0.2163),
         _ => (0.9, 0.22),
@@ -74,6 +75,9 @@ fn num(v: f64) -> String { format!("{v:.3}") }
 /// the music fonts (assets/fonts), inside an SVG that uses them: it's then drawn right where they aren't installed
 pub static LELAND: &[u8] = include_bytes!("../../../assets/fonts/Leland.otf");
 pub static LELAND_TEXT: &[u8] = include_bytes!("../../../assets/fonts/LelandText.otf");
+/// the score's text font (MuseScore's, as Leland is its music font): regular, italic, bold, bold italic
+pub static EDWIN: [&[u8]; 4] = [include_bytes!("../../../assets/fonts/Edwin-Roman.otf"), include_bytes!("../../../assets/fonts/Edwin-Italic.otf"),
+                                include_bytes!("../../../assets/fonts/Edwin-Bold.otf"), include_bytes!("../../../assets/fonts/Edwin-BdIta.otf")];
 fn base64(data: &[u8]) -> String {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -83,12 +87,21 @@ fn base64(data: &[u8]) -> String {
     }
     out
 }
-/// the style that brings a drawing's music fonts along (none used: nothing)
+/// the style that brings a drawing's own fonts along, each face it uses (none used: nothing)
 fn font_faces(texts: &str) -> String {
-    let used = |face: &str| texts.lines().any(|l| l.strip_prefix("T ").and_then(|l| l.split(' ').next()) == Some(face));
+    let used = |face: &str, style: Option<(&str, &str)>| texts.lines().any(|l| {
+        let f: Vec<&str> = l.strip_prefix("T ").map_or(Vec::new(), |l| l.split(' ').collect());
+        f.first() == Some(&face) && style.is_none_or(|(b, i)| f.get(2) == Some(&b) && f.get(3) == Some(&i))
+    });
     let mut out = String::new();
     for (face, name, data) in [("Leland", "Leland", LELAND), ("Leland_Text", "Leland Text", LELAND_TEXT)] {
-        if used(face) { let _ = writeln!(out, "@font-face{{font-family:\"{name}\";src:url(data:font/otf;base64,{})}}", base64(data)); }
+        if used(face, None) { let _ = writeln!(out, "@font-face{{font-family:\"{name}\";src:url(data:font/otf;base64,{})}}", base64(data)); }
+    }
+    for (k, (b, i)) in [("0", "0"), ("0", "1"), ("1", "0"), ("1", "1")].into_iter().enumerate() {
+        if used("Edwin", Some((b, i))) {
+            let _ = writeln!(out, "@font-face{{font-family:\"Edwin\";font-weight:{};font-style:{};src:url(data:font/otf;base64,{})}}",
+                             if b == "1" { "bold" } else { "normal" }, if i == "1" { "italic" } else { "normal" }, base64(EDWIN[k]));
+        }
     }
     if out.is_empty() { out } else { format!("<style>\n{out}</style>\n") }
 }
@@ -574,6 +587,9 @@ mod tests {
         assert!(s.contains("@font-face{font-family:\"Leland\";src:url(data:font/otf;base64,T1RUTw") && !s.contains("Leland Text"), "one it uses, alone");
         assert!(svg(&Paper::default(), "E Leland_Text 10.000 0 0 5.000 30.000 ee8080\n").contains("font-family:\"Leland Text\";src"));
         assert!(!svg(&Paper::default(), "T Arial 10.000 0 0 5.000 30.000 41\n").contains("<style>"));
+        let s = svg(&Paper::default(), "T Edwin 10.000 1 0 5.000 30.000 41\n");
+        assert!(s.contains("font-family:\"Edwin\";font-weight:bold;font-style:normal;src:url(data:font/otf;base64,T1RUTw") && s.matches("@font-face").count() == 1,
+                "the text font's face it uses, alone: {}", &s[..s.len().min(300)]);
     }
 
     #[test]

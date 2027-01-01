@@ -604,3 +604,14 @@ pub fn custom_mark(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], text: &[u8],
     }
     Ok(Out::default())
 }
+
+/// a tempo in words (Allegro) on one note of a take, at ppq: the tempo text there before it replaced
+pub fn tempo_text(h: &dyn Host, clip: Clip, ppq: f64, pitch: i64, text: &[u8]) -> Result<Out, String> {
+    let ppq = round(ppq);
+    let mut marks = take::custom_marks(&get(h, clip, MARKS_KEY));
+    marks.retain(|c| (c.ppq.f() - ppq as f64).abs() >= 0.5 || c.class.as_deref() != Some(b"tempo".as_slice()));
+    marks.push(take::Mark { ppq: Num::I(ppq), pitch: Num::I(pitch), effect: None, text: text.to_vec(), class: Some(b"tempo".to_vec()) });
+    let t = take::custom_marks_text(&marks)?;
+    h.clip_set(clip, MARKS_KEY, &String::from_utf8_lossy(&t));
+    Ok(Out::default())
+}

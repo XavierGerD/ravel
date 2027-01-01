@@ -18,6 +18,7 @@ use crate::actions::Act;
 use crate::deletes::height_keys;
 use crate::desk::{Desk, Edits};
 use crate::editor::Window;
+use crate::layout::{free_x, mark_key, x_at, x_key, MarkRec};
 use crate::press_view::Held;
 use crate::profiles::{c_g, Value as V};
 use crate::project;
@@ -26,8 +27,9 @@ use crate::scroll;
 use crate::scrollbars;
 use crate::spacing::{self, Gaps, RoomDrag};
 use crate::stem_acts::Which;
+use crate::theory::TPQ;
 use crate::track;
-use crate::under::Under;
+use crate::under::{beat_at, Under};
 use crate::undo::{ITEMS, PROJECT, TRACKS};
 use crate::writes;
 
@@ -50,6 +52,8 @@ pub struct Lift {
     /// where the mouse took it, how far down it has gone since (spaces), whether it has gone
     /// anywhere, turned its stems, and whether those are to be looked at (moved since)
     y: f64, v: f64, changed: bool, turned: bool, look: bool,
+    /// a tempo mark dragged across instead (free_x): where the mouse took it, as laid out (v: how far across since)
+    across: Option<f64>,
 }
 
 /// the drags a press leads to which change the score as they go (mouse_acts.rs; mx, my and
@@ -85,9 +89,9 @@ pub fn drag(desk: &mut dyn Desk, frame: &Value) -> Result<V, String> {
     let done = match act.first() {
         Some(V::Str(n)) if n == b"axis" => {
             let up = matches!(act.get(1), Some(V::Bool(true)));
-            d.lift(None, up).and_then(|up| if up { d.lift_to(my) } else { Ok(false) })
+            d.lift(None, up, frame).and_then(|held| if held { d.lift_to(frame) } else { Ok(false) })
         }
-        Some(V::Str(n)) if n == b"lift" => d.lift_to(my),
+        Some(V::Str(n)) if n == b"lift" => d.lift_to(frame),
         Some(V::Str(n)) if n == b"gap_start" => d.take_staff().map(|_| false),
         Some(V::Str(n)) if n == b"gap" => d.staff_to(my),
         _ => Ok(false),
@@ -116,7 +120,7 @@ fn halves(px: f64, sp: f64) -> f64 { (px / sp * 2.0 + 0.5).floor() / 2.0 }
 /// a beam's or a flag's end pressed (op lift; which: a beam's, 1-based): dragged up or down from now
 pub fn start(desk: &mut dyn Desk, op: &Value) -> Result<(), String> {
     let end = op.get("which").and_then(Value::as_f64).filter(|&k| k >= 1.0).map(|k| k as usize - 1);
-    Edits::new(desk).lift(end, true).map(|_| ())
+    Edits::new(desk).lift(end, true, op).map(|_| ())
 }
 
 /// once the score is laid out as dragged (op crossed; my): a beam past its notes turns their stems.
@@ -168,15 +172,32 @@ impl Edits<'_> {
         if a.ed.room.take().is_some_and(|r| r.moved()) { a.step("space between staves", PROJECT) }
     }
 
-    /// the marking pressed dragged up or down (up; one of a beam's ends: end), or not (sideways,
-    /// or one that can't be): the press's axis. Whether it is
-    fn lift(&mut self, end: Option<usize>, up: bool) -> Result<bool, String> {
-        let lift = if up { self.take_hold(end)? } else { None };
+    /// the marking pressed dragged up or down (up; one of a beam's ends: end), a tempo mark's row's
+    /// anywhere across (sideways: free), or neither (sideways to a note, or one that can't be): the
+    /// press's axis. Whether it's held
+    fn lift(&mut self, end: Option<usize>, up: bool, frame: &Value) -> Result<bool, String> {
+        let (lift, axis) = if up { (self.take_hold(end)?, "y") } else { (self.take_across(frame)?, "free") };
         let is = lift.is_some();
         let ed = &mut *self.desk.act().ed;
         ed.lift = lift;
-        ed.press_facts(&serde_json::json!({ "axis": if is { "y" } else { "x" } }))?;
+        ed.press_facts(&serde_json::json!({ "axis": if is { axis } else { "x" } }))?;
         Ok(is)
+    }
+    /// ...a tempo mark's row's, from where its start is now (pushed after what's before it, too)
+    fn take_across(&mut self, frame: &Value) -> Result<Option<Lift>, String> {
+        let (m, x0) = {
+            let a = self.desk.act();
+            let (Some(p), Some(held)) = (&a.ed.press, &a.ed.held) else { return Ok(None) };
+            if !free_x(&held.rec) { return Ok(None) }
+            let mut at = frame.clone();
+            (at["mx"], at["my"]) = (p.x.into(), p.y.into());
+            let Some(x0) = Under::of(a.h, a.ed, a.lay, a.staves, a.pages, &at)?.map(|u| u.x()) else { return Ok(None) };
+            (held.rec.clone(), x0)
+        };
+        let (Some(tick), Some(s)) = (m.tick, self.staff(m.staff)) else { return Ok(None) };
+        let was = m.x1 + 0.2 - x_at(&self.desk.act().lay.timemap, tick);
+        Ok(Some(Lift { at: Ok((s.track, s.key("marks_dy"))), keys: vec![(x_key(&m), was)], ends: None, end: None, y: 0.0, v: 0.0,
+                       changed: false, turned: false, look: false, across: Some(x0) }))
     }
     fn take_hold(&mut self, end: Option<usize>) -> Result<Option<Lift>, String> {
         let (m, y) = {
@@ -184,7 +205,7 @@ impl Edits<'_> {
             let (Some(p), Some(held)) = (&a.ed.press, &a.ed.held) else { return Ok(None) };
             (held.rec.clone(), p.y)
         };
-        let lift = |at, keys, ends| Some(Lift { at, keys, ends, end, y, v: 0.0, changed: false, turned: false, look: true });
+        let lift = |at, keys, ends| Some(Lift { at, keys, ends, end, y, v: 0.0, changed: false, turned: false, look: true, across: None });
         if m.kind == "barnum" {                          // (all of them, whichever is dragged)
             let was = track::tonumber(&self.desk.act().h.project_get_bytes(crate::editor::SECTION, "bar_numbers_dy").unwrap_or_default());
             return Ok(lift(Err(was.map_or(0.0, |n| n.f())), vec![], None))
@@ -206,13 +227,24 @@ impl Edits<'_> {
         Ok(lift(Ok((s.track, which)), keys, ends))
     }
 
-    /// what's dragged moved to where the mouse is; whether it moved
-    fn lift_to(&mut self, my: f64) -> Result<bool, String> {
+    /// what's dragged moved to where the mouse is (frame: mx, my, view); whether it moved
+    fn lift_to(&mut self, frame: &Value) -> Result<bool, String> {
+        let my = frame.get("my").and_then(Value::as_f64).unwrap_or(0.0);
+        let across = {
+            let a = self.desk.act();
+            match a.ed.lift.as_ref().and_then(|l| l.across) {
+                Some(x0) => match Under::of(a.h, a.ed, a.lay, a.staves, a.pages, frame)? {
+                    Some(u) => Some(((u.x() - x0) * 4.0 + 0.5).floor() / 4.0),   // (by quarter spaces, as laid out)
+                    None => return Ok(false),
+                },
+                None => None,
+            }
+        };
         let mut a = self.desk.act();
         let sp = a.ed.sp;
         let Some(l) = a.ed.lift.as_mut() else { return Ok(false) };
         let rest = a.ed.held.as_ref().is_some_and(|m| m.rec.kind == "rest");
-        let v = if rest { halves(my - l.y, sp) } else { quarters(my - l.y, sp) };
+        let v = match across { Some(v) => v, None if rest => halves(my - l.y, sp), None => quarters(my - l.y, sp) };
         if v == l.v { return Ok(false) }
         (l.v, l.changed, l.look) = (v, true, true);
         let l = l.clone();
@@ -240,6 +272,49 @@ impl Edits<'_> {
         let plan = writes::set_mark_offset(a.h, s.track, &which, key.as_bytes(), (to != 0.0).then_some(to));
         a.write_track(s.track, &plan);
         a.step("move rest", TRACKS);
+        Ok(true)
+    }
+
+    /// a tempo mark's row's marking dragged across let go (m: as it was taken): where its start is now, it takes
+    /// effect at the note, the rest or the barline nearest (beat_at), drawn where it was left. One undo step, with
+    /// the drag's. Whether anything changed
+    pub(crate) fn tempo_end(&mut self, m: &Held) -> Result<bool, String> {
+        let Some(l) = self.desk.act().ed.lift.take() else { return Ok(false) };
+        let (Ok((track, which)), Some(tick), true) = (l.at.clone(), m.rec.tick, l.changed && l.across.is_some()) else { return Ok(false) };
+        let x = m.rec.x1 + 0.2 + l.v;
+        let (to, anchor) = {
+            let a = self.desk.act();
+            let to = beat_at(a.lay, a.staves, x).map_or(tick, |t| t as f64);
+            (to, x_at(&a.lay.timemap, to))
+        };
+        let what = match m.rec.kind { "text" => "tempo text", _ => m.rec.label.as_deref().unwrap_or("tempo mark") };
+        let name = format!("move {what}");
+        let s = self.staff(m.rec.staff);
+        let moves = (to - tick).abs() >= 0.5 && match (m.rec.kind, m.rec.name.as_deref()) {
+            ("text", _) => s.as_ref().is_some_and(|s| self.on_takes(s, &[tick, to])),
+            (_, Some("metro")) => tick > 0.5,                    // (the first tempo is the score's from its start)
+            (_, Some("atempo" | "rubato")) => true,
+            (_, Some("rit" | "accel")) => m.rec.t2.is_some(),
+            _ => false,                                          // (a recorded rubato: by the bars it was played on)
+        };
+        if !moves {
+            self.desk.act().step(&name, TRACKS);
+            return Ok(true)
+        }
+        self.guarded(|d| d.step(&name, |d| {
+            // (where it was put by hand goes with it: across, from its new tick's place; up or down, as it was)
+            let moved = MarkRec { tick: Some(to), ..m.rec.clone() };
+            let mut a = d.desk.act();
+            let dy = track::mark_offsets(a.h, track, &which).into_iter().find(|e| e.0 == mark_key(&m.rec).as_bytes()).map(|e| e.1.f());
+            for (key, v) in [(x_key(&m.rec), None), (mark_key(&m.rec), None), (x_key(&moved), Some(x - anchor)), (mark_key(&moved), dy)] {
+                let plan = writes::set_mark_offset(a.h, track, &which, key.as_bytes(), v);
+                a.write_track(track, &plan);
+            }
+            match (m.rec.kind, s.as_ref()) {
+                ("text", Some(s)) => d.move_mark(s, m, tick, to),
+                _ => d.move_tempo(&m.rec, &name, to / TPQ as f64),
+            }
+        }))?;
         Ok(true)
     }
 

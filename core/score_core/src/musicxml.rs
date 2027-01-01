@@ -209,6 +209,7 @@ impl Writer<'_> {
                 "breath" => m.articulations.entry(tx.ev).or_default().push_str("<breath-mark/>"),
                 "caesura" => m.articulations.entry(tx.ev).or_default().push_str("<caesura/>"),
                 "rehearsal" => m.directions.put(tx.tick, HERE, true, &format!("<rehearsal>{s}</rehearsal>"), ""),
+                "tempo" => m.directions.put(tx.tick, HERE, true, &format!("<words font-weight=\"bold\">{s}</words>"), ""),
                 "chord" if chord(&tx.text).is_some() => {
                     let ((step, alter), kind, bass) = chord(&tx.text).unwrap();
                     let mut x = format!("<harmony placement=\"above\"><root><root-step>{}</root-step>", STEPS[step]);

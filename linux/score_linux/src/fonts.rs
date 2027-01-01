@@ -11,7 +11,8 @@ use std::rc::Rc;
 use fontdb::{Database, Family, Query, Stretch, Style, Weight};
 use tiny_skia::{Path, PathBuilder};
 
-static OWN: [&[u8]; 3] = [score_core::export::LELAND, score_core::export::LELAND_TEXT, include_bytes!("../../../assets/fonts/lucide.ttf")];
+static OWN: [&[u8]; 7] = [score_core::export::LELAND, score_core::export::LELAND_TEXT, include_bytes!("../../../assets/fonts/lucide.ttf"),
+                          score_core::export::EDWIN[0], score_core::export::EDWIN[1], score_core::export::EDWIN[2], score_core::export::EDWIN[3]];
 
 /// A face: its data (kept for good: few are ever loaded), its metrics in ems, its glyphs' outlines (font units, y
 /// up) as they're drawn

@@ -44,6 +44,7 @@ fn markings_take_no_room() {
         ("a technique text (flz.)", vec![cc(BAR, 18, 17)], vec![], None),
         ("a fingering", vec![], vec![], custom(BAR, 72, "3", "fingering")),
         ("a breath mark", vec![], vec![], custom(BAR, 72, ",", "breath")),
+        ("a tempo text (Allegro)", vec![], vec![], custom(BAR, 72, "Allegro", "tempo")),
         ("a pedal (the last staff's)", vec![], vec![cc(BAR, 64, 127), cc(BAR + 3 * Q, 64, 0)], None),
         ("an arpeggio", vec![], vec![], Some(("ornament", format!("{BAR}:ar:0:0")))),
     ];

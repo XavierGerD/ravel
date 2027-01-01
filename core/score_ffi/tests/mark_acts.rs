@@ -60,6 +60,22 @@ fn the_dictionarys_markings_and_fingerings() {
     pick(&s, 0, &[FL[0]]);
     assert_eq!(act(&s, "text_mark", json!({ "text": "3", "class": "fingering" })), ["fingering marking 3"]);
     assert!(kept(&s, 0, "custom_marks").contains("0|72||3|fingering"), "a fingering on a note: {}", kept(&s, 0, "custom_marks"));
+    // a tempo in words: one, at the first note selected, the tempo the project's
+    let tempos = s.tempo_marks();
+    pick(&s, 0, &[FL[0], FL[1], FL[2]]);
+    let words = |s: &Session| kept(s, 0, "custom_marks").split(';').filter(|m| m.ends_with("|tempo")).map(String::from).collect::<Vec<_>>();
+    assert_eq!((act(&s, "typed_text", json!({ "class": "tempo", "typed": ["Allegro"] })), words(&s)), (strs(&["tempo marking Allegro"]), strs(&["0.000|72||Allegro|tempo"])),
+               "one tempo text, on the first of the notes selected");
+    pick(&s, 0, &[FL[0]]);
+    assert_eq!((act(&s, "typed_text", json!({ "class": "tempo", "typed": ["Presto"] })), words(&s)), (strs(&["tempo marking Presto"]), strs(&["0.000|72||Presto|tempo"])),
+               "another there takes its place");
+    assert_eq!(s.tempo_marks(), tempos, "drawn only: no tempo marking added or changed");
+    let marks = s.marks(json!({}));
+    let m = marks.iter().find(|m| m["label"] == "tempo:Presto").expect("the tempo text drawn");
+    let metro = marks.iter().find(|m| m["kind"] == "tempo" && m["name"] == "metro").expect("the tempo mark at the start");
+    assert!(num(&m["y2"]) < num(&s.layout()["staves"][0]["top"]), "over the flute's staff: {m}");
+    assert!(num(&metro["x1"]) > num(&m["x2"]) && num(&metro["y1"]) < num(&m["y2"]) && num(&metro["y2"]) > num(&m["y1"]),
+            "in the tempo marks' row, the one at its beat after it: {m} {metro}");
 }
 
 #[test]

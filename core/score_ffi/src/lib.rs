@@ -253,10 +253,10 @@ fn rebuild(s: &mut State, h: &dyn Host) -> Result<score_core::core::Rebuilt, Str
     let g = s.editors.get(&s.editor_id).and_then(|e| e.drag.clone());
     if s.core.name_w.is_none() {                   // (the names' widths at 100 pixels, as the lines measure text)
         s.core.name_w = Some(if s.mock {
-            Box::new(|t: &str| MockFonts.measure("Arial", 100.0, false, false, t).0)
+            Box::new(|t: &str| MockFonts.measure(score_core::render::TEXT_FONT, 100.0 * score_core::render::TEXT_CELL, false, false, t).0)
         } else {
             let f = HostFonts::new();
-            Box::new(move |t: &str| f.measure("Arial", 100.0, false, false, t).0)
+            Box::new(move |t: &str| f.measure(score_core::render::TEXT_FONT, 100.0 * score_core::render::TEXT_CELL, false, false, t).0)
         });
     }
     s.core.steps = s.editors.get(&s.editor_id)       // (the notes dragged up or down: the editor's, press_view.rs)

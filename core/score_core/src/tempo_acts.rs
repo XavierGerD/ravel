@@ -15,7 +15,9 @@ use crate::bar_acts::typed;
 use crate::bars;
 use crate::desk::Edits;
 use crate::edits::{humanize, tempo};
+use crate::layout::MarkRec;
 use crate::live;
+use crate::project;
 use crate::rubato;
 use crate::rubato_view::RResult;
 use crate::theory::TPQ;
@@ -106,6 +108,29 @@ impl Edits<'_> {
     /// step of that name
     pub(crate) fn remove_tempo_mark(&mut self, step: &str, kind: &str, q1: f64, q2: Option<f64>) -> Result<(), String> {
         self.on_tempo_map(step, &mut |h| tempo::mark(h, &json!({ "kind": "remove", "mark": kind, "q1": q1, "q2": q2 })))
+    }
+
+    /// a tempo mark (as laid out) moved to start at QN q, in a step of that name: a change of tempo and a tempo
+    /// keep their tempo (and its beat), a rit. or an accel. its length and the tempo it reaches, rubato its text
+    pub(crate) fn move_tempo(&mut self, m: &MarkRec, step: &str, q: f64) -> Result<(), String> {
+        let name = m.name.clone().unwrap_or_default();
+        let q1 = m.q1.unwrap_or(m.tick.unwrap_or(0.0) / TPQ as f64);
+        let h = self.desk.act().h;
+        let op = match name.as_str() {
+            "metro" | "atempo" => json!({ "q": q, "kind": "from", "qpm": tempo::qpm_at(h, q1)? }),
+            "rit" | "accel" => {
+                let q2 = m.q2.or(m.t2.map(|t| t / TPQ as f64)).ok_or("tempo: a gradual change of no end")?;
+                json!({ "q": q, "kind": "ramp", "q1": q, "q2": q + (q2 - q1), "qpm2": tempo::qpm_at(h, q2)? })
+            }
+            "rubato" => json!(null),
+            _ => return Ok(()),
+        };
+        let beat = project::move_tempo_beat(h, q1, q)?;
+        let q2 = m.q2.or(m.t2.map(|t| t / TPQ as f64));
+        self.on_tempo_map_with(step, &mut |d| { if let Some(w) = &beat { d.desk.act().write(w) } Ok(()) }, &mut |h| {
+            tempo::mark(h, &json!({ "kind": "remove", "mark": name, "q1": q1, "q2": q2 }))?;
+            if op.is_null() { tempo::mark(h, &json!({ "kind": "rubato", "q1": q })) } else { tempo::rewrite(h, &op) }
+        })
     }
 
     // ---- recorded rubato ----

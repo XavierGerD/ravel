@@ -145,6 +145,12 @@ fn gradual(s: &str) -> i32 {
     let k = s.trim().to_ascii_lowercase();
     if ["rit", "rall", "slowing", "allarg"].iter().any(|w| k.starts_with(w)) { -1 } else if ["accel", "string"].iter().any(|w| k.starts_with(w)) && !k.contains("strings") { 1 } else { 0 }
 }
+/// whether words are a tempo in words (Allegro, Andante con moto...): by their first word, drawn only
+fn tempo_words(s: &str) -> bool {
+    let first = s.split_whitespace().next().unwrap_or("").trim_end_matches(['.', ',', ';', ':']).to_lowercase();
+    ["grave", "largo", "larghetto", "lento", "adagio", "adagietto", "andante", "andantino", "moderato", "allegretto", "allegro",
+     "vivace", "vivacissimo", "vivo", "presto", "prestissimo", "maestoso"].contains(&first.as_str())
+}
 fn back_to_tempo(s: &str) -> bool { matches!(s.trim().trim_end_matches('.').to_ascii_lowercase().as_str(), "a tempo" | "tempo i" | "tempo primo" | "tempo 1") }
 /// what a repeat's words say (repeats.rs's own)
 fn sign(s: &str) -> Option<&'static str> {
@@ -472,6 +478,7 @@ impl Reader<'_> {
                                     else if gradual(&s) != 0 { self.tempo.push((tick, Word::Gradual(gradual(&s)))) }
                                     else if back_to_tempo(&s) { if qpm.is_none() { self.tempo.push((tick, Word::Back)) } }
                                     else if s == "rubato" { p.texts.push(At { tick, staff, what: (s, "rubato") }) }
+                                    else if tempo_words(&s) { p.texts.push(At { tick, staff, what: (s, "tempo") }) }
                                     else if let Some(t) = technique(&s) { p.techniques.push(At { tick, staff, what: t }) }
                                     else { p.texts.push(At { tick, staff, what: (s, "") }) }
                                 }

@@ -11,7 +11,8 @@ use serde_json::json;
 use crate::desk::{Edits, StaffAt, SLUR_OVERLAP};
 use crate::editor::Field;
 use crate::edits::{self, dynamics, retime, Keep};
-use crate::layout::{mark_key, rest_key, MarkRec};
+use crate::edits::tempo;
+use crate::layout::{free_x, mark_key, rest_key, x_key, MarkRec};
 use crate::press_view::Held;
 use crate::theory::TPQ;
 use crate::track;
@@ -165,7 +166,7 @@ impl Edits<'_> {
     /// what was moved up or down by hand, back where the score puts it
     fn as_placed(&mut self, s: &StaffAt, m: &MarkRec, what: &str) {
         let mut a = self.desk.act();
-        for k in height_keys(m) {
+        for k in height_keys(m).into_iter().chain(free_x(m).then(|| x_key(m))) {
             let plan = writes::set_mark_offset(a.h, s.track, &s.key("marks_dy"), k.as_bytes(), None);
             a.write_track(s.track, &plan);
         }
@@ -243,10 +244,19 @@ impl Edits<'_> {
             return Ok(true)
         }
         let q2 = m.q2.or(m.t2.map(qn));
+        let s = self.staff(m.staff);
         self.guarded(|d| {
             if name == "metro" && q1 < 1e-6 { return Ok(()) }
             let what = if name == "recorded" { "clear recorded rubato".to_string() } else { format!("remove {}", tempo_label(name)) };
-            d.remove_tempo_mark(&what, name, q1, q2)
+            // (where it was moved across goes with it: a marking put there again starts where the score puts it)
+            d.on_tempo_map_with(&what, &mut |d| {
+                if let Some(s) = &s {
+                    let mut a = d.desk.act();
+                    let plan = writes::set_mark_offset(a.h, s.track, &s.key("marks_dy"), x_key(m).as_bytes(), None);
+                    a.write_track(s.track, &plan);
+                }
+                Ok(())
+            }, &mut |h| tempo::mark(h, &json!({ "kind": "remove", "mark": name, "q1": q1, "q2": q2 })))
         })?;
         Ok(true)
     }

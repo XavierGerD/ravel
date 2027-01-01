@@ -59,9 +59,10 @@ unsafe fn gdi_ratios(face: &str, bold: bool, italic: bool) -> Option<(f32, f32)>
     Some(((tm.tmHeight - tm.tmInternalLeading) as f32 / h, tm.tmAscent as f32 / h))
 }
 
-/// The editor's own fonts (the music's, Leland and Leland Text, and the icons'), inside the DLL or the app: nothing
-/// needs to be installed for them (one the user has installed is there too, as well)
-static OWN: [&[u8]; 3] = [score_core::export::LELAND, score_core::export::LELAND_TEXT, include_bytes!("../../../assets/fonts/lucide.ttf")];
+/// The editor's own fonts (the music's, Leland and Leland Text, the icons', and the score's text, Edwin's four faces),
+/// inside the DLL or the app: nothing needs to be installed for them (one the user has installed is there too, as well)
+static OWN: [&[u8]; 7] = [score_core::export::LELAND, score_core::export::LELAND_TEXT, include_bytes!("../../../assets/fonts/lucide.ttf"),
+                          score_core::export::EDWIN[0], score_core::export::EDWIN[1], score_core::export::EDWIN[2], score_core::export::EDWIN[3]];
 
 /// the own fonts made GDI's, for this process alone (gdi_ratios reads their metrics through it)
 fn own_for_gdi() {

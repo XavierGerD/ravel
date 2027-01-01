@@ -150,6 +150,10 @@ pub fn clef_items(staff: usize, tick: i64, changes: &[ClefChange]) -> Vec<Item> 
     out
 }
 
+/// a tempo marking in words over the selected notes (its item, its dialog's title and prompt): drawn only, the
+/// tempo is the project's or a tempo marking's
+const TEMPO_TEXT: (&str, &str, &str) = ("Tempo text (Allegro, Andante...)...", "Tempo text", "Text");
+
 /// the tempo markings, on bar m (none: on the bars or the notes selected; notes: there are some, to hold)
 pub fn tempo_items(m: Option<i64>, notes: bool) -> Vec<Item> {
     let e = |label: &str, act: &str, mut facts: Value| { if let Some(m) = m { facts["m"] = json!(m) } Item::act(label, act, facts) };
@@ -161,6 +165,9 @@ pub fn tempo_items(m: Option<i64>, notes: bool) -> Vec<Item> {
         }
     }
     out.push(e("rubato (text)", "rubato", json!({})));
+    if notes {                                      // (written over the notes, as the staff's other texts are)
+        out.push(Item::act(TEMPO_TEXT.0, "typed_text", json!({ "class": "tempo", "title": TEMPO_TEXT.1, "prompt": TEMPO_TEXT.2, "default": "" })));
+    }
     out.push(e("Record rubato (play these bars on your keyboard)", "rubato_record", json!({})));
     out.push(e("Rubato from a recorded take (its item selected in REAPER)", "rubato_take", json!({})));
     out
@@ -240,7 +247,7 @@ pub fn note_menu(h: &dyn Host, n: &OnNote, radial: bool) -> Vec<Item> {
     let typed = |label: &str, class: &str, title: &str, prompt: &str| Item::act(label, "typed_text", json!({ "class": class, "title": title, "prompt": prompt, "default": "" }));
     let mut written = vec![
         typed("Fingering...", "fingering", "Fingering", "Fingering"), typed("Chord symbol...", "chord", "Chord symbol", "Chord"),
-        typed("Rehearsal mark...", "rehearsal", "Rehearsal mark", "Mark"),
+        typed("Rehearsal mark...", "rehearsal", "Rehearsal mark", "Mark"), typed(TEMPO_TEXT.0, "tempo", TEMPO_TEXT.1, TEMPO_TEXT.2),
         Item::act("Breath mark", "text_mark", json!({ "text": ",", "class": "breath" })), Item::act("Caesura", "text_mark", json!({ "text": "//", "class": "caesura" })),
     ];
     if radial { written.extend(custom) }            // (the radial menu: one group, the custom ones after: 206)
@@ -445,7 +452,7 @@ mod tests {
         let clefs = clef_items(2, 960, &[at(0), at(960)]);
         assert_eq!((clefs.len(), &clefs[1].does), (5, &Does::Act(json!({ "act": "clef", "staff": 2, "tick": 960, "clef": "bass" }))));
         assert_eq!(clefs[4].does, Does::Act(json!({ "act": "clef", "staff": 2, "tick": 960 })), "the change there taken out");
-        assert_eq!((tempo_items(None, false).len(), tempo_items(None, true).len()), (6, 9), "fermatas on notes only");
+        assert_eq!((tempo_items(None, false).len(), tempo_items(None, true).len()), (6, 10), "fermatas and tempo text on notes only");
         assert_eq!(tempo_items(Some(3), false)[0].does, Does::Act(json!({ "act": "ramp", "dir": -1, "m": 3 })));
     }
 
