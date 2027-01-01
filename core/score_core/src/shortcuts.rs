@@ -51,6 +51,7 @@ impl When {
             When::Notes => "Notes selected",
             When::Bars => "Bars selected",
             When::Mark("slur") => "Slur selected",
+            When::Mark("tie") => "Tie selected",
             When::Mark("artic") => "Articulation selected",
             When::Mark("clef") => "Clef selected",
             When::Mark("rest") => "Rest selected",
@@ -168,6 +169,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
       &[(b'p' as i64, 0)], "pedal"),
     s("lyric_start", "Ctrl+L", "Type lyrics", Notes, "Markings", &[(ctrl(b'l'), CTRL)], "lyric_start"),
     s("flip_slur", "X", "Flip", Mark("slur"), "Markings", &[(b'x' as i64, 0)], "flip_slur"),
+    s("flip_tie", "X", "Flip", Mark("tie"), "Markings", &[(b'x' as i64, 0)], "flip_tie"),
     s("flip_articulations", "X", "Flip", Mark("artic"), "Markings", &[(b'x' as i64, 0)],
       "flip_articulations"),
     s("move_clef", "Left, Right", "Move", Mark("clef"), "Markings",
@@ -297,7 +299,7 @@ mod tests {
     #[test]
     fn every_act_a_key_does_has_a_row() {
         let acts: BTreeSet<&str> = SHORTCUTS.iter().map(|s| s.act).collect();
-        let whens = [Editing, Input, Nothing, Notes, Bars, Mark("slur"), Mark("artic"), Mark("clef"), Mark("dyn"), Marks, Break,
+        let whens = [Editing, Input, Nothing, Notes, Bars, Mark("slur"), Mark("tie"), Mark("artic"), Mark("clef"), Mark("dyn"), Marks, Break,
                      Rubato, RubatoResult, Said, Always];
         let codes = (0..=255).chain([KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_HOME, KEY_DELETE, 0x75000000 + 233]);
         for c in codes {

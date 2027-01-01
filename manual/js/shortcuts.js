@@ -24,6 +24,7 @@ window.RAVEL_KEYS = {
     "flip_articulations": "X",
     "flip_slur": "X",
     "flip_stems": "X",
+    "flip_tie": "X",
     "focus": "Ctrl+F",
     "follow": "F",
     "go_to_bar": "Ctrl+G",

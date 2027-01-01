@@ -1164,15 +1164,29 @@ impl<'a> Draw<'a> {
     }
 }
 
+/// a tie being drawn: where it starts, its side (1 under the notes, -1 over), the chord it starts
+/// from (its tick, voice)
 #[derive(Clone, Copy)]
 struct Tie {
     x: f64,
     y: f64,
     dir: i64,
+    tick: i64,
+    voice: i64,
 }
-fn tie_from(n: &crate::model::Note, dir: i64, x: f64, ny: f64, hw: f64) -> Tie {
-    Tie { x: x + n.dx + hw * 0.8, y: ny + dir as f64 * 0.55, dir }
+/// the tie from note k of chord ev (x: the chord's, ny: the note's height), on the side the score
+/// puts it, or the other where it was flipped by hand (dys: its staff's markings moved by hand)
+fn tie_from(ev: &Event, k: usize, x: f64, ny: f64, dys: &HashMap<String, f64>) -> Tie {
+    let (n, voice) = (&ev.notes[k], ev.voice.unwrap_or(1));
+    let own = tie_dir(ev, k);
+    let dir = if dys.get(&tie_key(ev.tick, n.pitch, voice)).is_some_and(|&v| v != 0.0) { -own } else { own };
+    Tie { x: x + n.dx + ev.hw * 0.8, y: ny + dir as f64 * 0.55, dir, tick: ev.tick, voice }
 }
+/// the key a tie flipped by hand is kept under with its staff's markings moved by hand (marks_dy):
+/// the tick of the chord it starts from, its note's pitch and voice (the tie marking's mark_key)
+pub fn tie_key(tick: i64, pitch: i64, voice: i64) -> String { format!("tie:{tick}:{pitch}.{voice}") }
+/// how high a tie's arc is, drawn len spaces long
+pub(crate) fn tie_height(len: f64) -> f64 { (0.45 + 0.06 * len).min(1.2) }
 fn tie_dir(ev: &Event, k: usize) -> i64 {
     let n = &ev.notes[k];
     if ev.notes.len() == 1 {
@@ -1927,7 +1941,7 @@ fn draw_bars(d: &mut Draw, staves: &mut [Staff], si: usize, m1: usize, m2: usize
                     let ctop = ev.cross_top.unwrap_or(top);
                     for (k, n) in ev.notes.iter().enumerate() {
                         if n.tie_end { ties.remove(&(n.pitch, n.twin)); }
-                        if n.tie_start { ties.insert((n.pitch, n.twin), tie_from(n, tie_dir(ev, k), x, staff_y(ctop, n.pos), ev.hw)); }
+                        if n.tie_start { ties.insert((n.pitch, n.twin), tie_from(ev, k, x, staff_y(ctop, n.pos), &staves[si].mark_dy)); }
                     }
                 }
             }
@@ -2676,10 +2690,19 @@ fn draw_chord_of(d: &mut Draw, st: &Staff, si: usize, r: EvRef, beam_tip: Option
         let ny = staff_y(top, n.pos);
         if n.tie_end {
             if let Some(tt) = ties.remove(&(n.pitch, n.twin)) {
-                d.add(Prim { k: K::Tie, x1: tt.x, x2: x + n.dx + hw * 0.2, y: tt.y, dir: tt.dir, ..Default::default() });
+                let x2 = x + n.dx + hw * 0.2;
+                d.add(Prim { k: K::Tie, x1: tt.x, x2, y: tt.y, dir: tt.dir, ..Default::default() });
+                // (to be picked, and flipped: near its arc; a cue's isn't)
+                if !ev.cue {
+                    let (ya, yb) = (tt.y, tt.y + tt.dir as f64 * tie_height(x2 - tt.x));
+                    let ym = (ya + yb) / 2.0;
+                    d.mark(MarkRec { x1: tt.x - 0.1, y1: ya.min(yb) - 0.3, x2: x2 + 0.1, y2: ya.max(yb) + 0.3, kind: "tie", staff: Some(si + 1),
+                                     tick: Some(tt.tick as f64), name: Some(format!("{}.{}", n.pitch, tt.voice)), label: Some(format!("tie {}", n.pitch)),
+                                     voice: Some(tt.voice), hit: Some(vec![tt.x, ym, x2, ym, (yb - ya).abs() / 2.0 + 0.25]), ..Default::default() });
+                }
             }
         }
-        if n.tie_start { ties.insert((n.pitch, n.twin), tie_from(n, tie_dir(ev, k), x, ny, hw)); }
+        if n.tie_start { ties.insert((n.pitch, n.twin), tie_from(ev, k, x, ny, &st.mark_dy)); }
     }
     (stem_x, tip_v, art_top, art_bot)
 }
@@ -3223,6 +3246,34 @@ mod tests {
             assert!(rise.abs() <= 1.001);
             if sign == 0.0 { assert!(rise.abs() < 1e-9) } else { assert!(rise * sign > 0.0) }
         }
+    }
+
+    /// a tie: a marking near its arc (kept by the chord it starts from, its note and voice), on the
+    /// other side of its notes where it was flipped by hand
+    #[test]
+    fn a_tie_picked_and_flipped() {
+        use crate::model::{self, Input, InInfo, InNote, Measure};
+        let measures: Vec<_> = (0..2).map(|m| Measure { start: m * 4 * TPQ, len: 4 * TPQ, num: 4, den: 4 }).collect();
+        let tied = |dy: &[(&str, f64)]| {
+            let notes = vec![InNote { s: 0, e: 3 * TPQ, p: 72, ..Default::default() }, InNote { s: 3 * TPQ, e: 5 * TPQ, p: 77, ..Default::default() }];
+            let info = InInfo { mark_dy: Some(dy.iter().map(|(k, v)| (k.to_string(), *v)).collect()), ..Default::default() };
+            let mut staves = model::build(&[Input { name: "Flute".into(), key: Some(0), notes, info: Some(info), ..Default::default() }], &measures, &model::Opts::default());
+            layout(&mut staves, &measures, &Opts::default(), None)
+        };
+        let ties = |lay: &Layout| -> Vec<(String, i64)> {
+            let dirs: Vec<i64> = lay.prims.iter().filter(|p| p.k == K::Tie).map(|p| p.dir).collect();
+            lay.marks.iter().filter(|m| m.kind == "tie").map(mark_key).zip(dirs).collect()
+        };
+        let own = tied(&[]);
+        let t = ties(&own);
+        assert_eq!(t.iter().map(|e| e.0.as_str()).collect::<Vec<_>>(), ["tie:2880:77.1"], "the F's, over the barline (the dotted half: none)");
+        assert_eq!(tie_key(2880, 77, 1), t[0].0);
+        let m = own.marks.iter().find(|m| m.kind == "tie" && m.tick == Some(2880.0)).unwrap();
+        let (mx, my) = ((m.x1 + m.x2) / 2.0, m.hit.as_ref().unwrap()[1]);
+        assert_eq!(crate::query::mark_at(&own, mx, my).map(|i| own.marks[i].kind), Some("tie"), "picked on its arc");
+        assert_eq!(crate::query::mark_at(&own, mx, my + 3.0 * t[0].1 as f64), None, "not far off it");
+        let flipped = ties(&tied(&[("tie:2880:77.1", 1.0), ("tie:2880:76.1", 1.0)]));
+        assert_eq!(flipped, [(t[0].0.clone(), -t[0].1)], "on its other side (another note's: none)");
     }
 
     /// "(8)" at the start of a page line an 8va / 8vb line goes on through, on its own staff, at the

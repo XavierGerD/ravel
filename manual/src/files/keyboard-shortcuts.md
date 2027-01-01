@@ -61,6 +61,7 @@ Dialogs, the radial menu, Instrument Setup and text fields have keys of their ow
 | <kbd data-key="pedal">P</kbd> | Pedal down or up | Notes selected |
 | <kbd data-key="lyric_start">Ctrl+L</kbd> | Type lyrics | Notes selected |
 | <kbd data-key="flip_slur">X</kbd> | Flip | Slur selected |
+| <kbd data-key="flip_tie">X</kbd> | Flip | Tie selected |
 | <kbd data-key="flip_articulations">X</kbd> | Flip | Articulation selected |
 | <kbd data-key="move_clef">Left, Right</kbd> | Move | Clef selected |
 | <kbd data-key="move_rest">Up, Down</kbd> | Move | Rest selected |

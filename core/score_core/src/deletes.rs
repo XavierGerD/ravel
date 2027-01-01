@@ -145,6 +145,7 @@ impl Edits<'_> {
             "barnum" => return self.desk.act().run(&json!({ "act": "numbers_height" })),
             "tempo" => return self.delete_tempo(r),
             "repeat" => return Ok(self.delete_sign(r)),
+            "tie" => return Ok(false),     // (untied from its notes: Enter)
             _ => {}
         }
         let (Some(s), Some(tick)) = (self.staff(r.staff), r.tick) else { return Ok(false) };

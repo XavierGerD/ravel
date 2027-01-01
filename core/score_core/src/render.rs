@@ -647,7 +647,7 @@ pub fn draw_folded(prims: &[Prim], scored: Option<&Layout>, height: f64, v: &Vie
                 }
             }
             K::Tie => {
-                let h = (0.45 + 0.06 * (p.x2 - p.x1)).min(1.2);
+                let h = crate::layout::tie_height(p.x2 - p.x1);
                 let (a, bb) = crescent(&x_, &y_, p.x1, p.y, p.x2, p.y, h, p.dir as f64, 0.18);
                 fill_strip_in(rec, &a, &bb, v.left, v.line_right.unwrap_or(v.right));
             }

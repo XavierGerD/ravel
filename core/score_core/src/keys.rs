@@ -105,6 +105,7 @@ fn chain(c: i64, cap: i64, st: &State) -> Value {
         return if st.selection { act("add_grace", vec![]) } else { none() };
     }
     if lower == 120 && ed && !ctrl && !st.input && mark == Some("slur") { return act("flip_slur", vec![]) }
+    if lower == 120 && ed && !ctrl && !st.input && mark == Some("tie") { return act("flip_tie", vec![]) }
     if lower == 120 && ed && !ctrl && mark == Some("artic") && st.mark_ev { return act("flip_articulations", vec![]) }
     if lower == 120 && ed && !ctrl && !st.input && st.selection { return act("flip_stems", vec![]) }
     if c == 32 { return act("play", vec![]) }

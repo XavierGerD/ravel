@@ -103,6 +103,35 @@ fn a_piece_of_a_tied_note() {
     assert_eq!(s.heads_lit().len(), 1);
 }
 
+fn a_tie_picked_and_flipped() {
+    // (F5 on beat 4 over the barline to a quarter: its tie between heads 3 and 4)
+    let s = edit(flute(8.0, &[n(0, Q, 72), n(Q, 2 * Q, 74), n(2 * Q, 3 * Q, 76), n(3 * Q, 5 * Q, 77), n(5 * Q, 6 * Q, 79)]));
+    let h = s.heads();
+    // (the tie's band: its points between the two heads, where they are from the heads)
+    let band = |s: &Session| -> Vec<(f64, f64)> {
+        s.shapes().iter().flat_map(|o| o.pts.chunks_exact(2).map(|p| (p[0], p[1])).collect::<Vec<_>>())
+            .filter(|p| p.0 > h[3].0 + 2.0 && p.0 < h[4].0 - 2.0).collect()
+    };
+    let side = |s: &Session| { let b = band(s); (b.iter().map(|p| p.1).sum::<f64>() / b.len() as f64 - h[3].1).signum() };
+    let on_tie = |s: &Session| { let b = band(s); let mid = (h[3].0 + h[4].0) / 2.0; (mid, b.iter().min_by(|a, c| (a.0 - mid).abs().total_cmp(&(c.0 - mid).abs())).unwrap().1) };
+    let was = side(&s);
+    assert!(!band(&s).is_empty() && was != 0.0, "a tie drawn");
+    s.click(on_tie(&s));
+    assert_eq!((s.picked().as_str(), s.heads_lit().len()), ("tie", 0), "the tie picked, not a note");
+    s.typed("x");
+    assert_eq!((side(&s), s.track_data(0, "marks_dy").as_str(), s.last_undo().as_str()), (-was, "tie:2880:77.1=1;", "flip tie"));
+    assert_eq!(s.picked(), "tie", "still selected, on its other side");
+    assert!(s.menu_text(on_tie(&s)).contains("Flip"));
+    s.menu(on_tie(&s), "Flip");
+    assert_eq!((side(&s), s.track_data(0, "marks_dy").as_str()), (was, ""), "back to its own side");
+    // (not dragged, nor deleted: Delete leaves it, Enter on its note unties it)
+    s.drag(on_tie(&s), (on_tie(&s).0, on_tie(&s).1 - 3.0 * s.space()));
+    s.keys(&[DELETE]);
+    assert_eq!((side(&s), of(&s, 77)), (was, vec![(2880, 4800)]));
+    s.click(h[3]);
+    assert_eq!((s.picked().as_str(), s.heads_lit().len()), ("", 1), "its note still picked on its head");
+}
+
 // ---- clef changes, 8va lines ----
 
 fn clefs_copied() {
