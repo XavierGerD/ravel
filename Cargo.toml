@@ -29,6 +29,11 @@ version = "0.4.1"
 
 [workspace.lints.clippy]
 
+# Debug builds and tests (test takes dev's): the lines of a backtrace, not the variables a debugger shows, which were
+# a fifth of target/ (score_ffi's tests: 2.2 GB to 1.8). For a debugger's: CARGO_PROFILE_DEV_DEBUG=true, for that build.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = 3
 lto = "thin"    # (some 10 s a library and an architecture; fat LTO, lto = true, took a minute)
