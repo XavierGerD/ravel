@@ -32,6 +32,14 @@ pub(crate) fn picked(desk: &mut dyn Desk, op: &Value) -> Result<Value, String> {
     Ok(r)
 }
 
+/// a line break and a page break after bar m (0-based), each checked when it's there (where: the label's end)
+fn break_items(h: &dyn score_host::Host, m: i64, where_: &str) -> Vec<Item> {
+    let kind = formatting::break_after(h, m);
+    [("line", "Line"), ("page", "Page")].into_iter()
+        .map(|(k, name)| Item::act(format!("{name} break {where_}"), "break", json!({ "bar": m, "kind": k })).when(kind.as_deref() == Some(k.as_bytes())))
+        .collect()
+}
+
 impl Edits<'_> {
     /// a menu to pick from, what each item does kept until one is picked
     pub(crate) fn offer(&mut self, items: Vec<Item>) -> Result<bool, String> {
@@ -129,10 +137,7 @@ impl Edits<'_> {
         items.extend(crate::cues::items(self.desk.act().h, s1, s2, m1, m2));
         let a = self.desk.act();
         if a.ed.page && a.ed.focus.is_none() {     // (Focus on staves: its lines laid out without the formatting)
-            let kind = formatting::break_after(a.h, m);
-            for (k, label) in [("line", "Line break after this bar"), ("page", "Page break after this bar")] {
-                items.push(Item::act(label, "break", json!({ "bar": m, "kind": k })).when(kind.as_deref() == Some(k.as_bytes())));
-            }
+            items.extend(break_items(a.h, m, "after this bar"));
             let named = bars_label(m1, m2);
             items.push(Item::act(format!("Make into system ({named})"), "make_system", bars()).when(formatting::is_system(a.h, a.lay, m1, m2)));
             items.push(Item::act(format!("Make into page ({named})"), "make_page", bars()).when(formatting::is_page(a.h, a.lay, m1, m2)));
@@ -153,7 +158,8 @@ impl Edits<'_> {
         self.clefs_at(b.staff as usize, start)
     }
     /// a barline right-clicked (m: the bar it ends, 0-based; staff), then selected: a time or key signature
-    /// at the next bar, a clef change just before it, its bar's width
+    /// at the next bar, a clef change just before it, its bar's width; on the pages, a line or page break
+    /// there (the bar's menu's, after the bar it ends; the score's last: none, no bar after it)
     fn barline_menu(&mut self, op: &Value) -> Result<bool, String> {
         let b = Barline { m: need(op, "m")? as f64, staff: need(op, "staff")? as f64 };
         let a = self.desk.act();
@@ -171,6 +177,11 @@ impl Edits<'_> {
         }
         items.push(crate::repeats::items(self.desk.act().h, next - 1, next - 1));
         items.push(Item::act(format!("Bar {next} as the score spaces it"), "bar_width", json!({ "m1": next - 1, "m2": next - 1 })));
+        let a = self.desk.act();
+        if a.ed.page && a.ed.focus.is_none() && a.lay.mticks.get(next as usize).is_some() {
+            items.push(Item::line());
+            items.extend(break_items(a.h, b.m as i64, "at this barline"));
+        }
         self.offer(items)
     }
 

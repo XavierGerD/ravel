@@ -117,7 +117,7 @@ fn press(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
     }
     if ed.input { return answer("input", none()) }
     if u.trill_end() { return answer("trill_end", act("trill_end", vec![])) }
-    // the score: a break's mark, a note, a barline, a marking, else a band
+    // the score: a break's mark, a note, a barline, a marking, near a barline, else a band
     if let Some(bar) = u.a_break() { return answer("break", with("click_break", json!({ "brk": bar }))) }
     if let Some(i) = u.note() {
         let between = shift && ed.others.anchor.is_some();
@@ -134,6 +134,8 @@ fn press(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
         }
         return answer("mark", with("click_mark", json!({ "i": i + 1 })));
     }
+    // (near a barline, over nothing else: it, not its bar; with Shift or Ctrl the passage grows)
+    if let Some((m, staff)) = u.barline_near().filter(|_| !(shift || ctrl)) { return answer("barline", with("click_barline", at_barline(u, m, staff))) }
     let p = u.place();
     answer("band", with("click_band", json!({ "x": p.x, "y": p.y, "staff": p.staff })))
 }
@@ -239,6 +241,7 @@ fn right(op: &Value, ed: &Editor, u: Option<&Under>) -> V {
     if let Some(i) = u.note() { return with(if ed.radial_menu { "note_radial" } else { "note_menu" }, json!({ "i": i + 1 })) }
     if let Some((m, staff)) = u.barline() { return with("barline_menu", at_barline(u, m, staff)) }
     if let Some(i) = mark.filter(|&i| u.lay.marks[i].kind != "rest") { return with("mark_menu", json!({ "i": i + 1 })) }
+    if let Some((m, staff)) = u.barline_near() { return with("barline_menu", at_barline(u, m, staff)) }
     let p = u.place();
     u.bar().map_or(none(), |m| with("bar_menu", json!({ "m": m, "x": p.x, "staff": p.staff })))
 }

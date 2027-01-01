@@ -189,9 +189,11 @@ impl Pen {
     pub fn plus(&mut self, x: f64, y: f64, size: f64, open: bool) {
         self.out.push(json!(["text", x.floor(), y.floor(), if open { "\u{2212}" } else { "+" }, size, "accent"]));
     }
-    /// the barline selected at x (on the pixel grid), from y, h tall
+    /// the barline selected at x (on the pixel grid), from y, h tall (its staff's 4 spaces and half a space over
+    /// and under): drawn over, in a box shaded as a selected bar is, a space wide (8 points at the least)
     pub fn barline(&mut self, x: f64, y: f64, h: f64) {
-        let (dx, w) = (self.p(2.0), self.p(3.0));
+        let (dx, w, half) = (self.p(2.0), self.p(3.0), (h / 10.0).max(self.p(4.0)).floor());
+        self.rect(x - half, y.floor(), 2.0 * half, h.floor(), json!("sel"), 0.18);
         self.rect(x - dx, y.floor(), w, h.floor(), json!("sel"), 0.9);
     }
     /// the note a click would add (note input): its head at (x, y), sp pixels a space, its ledger lines at

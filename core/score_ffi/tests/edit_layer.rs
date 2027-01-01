@@ -35,7 +35,7 @@ fn played_otherwise_than_written() {
     assert_eq!(play_bars(&s).len(), 1, "Differences: a faint bar where it plays");
     s.tab_menu("midi", "Differences");
     s.keys(&[ESC]);
-    s.click(s.bar_point_at(1, 0.98, 1, 2.0));
+    s.click(s.bar_point_at(1, 0.9, 1, 2.0));
     assert_eq!(s.boxes().len(), 1);
     s.keys(&[COPY]);
     s.click(s.bar_point_at(3, 0.8, 1, 2.0));
@@ -132,7 +132,7 @@ fn one_note_of_each_chord() {
     assert_eq!(after("3"), [(0, 72), (960, 74)], "the third: a chord of two has none");
     // a bar selected: no longer, so an edit after it is those notes' alone
     let s = chords(false);
-    s.click(s.bar_point_at(1, 0.98, 1, 2.0));
+    s.click(s.bar_point_at(1, 0.9, 1, 2.0));
     assert_eq!(s.selected(0).len(), 9);
     s.typed_with("2", CTRL | SHIFT);
     s.idle(3);

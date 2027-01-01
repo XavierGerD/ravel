@@ -420,7 +420,8 @@ impl Over<'_> {
     /// the barline selected, on its staff; the line's own break set by hand, a faint mark over its end
     fn at_ends(&self, pen: &mut Pen, p: &Pane) {
         let sp = self.ed.sp;
-        let b = self.ed.others.barline.as_ref();
+        // (on its bar's line only: the line after it starts at the same place across)
+        let b = self.ed.others.barline.as_ref().filter(|b| b.m as usize + 1 >= p.sy.m1 && (b.m as usize) < p.sy.m2);
         if let Some((m, s)) = b.and_then(|b| Some((self.bar(b.m)?, self.staff(b.staff)?))) {
             let x = (p.ox + (m.x + m.w) * sp + 0.5).floor();
             if x >= p.l && x <= p.r { pen.barline(x, p.oy + (s.top - 0.5) * sp, 5.0 * sp) }
@@ -760,9 +761,9 @@ pub(crate) mod tests {
         assert_eq!(places(&s, &Project { breaks: "3:line 1:keep", ..STILL }), [(1, 2), (2, 1 + 4)], "and the second's break (an arrow's 4 lines), not one kept");
         assert_eq!(places(&s, &Project { breaks: "1:page", ..STILL }), [(1, 2 + 7), (2, 1)], "(the line after it from a space before its start: nothing on it)");
         s.ed.select_barline(Some(Barline { m: 0.0, staff: 2.0 })).unwrap();
-        assert_eq!(places(&s, &STILL), [(1, 3)]);
+        assert_eq!(places(&s, &STILL), [(1, 4)], "the barline selected: its box and its line");
         s.ed.set_press(Some(&json!({ "kind": "score", "x": 0, "y": 0, "sx": 0, "sy": 0, "cap": 1 }))).unwrap();
-        assert_eq!(places(&s, &STILL), [(1, 3), (2, 1)], "a button down: every line in view");
+        assert_eq!(places(&s, &STILL), [(1, 4), (2, 1)], "a button down: every line in view");
         assert_eq!(run(&json!({ "view": { "layout": false }, "mx": 0, "my": 0 }), &s.ed, &STILL, &s.lay, &s.staves, Some(&s.pages), &MockFonts).unwrap(), json!({ "lines": [] }));
     }
 }
