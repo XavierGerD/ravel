@@ -1333,17 +1333,22 @@ pub fn fit_items(h: &dyn Host, takes: &[Clip], fits: &[Fit]) -> Result<(), Strin
 /// may take. A note is where the score has it: its written start, snapped as the score snaps it, so
 /// one played a little early or late (humanized) goes or stays with the beat it's written on
 pub fn clear_span(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], qs: f64, qe: f64, keep: &Keep) -> Result<Out, String> {
+    clear_voice_span(h, env, takes, qs, qe, keep, None)
+}
+/// ...of one voice's notes only (voice2: voice 2's, else voice 1's; none: every voice's)
+pub fn clear_voice_span(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], qs: f64, qe: f64, keep: &Keep, voice2: Option<bool>) -> Result<Out, String> {
     let tick = |q: f64| round(q * theory::TPQ as f64);
     let (t1, t2) = (tick(qs), tick(qe));
     let mut out = Out::default();
     for (t, &clip) in takes.iter().enumerate() {
         let rs = ppq_of(h, clip, qs)?;
         let mut map = written_map(h, env, clip);
+        let in_voice2 = voice2_of(h, clip);
         let count = env.stage(clip).notes.len();
         for k in (0..count).rev() {
             let Some(x) = env.stage(clip).notes.get(k).cloned() else { continue };
             let (s, e, c, p) = (x.s, x.e, x.chan as i64, x.pitch as i64);
-            if !keeps(keep, p, c) { continue }
+            if !keeps(keep, p, c) || voice2.is_some_and(|v| in_voice2(s, c, p) != v) { continue }
             let n = found(t, k, &x, c);
             let written = written_of(&map, &n);
             let ws = map.lay.as_ref().and_then(|l| l.get(&note_key(s, p, c))).map_or(s, |r| r.s);
