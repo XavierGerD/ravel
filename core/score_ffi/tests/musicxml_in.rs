@@ -303,7 +303,7 @@ fn as_notation_programs_write_it() {
     let _one = alone();
     let dir = folder("musicxml-air");
     let (s, toast, said) = imported(empty(), &write(&dir, "Air.musicxml", &document()));
-    assert_eq!((toast, said), (Some("Imported Air.musicxml: 4 instruments.".into()), None), "imported: said how much");
+    assert_eq!((toast, said), (Some("Imported Air.musicxml: 4 instruments".into()), None), "imported: said how much");
     let names: Vec<(String, i64)> = tracks(&s).into_iter().map(|t| (t.name, t.depth)).collect();
     let is = |n: &str, d: i64| (n.to_string(), d);
     assert_eq!(names, [is("Winds", 1), is("Flute", 0), is("Clarinet in Bb", -1), is("Piano", 1), is("R.H.", 0), is("L.H.", -1), is("Drumset", 0)],
@@ -340,7 +340,7 @@ fn as_notation_programs_write_it() {
     assert_eq!(s.undo(), ["import MusicXML"], "one undo step");
 
     let (z, toast, _) = imported(empty(), &mxl(&dir));
-    assert_eq!(toast.as_deref(), Some("Imported Air.mxl: 4 instruments."));
+    assert_eq!(toast.as_deref(), Some("Imported Air.mxl: 4 instruments"));
     if let Err(e) = same(&s, &z) { panic!("packed (.mxl): the same\n{e}") }
     drop(z);
 
@@ -373,7 +373,7 @@ fn what_the_editor_doesnt_have() {
     let _one = alone();
     let dir = folder("musicxml-second");
     let (s, toast, _) = imported(empty(), &write(&dir, "second.xml", &wrap(&second())));
-    assert_eq!(toast.as_deref(), Some("Imported second.xml: 2 instruments. Left out: cue notes (1), quarter tones (1)."), "what the editor doesn't have, said");
+    assert_eq!(toast.as_deref(), Some("Imported second.xml: 2 instruments. Left out: cue notes (1), quarter tones (1)"), "what the editor doesn't have, said");
     assert_eq!(tracks(&s).iter().map(|t| t.name.clone()).collect::<Vec<_>>(), ["Harp", "Viola"], "a harp whose hands middle C parts: one track");
     let va = by_name(&s, "Viola");
     assert_eq!(va.notes[..3], [(0, 640, 60, 0), (640, 640, 62, 0), (1280, 640, 63, 0)], "a triplet of quarters");
@@ -417,7 +417,7 @@ fn into_a_project_with_its_own_bars() {
     drop(s);
     let (s, toast, said) = imported(p, &write(&dir, "Air.musicxml", &document()));
     let told = toast.or(said).unwrap_or_default();
-    assert!(told.contains("its tempo and time signatures are kept") && tempos(&s) == [(0.0, 100.0, false, "4/4".to_string())] && ["keys", "credit_title", "repeats"].map(|k| pr(&s, k)) == was,
+    assert!(told.contains("Kept the project's tempo and time signatures") && tempos(&s) == [(0.0, 100.0, false, "4/4".to_string())] && ["keys", "credit_title", "repeats"].map(|k| pr(&s, k)) == was,
             "a project with items keeps its tempo, bars, keys and title; said: {told} {:?}", tempos(&s));
     let names: Vec<String> = tracks(&s).into_iter().map(|t| t.name).take(3).collect();
     assert_eq!(names, ["Oboe", "Winds", "Flute"], "the tracks after its own");

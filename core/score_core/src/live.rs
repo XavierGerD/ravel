@@ -343,7 +343,7 @@ impl Live {
     /// the recording done: its tempo written (apply), or the bars left as they were
     pub fn finish(&mut self, h: &dyn Host, apply: bool) -> Out {
         let Some(r) = self.release_rec(h) else { return Out::default() };
-        if !apply { return Out { notice: Some("Record rubato: cancelled, the bars are as they were.".into()), ..Out::default() } }
+        if !apply { return Out { notice: Some("Record rubato cancelled".into()), ..Out::default() } }
         let problem = |reason: String| Out { say: Some(format!("{reason}\n\n{LIVE_HELP}")), ..Out::default() };
         if r.played.len() < 2 {
             return problem(if r.played.is_empty() { "No notes were played." } else { "Only one note was played." }.into());
@@ -665,7 +665,7 @@ mod tests {
         // played again (Retry after it was applied): on the same track; Esc: cancelled
         live.record(&h, 0.0, 8.0, melody(), None, true);
         assert_eq!(h.armed(), [1.0, 1.0, ALL_MIDI]);
-        assert_eq!(live.finish(&h, false).notice.as_deref(), Some("Record rubato: cancelled, the bars are as they were."));
+        assert_eq!(live.finish(&h, false).notice.as_deref(), Some("Record rubato cancelled"));
         // too few notes to follow; one note played
         let out = live.record(&h, 0.0, 1.0, melody()[..1].to_vec(), Some(TR), false);
         assert!(out.say.unwrap().starts_with("These bars have fewer than two notes to follow.\n\nRecord rubato gives"));

@@ -340,7 +340,7 @@ fn quantize_score() {
         assert_eq!(read(&s), on_grid, "push {push}: every note on the grid for its full value, the sixth (under half the way) an 8th");
         assert_eq!(midi(&s, 0), notes, "push {push}: ...the MIDI as it was");
         assert!(shown(&s, 0).iter().all(|n| n.3), "push {push}: ...each played off where it's written: a difference");
-        assert!(s.undo().len() - n0 == 1 && says(&s, "8 note(s) written on the grid"), "push {push}: one undo step, said");
+        assert!(s.undo().len() - n0 == 1 && says(&s, "Quantized 8 notes"), "push {push}: one undo step, said");
         quantize(&s, 4, |s| s.press("quantize"));
         assert!(says(&s, "on the grid already") && s.undo().len() - n0 == 1, "push {push}: again: nothing to do, no undo step");
         s.keys_with(&[CTRL_A], CTRL);
@@ -369,7 +369,7 @@ fn quantize_asks_how_far() {
     assert_eq!(slider(&s).1["text"], "2", "Left: a stop down");
     s.keys(&[13]);
     s.idle(3);
-    assert!(says(&s, "note(s) written on the grid") && s.st()["dialog"].is_null(), "Enter: done, closed");
+    assert!(says(&s, "Quantized ") && s.st()["dialog"].is_null(), "Enter: done, closed");
     s.press("quantize");
     s.say_yes(true);
     assert_eq!(slider(&s).1["text"], "2", "the reach picked last time, asked again");
@@ -407,7 +407,7 @@ fn quantize_leaves_a_note_further_off_than_asked() {
     quantize(&s, 0, |s| s.press("quantize"));
     assert_eq!(read(&s).iter().map(|n| (n.0, n.1)).collect::<Vec<_>>(), [(0, Q + 50), (Q + 50, Q - 130), (2 * Q, Q)],
                "on the grid only: the late note as played, the first's end onto it");
-    assert!(says(&s, "1 note(s) written on the grid") && says(&s, "1 off the grid stay as they're played"), "...and it's said");
+    assert!(says(&s, "Quantized 1 note") && says(&s, "1 off the grid left as played"), "...and it's said");
     quantize(&s, 1, |s| s.press("quantize"));
     assert_eq!(read(&s).iter().map(|n| (n.0, n.1)).collect::<Vec<_>>(), [(0, Q), (Q, Q), (2 * Q, Q)], "a 64th: caught");
 }
@@ -423,7 +423,7 @@ fn quantize_keeps_a_marking_on_its_note() { in_both(|| {
     let starts: Vec<i64> = read(&s).iter().map(|n| n.0).collect();
     // (the notation lanes off, the MIDI's own switches are the markings: read where the note is written all the same)
     assert_eq!(starts, [0, Q + 80, 2 * Q], "lanes {}: the staccato note kept, the others on the grid", lanes());
-    assert!(says(&s, "1 stay where they're written, so that their markings stay on them"), "...and it's said");
+    assert!(says(&s, "1 kept for their markings"), "...and it's said");
     assert!(s.lane(0, 15).iter().any(|c| c.1 == 3), "...its staccato still there");
 }) }
 

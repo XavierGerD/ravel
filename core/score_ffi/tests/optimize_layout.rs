@@ -239,5 +239,5 @@ fn a_short_lone_line_left_alone() {
     assert!(l.iter().map(|x| x.0).eq([1, 2]) && l.iter().all(|x| x.2 < 0.5 * page_height(&s)), "{l:?}");
     let undos = s.undo().len();
     fit_page(&s);
-    assert!(s.undo().len() == undos && s.notice().is_some_and(|t| t.contains("only line is spread out once it fills 50%")), "a short lone line left as it is, said why: {:?}", s.notice());
+    assert!(s.undo().len() == undos && s.notice().is_some_and(|t| t.contains("Fit to page: nothing to move")), "a short lone line left as it is, said so: {:?}", s.notice());
 }

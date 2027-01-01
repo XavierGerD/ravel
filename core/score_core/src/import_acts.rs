@@ -24,7 +24,7 @@ fn name_of(path: &str) -> &str { path.rsplit(['/', '\\']).next().unwrap_or(path)
 /// what was left out, for the user
 fn left_out(left: &BTreeMap<&'static str, usize>) -> String {
     if left.is_empty() { return String::new() }
-    format!(" Left out: {}.", left.iter().map(|(k, n)| format!("{k} ({n})")).collect::<Vec<_>>().join(", "))
+    format!(". Left out: {}", left.iter().map(|(k, n)| format!("{k} ({n})")).collect::<Vec<_>>().join(", "))
 }
 
 fn qn(t: i64) -> f64 { t as f64 / TPQ as f64 }
@@ -45,8 +45,8 @@ impl Edits<'_> {
             r
         })?;
         let n = score.parts.len();
-        let kept = if fresh { "" } else { " The project has its own bars: its tempo and time signatures are kept." };
-        let what = format!("Imported {name}: {n} {}.{kept}{}", if n == 1 { "instrument" } else { "instruments" }, left_out(&score.left));
+        let kept = if fresh { "" } else { ". Kept the project's tempo and time signatures" };
+        let what = format!("Imported {name}: {n} {}{kept}{}", if n == 1 { "instrument" } else { "instruments" }, left_out(&score.left));
         let a = self.desk.act();
         a.ed.toast(&what);
         Ok(true)
@@ -188,6 +188,6 @@ mod tests {
     fn what_the_user_is_told() {
         assert_eq!((name_of("/a/b.mxl"), name_of("C:\\a\\b.xml"), name_of("b")), ("b.mxl", "b.xml", "b"));
         assert_eq!(left_out(&BTreeMap::new()), "");
-        assert_eq!(left_out(&[("cue notes", 2), ("15ma lines", 1)].into()), " Left out: 15ma lines (1), cue notes (2).");
+        assert_eq!(left_out(&[("cue notes", 2), ("15ma lines", 1)].into()), ". Left out: 15ma lines (1), cue notes (2)");
     }
 }

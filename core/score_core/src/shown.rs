@@ -13,7 +13,7 @@ use crate::editor::Editor;
 use crate::layout::Layout;
 use crate::{parts, tracks};
 
-const NOTHING_TO_KEEP: &str = "Focus on staves: first select bars (or notes) on the staves to keep.";
+const NOTHING_TO_KEEP: &str = "Focus on staves: select bars or notes on the staves to keep first.";
 
 const NO_PART: &str = "The part shown is of an instrument that is hidden or gone: View > Score or part > Score.";
 
@@ -154,7 +154,7 @@ mod tests {
         let mut ed = Editor::default();
         let toggle = |ed: &mut Editor, notes: &[&str]| ed.toggle_focus(&lay, &ids, notes.iter().map(|g| g.to_string()).collect());
         assert!(!toggle(&mut ed, &[]), "nothing selected");
-        assert!(ed.focus.is_none() && ed.toasts[0].text.starts_with("Focus on staves: first select bars"));
+        assert!(ed.focus.is_none() && ed.toasts[0].text.starts_with("Focus on staves: select bars"));
         assert!(toggle(&mut ed, &["a"]));
         assert_eq!(ed.focus, focus(&["a"]), "a selected note's instrument");
         assert!(toggle(&mut ed, &["b"]));
