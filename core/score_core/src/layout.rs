@@ -46,6 +46,9 @@ pub const GRACE_W: f64 = 1.25;
 /// a cue's notes, to the staff's, unless Page setup says otherwise (cues.rs)
 pub const CUE_SCALE: f64 = 0.5;
 pub const FOLDER_GAP: f64 = 3.0;
+/// between the two staves of a grand staff (spaces, from the upper's bottom line to the lower's top line): at
+/// least this far apart, further where what sticks out of them needs it
+pub const GRAND_GAP: f64 = 5.0;
 pub const CLEF_CHANGE_SCALE: f64 = 0.75;
 pub const CLEF_CHANGE_W: f64 = 2.9;
 pub const BRACKET_W: f64 = 0.5;
@@ -1247,6 +1250,8 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
         if let Some(b) = staves[i].brace { span_end = span_end.max(i + 1 + b as usize - 1) }
         if i + 1 < ns {
             let gap = below(i) + extents[i + 1].0 + 1.5;      // (as close as what sticks out of them lets them)
+            let grand = staves[i].grand_part == Some(1) && staves[i + 1].grand_part == Some(2);
+            let gap = if grand { gap.max(GRAND_GAP) } else { gap };
             let hand = staff_gap(opts, staves[i].track.as_deref());
             y += 4.0 + f64::max(1.0, gap + hand);              // (+ room by hand; a space at least)
             if i + 1 >= span_end && staves[i + 1].folder != staves[i].folder {
@@ -3603,6 +3608,33 @@ mod tests {
         assert_eq!((seen[0].0, seen[0].1), (seen[2].0, seen[2].1));
         let head = staff_y(seen[0].0, seen[0].3);
         assert!((seen[1].2 + seen[2].2 - 2.0 * head).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_grand_staffs_two_staves_are_further_apart_than_two_instruments() {
+        use crate::model::{self, Input, InInfo, InNote};
+        let measures = vec![Measure { num: 4, den: 4, start: 0, len: 4 * TPQ }];
+        let note = |p| InNote { s: 0, e: TPQ, p, ..Default::default() };
+        let tops = |inputs: Vec<Input>, opts: &Opts| {
+            let mut staves = model::build(&inputs, &measures, &model::Opts::default());
+            let lay = layout(&mut staves, &measures, opts, None);
+            lay.staves.iter().map(|s| s.top).collect::<Vec<f64>>()
+        };
+        // (middle C's neighbours: nothing sticks out of either staff)
+        let piano = || Input { info: Some(InInfo { grand: true, ..Default::default() }), notes: vec![note(67), note(50)], ..Default::default() };
+        let t = tops(vec![piano()], &Opts::default());
+        assert_eq!(t[1] - t[0], 4.0 + GRAND_GAP, "a staff and the gap: {t:?}");
+        let t = tops(vec![Input { notes: vec![note(67)], ..Default::default() }, Input { notes: vec![note(67)], ..Default::default() }], &Opts::default());
+        assert!(t[1] - t[0] < 4.0 + GRAND_GAP, "{t:?}");
+        // (what sticks out under the treble needs more: further apart, as before)
+        let piano = || Input { info: Some(InInfo { grand: true, ..Default::default() }), track: Some("p".into()), notes: vec![note(67), note(50)], ..Default::default() };
+        let t = tops(vec![piano()], &Opts::from_value(&json!({ "staff_extents": { "p:1": [0.0, 4.0] } })));
+        assert_eq!(t[1] - t[0], 4.0 + 4.0 + 1.5, "{t:?}");
+        // (room by hand: on top of it)
+        let t = tops(vec![piano()], &Opts::from_value(&json!({ "default_staff_gap": 2.0 })));
+        assert_eq!(t[1] - t[0], 4.0 + GRAND_GAP + 2.0);
+        let t = tops(vec![piano()], &Opts::from_value(&json!({ "default_staff_gap": -3.0 })));
+        assert_eq!(t[1] - t[0], 4.0 + GRAND_GAP - 3.0, "and brought closer by hand");
     }
 
     #[test]

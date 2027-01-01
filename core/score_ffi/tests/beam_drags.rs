@@ -75,7 +75,10 @@ fn a_beam_across_the_staves_follows_the_mouse() {
     for gap in [-6, 0, 6] {
         let s = session(piano(&[sixteenths([72, 74, 76, 77]), vec![n(0, 3840, 36)]].concat(), "240:1 720:1", gap));
         let (a0, b0, _, m) = beam(&s, true);
-        let mid = s.beam_middle(&m);
+        // (clicked past its middle: there, a crossed note's head is drawn over it on the staves further apart)
+        let h: Vec<f64> = list(&m["hit"]).iter().map(num).collect();
+        let t = 0.65;
+        let mid = s.placed().beam_screen(&m, s.drawn_staff(&m), h[0] + (h[2] - h[0]) * t, h[1] + (h[3] - h[1]) * t, t);
         s.click(mid);
         assert_eq!(s.picked(), "beam", "gap {gap}");
         // (a slanting drag of its body moves its height; each frame held, not only when let go)
