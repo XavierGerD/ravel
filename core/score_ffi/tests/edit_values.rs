@@ -1,5 +1,5 @@
 //! Tuplets, stems and beams, a transposing instrument, grace notes, ornaments.
-mod common;
+use crate::common;
 use common::draw::{glyph, Kind};
 use common::edit::*;
 use common::*;

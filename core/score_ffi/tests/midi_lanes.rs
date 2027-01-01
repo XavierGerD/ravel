@@ -3,7 +3,7 @@
 //! step; a controller's lane (its picker on CC11): its points and the line through them, a point dragged, a curve
 //! drawn; the Link modes that don't send the score's changes to the MIDI writing nothing and saying why; the lane drawn
 //! again where the score has it when a line is folded, a section's barlines through it.
-mod common;
+use crate::common;
 use common::draw::{glyph, Kind, Op};
 use common::*;
 

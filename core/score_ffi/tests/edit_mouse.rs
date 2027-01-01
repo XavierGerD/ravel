@@ -1,6 +1,6 @@
 //! The mouse on the score and around it: notes, barlines, a trill's end dragged, the rubber band, note input, the
 //! palette, signatures and hidden markings, playing with bars selected.
-mod common;
+use crate::common;
 use common::draw::{glyph, Kind, Op};
 use common::edit::*;
 use common::*;

@@ -2,7 +2,7 @@
 //! project's dictionary of them and their playback effects (a staccato's, a pizzicato's, an fp's), the dictionary's
 //! editor; a staccato, tenuto, accent or marcato written as text playing on until another of its kind or an Ordinary,
 //! the signs written under it drawn alone; fingered tremolos between two notes.
-mod common;
+use crate::common;
 use common::edit::scale;
 use common::*;
 

@@ -1,5 +1,5 @@
 //! The tests' driver itself (common/): the editor opened on a project, its pages read back, a note clicked and changed.
-mod common;
+use crate::common;
 use common::*;
 
 #[test]

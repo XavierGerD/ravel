@@ -1,5 +1,5 @@
 //! Notes heard as they're clicked and written, their track armed meanwhile; values given to notes; what an undo step keeps.
-mod common;
+use crate::common;
 use common::draw::glyph;
 use common::edit::*;
 use common::*;

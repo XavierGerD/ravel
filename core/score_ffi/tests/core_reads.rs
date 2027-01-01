@@ -1,7 +1,7 @@
 //! What the editor keeps of the host's data (score_core/src/reads.rs) after the core's own writes: a take's data as
 //! it's kept (its content key) is what a fresh read gives, inside an undo block and outside one. And what the
 //! project keeps read whole (score_core/src/project.rs).
-mod common;
+use crate::common;
 use common::*;
 
 /// the CCs the score reads, and the dynamics': the notation lanes a take keeps

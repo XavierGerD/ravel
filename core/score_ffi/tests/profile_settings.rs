@@ -1,6 +1,6 @@
 //! A profile's settings, in the editor (core/score_core/profiles/SETTINGS.md): `tremolo_switch`, the tremolos sent to
 //! a plugin that plays them (as NotePerformer Control does) in place of repeated notes.
-mod common;
+use crate::common;
 use common::edit::scale;
 use common::*;
 

@@ -1,7 +1,7 @@
 //! A rest's value set by hand: a rest selected takes a value from the palette or the keys, as a note selected does.
 //! Written so however the rest around it is cut (that's still automatic), kept with the staff; longer, it takes over
 //! the notes of its voice under it, never past its bar; gone with the rest when it's deleted.
-mod common;
+use crate::common;
 use common::edit::*;
 use common::*;
 

@@ -3,8 +3,14 @@ name = "score_ffi"
 version.workspace = true
 edition = "2021"
 description = "The Score Editor's core behind its ScoreCore_* C API, on any platform"
+# (the tests one executable, tests/main.rs, not one a file: each linked the whole core again)
+autotests = false
 
 [lib]
+
+[[test]]
+name = "core"
+path = "tests/main.rs"
 
 [dependencies]
 score_core = { path = "../score_core" }

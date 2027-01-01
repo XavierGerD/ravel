@@ -1,5 +1,5 @@
 //! The pages while editing: a line's notes, the staff's size, the view kept or following, names, breaks' marks, barlines; the same edits twice.
-mod common;
+use crate::common;
 use common::draw::{Kind, Op};
 use common::edit::*;
 use common::*;

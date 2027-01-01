@@ -2,7 +2,7 @@
 //! its own voice; an articulation put on both voices' notes at once, each in its own lanes; a dynamic's velocities
 //! reaching its own voice's notes; a note moved onto another of its pitch, both
 //! kept (one voice's two channels, two heads on a stem).
-mod common;
+use crate::common;
 use common::*;
 
 /// a flute's notes on the Sample profile, its lanes kept in the MIDI as they're played (the notation lanes off)

@@ -1,6 +1,6 @@
 //! Tempo markings and time signatures written into the tempo map and read back from it, the music keeping its beats;
 //! rubato played live; 8va lines and lyrics.
-mod common;
+use crate::common;
 use common::draw::{glyph, Kind};
 use common::edit::*;
 use common::*;

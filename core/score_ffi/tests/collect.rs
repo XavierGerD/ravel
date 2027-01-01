@@ -2,7 +2,7 @@
 //! changes to everything a reading depends on (names, folders, items, notes, selections, the editor's data, a hand's
 //! other hands, the tempo map), a track read again only when its key moved gives what reading it afresh gives, and so
 //! does the score laid out from them.
-mod common;
+use crate::common;
 use common::*;
 use std::collections::HashMap;
 

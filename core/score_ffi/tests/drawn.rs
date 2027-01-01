@@ -1,6 +1,6 @@
 //! What a line of the score is drawn with, as the view is sent it (mm from the line's corner): its start, markings and
 //! notes moved by hand, staves given room or hidden, curves over a line break, texts.
-mod common;
+use crate::common;
 use common::draw::{glyph, Sent};
 use common::place::hidden;
 use common::*;

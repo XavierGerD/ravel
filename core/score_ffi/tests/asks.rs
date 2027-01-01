@@ -1,7 +1,7 @@
 //! What an act asks before it's done (asks.rs), held by the core with the act: a dialog's OK and a question's yes do it
 //! there; what was typed wrong said in the dialog, opened again; opened by a press, its release isn't a press in it; a
 //! dialog then a menu; a question answered no, or another message in its place: nothing done.
-mod common;
+use crate::common;
 use common::*;
 
 fn session(p: Project) -> Session {

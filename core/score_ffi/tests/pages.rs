@@ -1,6 +1,6 @@
 //! The score on its pages, by the editor's menus and as it's drawn: the credits, staves hidden and shown, breaks and
 //! room by hand, export, sections' brackets, folders, a piano's staves and hands, the staff lines' ends.
-mod common;
+use crate::common;
 use common::draw::{colour, glyph, Kind, Op};
 use common::place::hidden;
 use common::*;

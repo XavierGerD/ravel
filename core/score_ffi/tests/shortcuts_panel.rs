@@ -1,6 +1,6 @@
 //! The Shortcuts panel (View tab: Settings, then Shortcuts...): a shortcut's key given another by a click and a key,
 //! saved as the user's, the score answering to it; Reset all, and a saved key read by a new editor.
-mod common;
+use crate::common;
 use common::edit::*;
 use common::*;
 

@@ -1,7 +1,7 @@
 //! The score's right-click menus and T, K and Q's (and the tempo menu T had), opened and done by the core (score_menus.rs): what each offers for
 //! what's under the mouse or selected, the item picked done as one step, nothing done when the menu is closed; an item
 //! once picked not there to pick again.
-mod common;
+use crate::common;
 use common::edit::scale;
 use common::*;
 

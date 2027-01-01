@@ -95,9 +95,8 @@ fn file(bars: i64) -> Vec<u8> {
     smf::write(&smf::Smf { format: 1, div: 480, tracks: vec![vec![ev(0, &[0xFF, 0x51, 7, 0xA1, 0x20]), ev(0, &[0xFF, 0x58, 4, 2, 24, 8])], part("Flute", 72), part("Cello", 48)] })
 }
 
-/// (the host is the process's: one test at a time)
-static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn alone() -> std::sync::MutexGuard<'static, ()> { ONE.lock().unwrap_or_else(|e| e.into_inner()) }
+/// (the host is the process's: one test at a time, with the other files' tests too, all in the one executable)
+use crate::common::alone;
 
 const ALL: i64 = 1;                                              // (Ctrl+A)
 const UP: i64 = 30064;

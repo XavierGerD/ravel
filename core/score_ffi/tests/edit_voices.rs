@@ -1,5 +1,5 @@
 //! A second voice: notes put in it and entered in it, unisons, its rests, slurs, stems, articulations and dynamics.
-mod common;
+use crate::common;
 use common::draw::{glyph, Kind};
 use common::edit::*;
 use common::*;

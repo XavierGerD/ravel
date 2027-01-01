@@ -4,7 +4,7 @@
 //! the beat, off it, over a barline, of mixed values), of which piece is edited and of the value it's given
 //! (shorter, the same, longer within the note, to its end, past it), and each edit (a value, a dot, two,
 //! delete, untie, the whole note's value).
-mod common;
+use crate::common;
 use common::edit::*;
 use common::*;
 use serde_json::json;

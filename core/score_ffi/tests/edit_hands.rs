@@ -2,7 +2,7 @@
 //! projects: one to three tracks, in a folder or not, named or not, the player on it or not; one to three items on
 //! it, back to back or apart, looped or not; notes on both sides of middle C on both channels, CCs, the takes' data;
 //! a tempo change or not. Each split two tracks more and one undo step keeping everything; a folder isn't split.
-mod common;
+use crate::common;
 use common::*;
 
 /// the keyboard's take: notes around middle C on both channels (some overlapping one of their pitch), CCs with shapes

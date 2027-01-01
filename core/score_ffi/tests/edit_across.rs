@@ -1,5 +1,5 @@
 //! Notes, slurs and beams across a piano's staves, on lines with more or less room; bar numbers; how close a line dragged may come.
-mod common;
+use crate::common;
 use common::draw::{Kind, Op, Sent};
 use common::edit::*;
 use common::*;

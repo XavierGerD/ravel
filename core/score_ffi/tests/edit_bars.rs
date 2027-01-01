@@ -1,5 +1,5 @@
 //! Bars selected and what's done with them, staves dragged up and down on a line of the page.
-mod common;
+use crate::common;
 use common::draw::Kind;
 use common::edit::*;
 use common::*;

@@ -1,6 +1,6 @@
 //! Make into system / Make into page (page mode): the selected bars forced onto one line, or one page, of their own,
 //! from a bar's right-click menu (and Layout); chosen again, let go; undone; copied bars carrying their holds.
-mod common;
+use crate::common;
 use common::*;
 
 /// 30 bars (more: 60, on a wider window, the staves 2.5 spaces further apart): a quarter note at the head of each on

@@ -3,7 +3,7 @@
 //! reads of a take's CCs (the store's when it's current, else the MIDI's); an edit's CC calls staged and mirrored to the
 //! MIDI when it ends; the track's backup for takes split and glued; then what an edit writes as the Link mode and the
 //! instrument's profile say, keyswitches and program changes, a profile changed, the Shorten and Repeated notes rules.
-mod common;
+use crate::common;
 use common::*;
 use std::path::PathBuf;
 

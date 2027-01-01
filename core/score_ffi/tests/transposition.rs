@@ -1,7 +1,7 @@
 //! An instrument's own transposition (a track's): the score written at pitch with it, a staff's key and another's
 //! untouched, the MIDI not; undone and redone; at concert pitch by hand, back to its name's; a bad one not taken.
 //! Typed in Score > Instrument setup: semitones either way and past an octave, the spelling worked out, its own again.
-mod common;
+use crate::common;
 use common::*;
 
 fn session() -> Session {

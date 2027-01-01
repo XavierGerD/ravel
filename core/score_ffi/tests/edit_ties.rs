@@ -1,5 +1,5 @@
 //! Ties and the pieces of a tied note, clef changes and 8va lines going with the music.
-mod common;
+use crate::common;
 use common::edit::*;
 use common::*;
 

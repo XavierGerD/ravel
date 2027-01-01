@@ -2,7 +2,7 @@
 //! next bar ("Join the beam to the note before" on a bar's first note; the selected notes under one beam,
 //! across the barline and the items there too); one way for all their stems, X turning them all; on pages,
 //! in two pieces across a line's end.
-mod common;
+use crate::common;
 use common::*;
 
 /// a project's value written as the core plans it

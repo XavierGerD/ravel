@@ -1,7 +1,7 @@
 //! Cue notes (score_core/src/cues.rs): the flute's line written small in the oboe's part over the bars before its
 //! entrance, from the bar menu; labelled; not in the score, nor in the oboe's MIDI; kept with the track, so read again
 //! when the project is opened again; their size set in Page setup; taken away, and undone; an instrument in two voices.
-mod common;
+use crate::common;
 use common::draw::glyph;
 use common::*;
 

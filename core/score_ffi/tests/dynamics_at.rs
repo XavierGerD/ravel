@@ -4,7 +4,7 @@
 //! the dynamic written at its end (else one marking on, implied). The swell on one whole note, written either way; a
 //! dynamic inside a hairpin's ramp its goal; a held note's later piece; the other hand mirrored; a text hairpin. Then
 //! the row itself: a click there picks a beat, a drag a span, Ctrl+E a dynamic, H / Shift+H a hairpin.
-mod common;
+use crate::common;
 use common::edit::{edit, CTRL_E};
 use common::*;
 

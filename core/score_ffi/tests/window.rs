@@ -1,6 +1,6 @@
 //! The editor's window: what it opens on, its ribbon and menus, when it draws, the zoom, the palette, and what its
 //! native view is sent and tells it (the wheel, a drag, following playback).
-mod common;
+use crate::common;
 use common::draw::{colour, glyph, Kind, Op};
 use common::*;
 
