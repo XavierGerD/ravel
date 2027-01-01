@@ -1,6 +1,6 @@
 //! The score exported (Score tab > Export): the pages as printed (render::export_pages, in points)
-//! written as SVG files, or as the drawing list the macOS extension makes a PDF or PNG pages of
-//! (reaper.ScoreEditor_Export); or its notation as MusicXML, for other programs (musicxml.rs). Was score/vector.lua's V.write_svg and V.write_list. And the export's
+//! written as SVG files, or as the drawing list the host makes a PDF or PNG pages of (reaper.ScoreEditor_Export:
+//! macOS's both, Linux's PNG); or its notation as MusicXML, for other programs (musicxml.rs). Was score/vector.lua's V.write_svg and V.write_list. And the export's
 //! acts (was Score Editor.lua's PV.export): what
 //! REAPER's dialog asks, what was typed in it done, and the user told.
 
@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 use crate::actions::{text, Act};
 use crate::desk::Edits;
+use crate::export_panel::Can;
 use crate::layout::Layout;
 use crate::model::Measure;
 use crate::pages::{Pages, Paper};
@@ -164,8 +165,10 @@ pub fn write(lay: &Layout, pg: &Pages, fonts: &dyn Fonts, path: &str, fmt: &str)
     }
 }
 
-/// the formats asked for: with the macOS extension (pdf), else
-fn formats(pdf: bool) -> &'static str { if pdf { "pdf, png, svg or musicxml" } else { "svg or musicxml" } }
+/// the formats asked for: those the host can write (macOS's PDF and PNG, Linux's PNG) and SVG and MusicXML
+fn formats(can: Can) -> &'static str {
+    if can.pdf { "pdf, png, svg or musicxml" } else if can.png { "png, svg or musicxml" } else { "svg or musicxml" }
+}
 
 /// the notation shown as a MusicXML file: the files written
 pub fn write_musicxml(a: &Act, path: &str) -> Result<Vec<String>, String> {
@@ -199,12 +202,14 @@ pub fn name_for(title: Option<&str>, project: &str) -> String {
 }
 pub(crate) fn in_a_file(name: &str) -> String { name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect() }
 
-/// what was typed ("file|format"): the file without its extension, the format (None: neither is one)
-fn asked(typed: &str, pdf: bool, video: bool) -> Option<(&str, String)> {
+/// what was typed ("file|format"): the file without its extension, the format (None: neither is one, or the host
+/// can't write that format)
+fn asked(typed: &str, can: Can) -> Option<(&str, String)> {
     let (path, fmt) = typed.rsplit_once('|')?;
     let fmt = fmt.trim_matches(|c| matches!(c, ' ' | '\t'..='\r')).to_ascii_lowercase();
     let fmt = if fmt == "xml" { "musicxml".into() } else { fmt };
-    if path.is_empty() || !(fmt == "svg" || fmt == "musicxml" || pdf && (fmt == "pdf" || fmt == "png") || video && fmt == "video") { return None }
+    let known = matches!(fmt.as_str(), "svg" | "musicxml") || can.pdf && fmt == "pdf" || can.png && fmt == "png" || can.video && fmt == "video";
+    if path.is_empty() || !known { return None }
     let bare = path.rsplit_once('.').filter(|(n, e)| !n.is_empty() && ["pdf", "png", "svg", "musicxml", "xml", "mp4"].iter().any(|x| e.eq_ignore_ascii_case(x))).map_or(path, |p| p.0);
     Some((bare, fmt))
 }
@@ -324,16 +329,16 @@ fn merge(a: &mut Value, b: Value) {
 impl Edits<'_> {
     /// these acts by their names (None: another's). The subset each is for: Subset::of its facts (the view shown
     /// unless they say otherwise; "parts": true, every part).
-    /// - export (dir: where the project's files are, project: its file, pdf: the macOS extension can write PDF and
-    ///   PNG; held: the press on its item): the Export panel opened (export_panel.rs, its acts there), for the
-    ///   subset if they say one. Its Export... asks for the file (export_ask).
-    /// - export_to (typed: what it answered, "file|format", pdf; sure: over files there, else asked first): the subset's jobs
-    ///   written. SVG and MusicXML here; for PDF or PNG pages their drawing lists, and the answer's run is
-    ///   export_pages, on what the extension makes them of: { list, out, fmt, path } for one file set, { parts,
+    /// - export (dir: where the project's files are, project: its file, pdf: the host can write PDF and PNG, as
+    ///   macOS's does, png: PNG alone, as Linux's; held: the press on its item): the Export panel opened
+    ///   (export_panel.rs, its acts there), for the subset if they say one. Its Export... asks for the file (export_ask).
+    /// - export_to (typed: what it answered, "file|format", pdf, png; sure: over files there, else asked first): the
+    ///   subset's jobs written. SVG and MusicXML here; for PDF or PNG pages their drawing lists, and the answer's run is
+    ///   export_pages, on what the host makes them of: { list, out, fmt, path } for one file set, { parts,
     ///   files: [{ name, list, out, fmt }, those that failed already with why] } for one a part.
     /// - exported (as export_pages had it, each with n: the pages written): the lists let go, the user told.
     pub(crate) fn export_act(&mut self, act: &str, op: &Value) -> Option<Result<bool, String>> {
-        let pdf = op.get("pdf").is_some_and(|v| v == true);
+        let can = Can::of(op);
         let word = |k: &str| text(op, k).unwrap_or("");
         let subset = Subset::of(op);
         match act {
@@ -342,15 +347,13 @@ impl Edits<'_> {
                 if !a.shown || a.pages.is_none() { self.tell("There is no score to export."); return Some(Ok(false)) }
                 // (the panel: export_panel.rs. For a subset if the item says, else as it was last)
                 let what = (op.get("subset").is_some() || op.get("parts").is_some_and(|v| v == true)).then(|| subset.facts()["subset"].as_str().unwrap_or("").to_string());
-                let can = crate::export_panel::Can { pdf, video: op.get("video").is_some_and(|v| v == true) };
                 a.ed.open_export(op.get("held").is_some_and(|v| v == true), what.as_deref(), word("dir"), word("project"), can);
                 a.ed.begin_press(None);                      // (the toolbar press that opened it is over)
             }
             "export_to" => {
-                let video = op.get("video").is_some_and(|v| v == true);
-                let Some((path, fmt)) = asked(word("typed"), pdf, video) else {
+                let Some((path, fmt)) = asked(word("typed"), can) else {
                     // (the format chosen in the Export panel: only the file can be missing)
-                    let what = if op.get("fmt").is_some() { "Give a file to export to.".to_string() } else { format!("Give a file and one of the formats ({}).", formats(pdf)) };
+                    let what = if op.get("fmt").is_some() { "Give a file to export to.".to_string() } else { format!("Give a file and one of the formats ({}).", formats(can)) };
                     self.desk.act().ed.say(&what);
                     return Some(Ok(false))
                 };
@@ -359,7 +362,7 @@ impl Edits<'_> {
                 let jobs = match jobs(a.h, &subset, path) { Ok(j) => j, Err(e) => { a.ed.say(&format!("Export failed: {e}")); return Some(Ok(false)) } };
                 if op.get("sure").is_none_or(|v| v != true) {
                     if let Some(file) = there(jobs.iter().map(|j| j.path.clone()), &fmt) {
-                        let mut facts = json!({ "typed": word("typed"), "pdf": pdf, "video": video, "parts": subset.per_part(), "sure": true });
+                        let mut facts = json!({ "typed": word("typed"), "pdf": can.pdf, "png": can.png, "video": can.video, "parts": subset.per_part(), "sure": true });
                         merge(&mut facts, subset.facts());
                         self.answer.insert("confirm".into(), json!({ "act": "export_to", "facts": facts, "yes": "Replace", "text": format!("{file} is there already. Replace it?") }));
                         return Some(Ok(false))
@@ -419,7 +422,7 @@ impl Edits<'_> {
     /// captions, defaults, fields: 1, fmt, pdf, parts, subset, only }; its answer is export_to's, the format after
     /// the file); the file offered: in the project's folder (dir), named for the title or the project's file, and
     /// for a part shown alone, the part
-    pub(crate) fn export_ask(&mut self, subset: &Subset, fmt: &str, can: crate::export_panel::Can, dir: &str, project: &str) {
+    pub(crate) fn export_ask(&mut self, subset: &Subset, fmt: &str, can: Can, dir: &str, project: &str) {
         let a = self.desk.act();
         let title = project::credits(a.h).into_iter().find(|c| c.0 == "title").and_then(|c| c.1).map(|t| String::from_utf8_lossy(&t).into_owned());
         let name = name_for(title.as_deref(), project);
@@ -427,7 +430,7 @@ impl Edits<'_> {
         let each = subset.per_part();
         let shown = match fmt { "musicxml" => "MusicXML".to_string(), "video" => "a video".into(), _ => fmt.to_uppercase() };
         // (separator=|: a folder's name may have a comma)
-        let mut on = json!({ "title": format!("{} as {shown}", subset.title()), "pdf": can.pdf, "video": can.video, "parts": each, "fmt": fmt, "fields": 1,
+        let mut on = json!({ "title": format!("{} as {shown}", subset.title()), "pdf": can.pdf, "png": can.png, "video": can.video, "parts": each, "fmt": fmt, "fields": 1,
             "captions": format!("File ({}),separator=|,extrawidth=320", if each { "each part's name is added" } else { "without its extension" }),
             "defaults": format!("{dir}/{name}") });
         merge(&mut on, subset.facts());
@@ -536,14 +539,18 @@ mod tests {
 
     #[test]
     fn what_was_typed() {
-        let at = |t, pdf| asked(t, pdf, false).map(|(p, f)| (p.to_string(), f));
+        let at = |t, pdf| asked(t, Can { pdf, png: pdf, video: false }).map(|(p, f)| (p.to_string(), f));
         let is = |p: &str, f: &str| Some((p.to_string(), f.to_string()));
         assert_eq!(at("C:/x/Score| SVG ", false), is("C:/x/Score", "svg"));
         assert_eq!(at("C:/x|y/Score.svg|png", true), is("C:/x|y/Score", "png"), "a file with a |, its extension let go");
         assert_eq!([at("C:/a.b/Score 1.2|svg", false), at("C:/a.b/Score|pdf", true)], [is("C:/a.b/Score 1.2", "svg"), is("C:/a.b/Score", "pdf")]);
         assert_eq!([at("C:/x/Score|pdf", false), at("C:/x/Score|doc", true), at("|svg", true), at("C:/x/Score|", true), at("Score", true)], [None, None, None, None, None]);
-        assert_eq!((asked("C:/x/Score.mp4|video", true, true), asked("C:/x/Score|video", true, false)), (Some(("C:/x/Score", "video".into())), None),
+        let (all, mac) = (Can { pdf: true, png: true, video: true }, Can { pdf: true, png: true, video: false });
+        assert_eq!((asked("C:/x/Score.mp4|video", all), asked("C:/x/Score|video", mac)), (Some(("C:/x/Score", "video".into())), None),
                    "a video only where one can be made");
+        let linux = Can { png: true, ..Can::default() };
+        assert_eq!((asked("C:/x/Score|png", linux), asked("C:/x/Score|pdf", linux)), (Some(("C:/x/Score", "png".into())), None), "PNG alone, as Linux's");
+        assert_eq!([formats(mac), formats(linux), formats(Can::default())], ["pdf, png, svg or musicxml", "png, svg or musicxml", "svg or musicxml"]);
     }
 
     #[test]

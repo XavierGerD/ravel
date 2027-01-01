@@ -26,7 +26,7 @@ use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::*;
 
-use score_scene::format::{parse_op, Op};
+use score_scene::format::{parse_list, Op};
 
 use crate::render::{draw_ops, Brushes, Factories, Fonts};
 
@@ -67,24 +67,10 @@ fn film(text: &str) -> Option<Film> {
     (even && f.fps > 0 && !f.shots.is_empty() && !f.frames.is_empty() && f.frames.iter().all(|fr| fr.shot < f.shots.len())).then_some(f)
 }
 
-/// the drawing list read (export.rs's list): each page's drawing, in points. Its music text ("T Leland ...", a
-/// glyph written as text: export.rs's glyphs_as_text) is put back on its baseline at its em, by the metrics it was
-/// written with, as macOS's CoreText draws it
+/// the drawing list read (export.rs's list): each page's drawing, in points, its music text on its baseline
+/// (score_scene's parse_list)
 fn pages(text: &str) -> Vec<Vec<Op>> {
-    let mut out: Vec<Vec<Op>> = vec![];
-    for line in text.lines() {
-        if line.starts_with("P ") { out.push(vec![]); continue }
-        let (Some(page), Some(op)) = (out.last_mut(), parse_op(line)) else { continue };
-        page.push(match op {
-            Op::Text { face, size, bold, italic, x, y, s } if face == "Leland" || face == "Leland Text" => {
-                let (a, d) = score_core::export::metrics(&face);
-                let em = size as f64 / (a + d);
-                Op::Glyph { face, em: em as f32, bold, italic, x, y: (y as f64 + em * a) as f32, s }
-            }
-            op => op,
-        });
-    }
-    out
+    parse_list(text, score_core::export::metrics).into_iter().map(|p| p.ops).collect()
 }
 
 /// a WAV's sound: its rate, channels and samples (16, 24 or 32-bit integers, or 32-bit floats), where its data is

@@ -1282,6 +1282,7 @@ version = "0.5.0"
 dependencies = [
  "file_host",
  "fontdb",
+ "png",
  "score_core",
  "score_ffi",
  "score_host",

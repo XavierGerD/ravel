@@ -89,6 +89,8 @@ fn mouse(f: impl FnOnce(&mut Mouse)) {
 pub fn with_fonts<T>(f: impl FnOnce(&mut Fonts) -> T) -> Option<T> {
     FONTS.with(|x| { let mut x = x.try_borrow_mut().ok()?; Some(f(x.get_or_insert_with(|| Fonts::new(true)))) })
 }
+/// the fonts the view measures and draws with from now on, in place of the system's (a test's, as on any system)
+pub fn use_fonts(fonts: Fonts) { FONTS.with(|x| *x.borrow_mut() = Some(fonts)) }
 /// the view's state, if it isn't in use already (a host's event arriving while the editor's call holds it)
 pub fn with_view<T>(f: impl FnOnce(&mut view::State) -> T) -> Option<T> { VIEW.with(|v| v.try_borrow_mut().ok().map(|mut v| f(&mut v))) }
 

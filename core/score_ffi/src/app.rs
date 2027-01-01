@@ -190,6 +190,16 @@ impl Slow {
 /// whether it runs in Ravel's own app (hosts/app), not in a DAW: no docker, no action to give a shortcut
 fn own_app() -> bool { find(c"Ravel_App").is_some() }
 
+/// what the host's export (ScoreEditor_Export) writes of the pages, as the export's facts say it: PDF and PNG
+/// (macOS's, which doesn't say), or the formats ScoreEditor_ExportFormats names (Linux's: png); none without one
+fn export_formats() -> Value {
+    if find(c"ScoreEditor_Export").is_none() { return json!({ "pdf": false, "png": false }) }
+    let Some(said) = shell!(c"ScoreEditor_ExportFormats", fn() -> Str,) else { return json!({ "pdf": true, "png": true }) };
+    let said = unsafe { string(said) };
+    let has = |f: &str| said.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w.eq_ignore_ascii_case(f));
+    json!({ "pdf": has("pdf"), "png": has("png") })
+}
+
 /// REAPER's commands: the ribbon's transport, and the keys'
 fn command_of(run: &str) -> Option<c_int> {
     Some(match run {
@@ -390,14 +400,16 @@ impl App {
                 self.core(|s| setup_acts::call(&mut desk(s)?, &op))?;
             }
             // (Export, the pages as printed: export.rs. The project's file told to the core, the dialog it asks for shown,
-            // and with macOS's extension its drawing list made a PDF or PNG pages)
+            // and with the host's export (macOS's, Linux's) its drawing list made a PDF or PNG pages)
             "export" | "export_parts" => {
                 let dir = filled(4096, "", |b, n| { shell!(c"GetProjectPath", fn(*mut c_char, c_int) -> (), b, n); });
                 let project = filled(4096, "", |b, n| { shell!(c"EnumProjects", fn(c_int, *mut c_char, c_int) -> *mut c_void, -1, b, n); });
                 // (a video: the extension's encoder, and REAPER's render for its sound)
                 let video = find(c"ScoreEditor_VideoStart").is_some() && !own_app();
-                self.act("export", json!({ "pdf": find(c"ScoreEditor_Export").is_some(), "video": video, "dir": dir, "project": project,
-                                           "parts": name == "export_parts" }))?;
+                let mut facts = export_formats();
+                facts.as_object_mut().unwrap().extend([("video".into(), json!(video)), ("dir".into(), json!(dir)), ("project".into(), json!(project)),
+                                                       ("parts".into(), json!(name == "export_parts"))]);
+                self.act("export", facts)?;
             }
             // (a MusicXML file chosen: from the project's folder)
             "import" => {
@@ -430,7 +442,7 @@ impl App {
                 let typed = match with["fmt"].as_str() { Some(f) => format!("{typed}|{f}"), None => typed };
                 if ok {
                     // (what it's for, as the core said: export.rs's Subset)
-                    let mut facts = json!({ "typed": typed, "pdf": with["pdf"], "video": with["video"], "parts": with["parts"] });
+                    let mut facts = json!({ "typed": typed, "pdf": with["pdf"], "png": with["png"], "video": with["video"], "parts": with["parts"] });
                     for k in ["subset", "only", "fmt"] { if !with[k].is_null() { facts[k] = with[k].clone() } }
                     self.act("export_to", facts)?;
                 }

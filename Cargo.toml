@@ -34,6 +34,32 @@ version = "0.5.0"
 [profile.dev]
 debug = "line-tables-only"
 
+# The crates that draw pixels and write and read PNGs, optimized in debug builds and tests too: unoptimized, a page
+# at 300 dpi takes seconds to draw and as long to write or read (score_linux's tests/visual.rs: 30 s for 3 pages).
+# Built once, as any crate is; nothing of Ravel's own is optimized by these.
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+[profile.dev.package.ttf-parser]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.zlib-rs]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
+[profile.dev.package.adler2]
+opt-level = 3
+[profile.dev.package.simd-adler32]
+opt-level = 3
+
 [profile.release]
 opt-level = 3
 lto = "thin"    # (some 10 s a library and an architecture; fat LTO, lto = true, took a minute)

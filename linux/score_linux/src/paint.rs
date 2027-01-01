@@ -27,6 +27,19 @@ impl Clips {
     fn now(&self) -> Option<&Mask> { self.stack.last().and_then(|m| m.as_ref()) }
 }
 
+/// a clip's rectangle in pixels, its edges moved in to whole ones: each pixel wholly in or out (as score_win's clips,
+/// Direct2D's aliased ones). What's drawn over what it cuts (the paper over the staff lines before a line's start, at
+/// its edge) then covers all of it there; cut in part, a pixel kept some of the line and got only as much paper, a
+/// grey dot each staff line. None: a transform that turns it, or no whole pixel in it
+fn whole_pixels(t: Transform, x: f32, y: f32, w: f32, h: f32) -> Option<Rect> {
+    if t.kx != 0.0 || t.ky != 0.0 { return None }
+    let (x1, x2) = (t.tx + x * t.sx, t.tx + (x + w) * t.sx);
+    let (y1, y2) = (t.ty + y * t.sy, t.ty + (y + h) * t.sy);
+    // (an edge a hair off a pixel's is on it)
+    const HAIR: f32 = 0.001;
+    Rect::from_ltrb((x1.min(x2) - HAIR).ceil(), (y1.min(y2) - HAIR).ceil(), (x1.max(x2) + HAIR).floor(), (y1.max(y2) + HAIR).floor())
+}
+
 /// Draw `ops` (`t`: page units to pixels; `mask`: what of the pixmap can be drawn). Snap: a line's, drawn at `k`
 /// pixels a page unit, its rectangles and glyphs put on whole pixels (score_scene's pixel.rs)
 pub fn draw_ops(px: &mut PixmapMut, fonts: &mut Fonts, ops: &[Op], t: Transform, mask: Option<&Mask>, snap: Option<f32>) {
@@ -86,8 +99,11 @@ pub fn draw_ops(px: &mut PixmapMut, fonts: &mut Fonts, ops: &[Op], t: Transform,
             }
             Op::Clip { x, y, w: cw, h: ch } => {
                 let mut m = clips.now().cloned().or_else(|| { let mut m = Mask::new(w, h)?; m.fill_path(&PathBuilder::from_rect(Rect::from_xywh(0.0, 0.0, w as f32, h as f32)?), FillRule::Winding, false, Transform::identity()); Some(m) });
-                if let (Some(m), Some(r)) = (m.as_mut(), Rect::from_xywh(*x, *y, *cw, *ch)) {
-                    m.intersect_path(&PathBuilder::from_rect(r), FillRule::Winding, true, t);
+                if let Some(m) = m.as_mut() {
+                    match whole_pixels(t, *x, *y, *cw, *ch) {
+                        Some(r) => m.intersect_path(&PathBuilder::from_rect(r), FillRule::Winding, false, Transform::identity()),
+                        None => if let Some(r) = Rect::from_xywh(*x, *y, *cw, *ch) { m.intersect_path(&PathBuilder::from_rect(r), FillRule::Winding, true, t) },
+                    }
                 }
                 clips.stack.push(m);
             }
@@ -120,5 +136,19 @@ mod tests {
         assert_eq!(at(&p, 10, 16), [0, 255, 0, 255], "the line");
         let inked = (0..p.width()).flat_map(|x| (0..p.height()).map(move |y| (x, y))).filter(|&(x, y)| x >= 60 && at(&p, x, y)[3] > 0).count();
         assert!(inked > 20, "the glyph, {inked} pixels");
+    }
+
+    #[test]
+    fn a_clip_on_whole_pixels() {
+        // (a staff line cut by a clip whose edges are half a pixel in, the paper drawn over its start from the
+        // clip's edge, as a line of the score is drawn: render.rs's line_into)
+        let mut p = Pixmap::new(40, 10).unwrap();
+        p.fill(tiny_skia::Color::WHITE);
+        let ops = parse_ops("K 10.5 0 20 10\nC 0 0 0 1\nR 0 2 40 1\nC 1 1 1 1\nR 10.5 0 5.5 10\nU");
+        draw_ops(&mut p.as_mut(), &mut Fonts::new(false), &ops, Transform::identity(), None, None);
+        let row: Vec<u8> = (0..40).map(|x| at(&p, x, 2)[0]).collect();
+        assert_eq!(row[10..16], [255; 6], "the clip's edge, under the paper: white, no grey");
+        assert_eq!(row[16..30], [0; 14], "the line, after the paper");
+        assert_eq!((row[9], row[30]), (255, 255), "outside the clip, and its last pixel but half in it: nothing");
     }
 }
