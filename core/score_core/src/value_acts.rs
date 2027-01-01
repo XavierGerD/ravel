@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::actions::{int, need, text};
 use crate::deletes::part_notes;
-use crate::desk::Edits;
+use crate::desk::{Edits, StaffAt};
 use crate::editor::Field;
 use crate::edits;
 use crate::layout::MarkRec;
@@ -180,20 +180,25 @@ impl Edits<'_> {
                 let takes = d.desk.act().h.track_clips(s.track);
                 d.edit(&takes, &[], |h, env, _| edits::clear_voice_span(h, env, &takes, qn(tick), qn(tick + len), &keep, Some(voice == 2)))?;
             }
-            let key = s.key("marks_dy");
-            let mut a = d.desk.act();
-            let over: Vec<Vec<u8>> = track::mark_offsets(a.h, s.track, &key).into_iter().filter_map(|(k, v)| {
-                let (t, v2) = rest_value_of(std::str::from_utf8(&k).ok()?)?;
-                (v2 == voice && t < tick + len && t + v.f().round() as i64 > tick).then_some(k)
-            }).collect();
-            for k in over {
-                let plan = writes::set_mark_offset(a.h, s.track, &key, &k, None);
-                a.write_track(s.track, &plan);
-            }
-            let plan = writes::set_mark_offset(a.h, s.track, &key, rest_value_key(tick, voice).as_bytes(), Some(len as f64));
-            a.write_track(s.track, &plan);
+            d.keep_rest_value(&s, tick, voice, len);
             Ok(())
         })
+    }
+    /// a rest's value kept with its staff (in an undo step): a voice's rest from a tick, `len` ticks long, written so
+    /// whatever the rest around it; the values kept of that voice's rests it overlaps gone
+    pub(crate) fn keep_rest_value(&mut self, s: &StaffAt, tick: i64, voice: i64, len: i64) {
+        let key = s.key("marks_dy");
+        let mut a = self.desk.act();
+        let over: Vec<Vec<u8>> = track::mark_offsets(a.h, s.track, &key).into_iter().filter_map(|(k, v)| {
+            let (t, v2) = rest_value_of(std::str::from_utf8(&k).ok()?)?;
+            (v2 == voice && t < tick + len && t + v.f().round() as i64 > tick).then_some(k)
+        }).collect();
+        for k in over {
+            let plan = writes::set_mark_offset(a.h, s.track, &key, &k, None);
+            a.write_track(s.track, &plan);
+        }
+        let plan = writes::set_mark_offset(a.h, s.track, &key, rest_value_key(tick, voice).as_bytes(), Some(len as f64));
+        a.write_track(s.track, &plan);
     }
 
     /// Enter: the selected notes tied to what follows, or untied (tie_of)

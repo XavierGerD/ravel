@@ -13,6 +13,7 @@ use crate::deletes::part_notes;
 use crate::desk::Edits;
 use crate::editor::Field;
 use crate::edits::{self, cc, dynamics, Out, GRACE_QN};
+use crate::model::value_of;
 use crate::note_input;
 use crate::codes;
 use crate::selection::Row;
@@ -179,12 +180,23 @@ impl Edits<'_> {
         Ok(true)
     }
     /// a rest of the value being entered on staff si (1-based) at a tick (it clears the notes there; on a
-    /// grand staff's staff, only its own), the caret after it, on that staff
+    /// grand staff's staff, only its own), the caret after it, on that staff. Of one value (no tuplet's) and in
+    /// its bar, the rest's value is kept (as a rest given one by hand): written so, where there was rest
+    /// already (an empty bar's one rest cut at it)
     fn rest_at(&mut self, si: usize, tick: i64) -> Result<(), String> {
-        let end = tick + note_input::entered_at(self.desk.act().ed, tick);
+        let a = self.desk.act();
+        let len = note_input::entered_at(a.ed, tick);
+        let end = tick + len;
+        let voice = if a.ed.voice == Some(2.0) { 2 } else { 1 };
+        let in_bar = a.lay.mticks.iter().any(|&(t, l)| t <= tick && end <= t + l);
+        let kept = (a.ed.tuplet.is_none() && in_bar && value_of(len).is_some()).then_some(len);
         if let Some(s) = self.staff(Some(si)) {
             let keep = part_notes(s.part, self.desk.act().lay.staves[si - 1].shift);
-            self.undo("rest", |d| d.clear(s.track, qn(tick), qn(end), &keep))?;
+            self.undo("rest", |d| {
+                d.clear(s.track, qn(tick), qn(end), &keep)?;
+                if let Some(len) = kept { d.keep_rest_value(&s, tick, voice, len) }
+                Ok(())
+            })?;
             self.desk.act().ed.change("caret_staff", Field::Num(si as f64))?;
         }
         self.caret_to(end)

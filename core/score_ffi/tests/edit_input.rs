@@ -251,3 +251,21 @@ fn rests_put_in_by_the_mouse() {
     s.click(at(960.0));
     assert!(done(&s, steps).contains("960-1440:") && s.undo().last().unwrap() == "insert note", "a note clicked in: {}", done(&s, steps));
 }
+
+/// a rest put in where there's rest already (an empty bar): kept at its value, the bar's rest cut at it; the next
+/// one after it, the same
+#[test]
+fn a_rest_in_an_empty_bar() {
+    let _one = alone();
+    let s = common::edit::edit(flute(8.0, &[n(0, Q, 72), n(Q, 2 * Q, 74), n(2 * Q, 3 * Q, 76), n(3 * Q, 4 * Q, 77)]));
+    let rests = |s: &Session| s.marks_of("rest").iter().map(|m| (num(&m["tick"]) as i64, num(&m["t2"]) as i64)).filter(|r| r.0 < 8 * Q).collect::<Vec<_>>();
+    assert_eq!(rests(&s), [(4 * Q, 8 * Q)], "the second bar's one rest");
+    enter(&s, 4 * Q, Q, None, false, "rest", json!({}));
+    s.idle(3);
+    assert_eq!(rests(&s), [(4 * Q, 5 * Q), (5 * Q, 6 * Q), (6 * Q, 8 * Q)], "a quarter rest, the rest of the bar as ever");
+    assert_eq!(s.track_data(0, "marks_dy"), format!("restv:{}:1={Q};", 4 * Q));
+    assert_eq!((num(&s.st()["caret"]), s.last_undo().as_str()), (5.0 * Q as f64, "rest"), "the caret after it, one undo step");
+    enter(&s, 5 * Q, Q / 2, None, false, "rest", json!({}));
+    s.idle(3);
+    assert_eq!(rests(&s)[..3], [(4 * Q, 5 * Q), (5 * Q, 5 * Q + Q / 2), (5 * Q + Q / 2, 6 * Q)], "an 8th after it");
+}
