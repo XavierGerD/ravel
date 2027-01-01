@@ -404,6 +404,8 @@ impl Step<'_> {
         if a.shown && a.ed.recording.is_none() { a.ed.playing.frame(a.h, &a.lay.mticks) }
         let radial = self.desk.act().ed.radial.is_some();
         self.scroll("play", json!({ "radial": radial, "cap": self.num("cap"), "panning": self.on("panning") }))?;
+        let a = self.desk.act();
+        a.ed.expire(a.h.now());                         // (the toasts past their time let go: drawn again without them)
         let seen = self.seen();
         let draw = self.desk.act().ed.frame.drawn(seen);
         self.place();
