@@ -1,7 +1,7 @@
 //! Clefs, 8va lines, keys, time signatures and the tempo, by the core (bar_acts.rs, tempo_acts.rs): one undo step each,
 //! what has to be typed asked in the editor's dialog. A flute of quarters (bar 2 two halves, bar 3 a whole), a
 //! piano on two staves.
-mod common;
+use crate::common;
 use common::*;
 
 fn session() -> Session {

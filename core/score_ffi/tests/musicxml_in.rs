@@ -2,7 +2,7 @@
 //! tracks, notes and markings, the project's tempo map, keys and credits; packed (.mxl); one undo step; into a project
 //! that has its own bars; files that aren't scores. Then that score exported and imported again: the same. (The file
 //! chosen in REAPER's dialog is the app's: app.rs.)
-mod common;
+use crate::common;
 use common::*;
 use score_host::Host;
 use std::path::{Path, PathBuf};

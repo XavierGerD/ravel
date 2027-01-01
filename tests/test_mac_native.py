@@ -3,11 +3,64 @@
 Compiles the actual macOS renderer, checks an offscreen fixture and draws a Lua-native scene.
 Pass --host separately to exercise AppKit window lifecycle (opens a short-lived test window).
 """
+import os
 import subprocess
 import sys
 from pathlib import Path
 from PIL import Image
-from test_frontend import run, ORCH, ROOT
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+from luaenv import runtime  # noqa: E402
+
+MOCK = (ROOT / "tests" / "mock_reaper.lua").as_posix()
+SCRIPT = (ROOT / "tests" / "editor.lua").as_posix()
+# (the orchestra: a folder of strings, a piano)
+ORCH = """
+local Q = 960
+local function line(pitches, dur)
+  local out, t = {}, 0
+  for _, p in ipairs(pitches) do out[#out + 1] = { t, t + dur, p, p == 67 }; t = t + dur end
+  return out
+end
+MOCK.setup({
+  { name = "Strings" },                                                     -- folder
+  { name = "Violins I", parent = 1, items = { { pos = 0, len = 8, notes = line({67, 69, 71, 72, 74, 72, 71, 69, 67, 66, 67}, Q // 2) } } },
+  { name = "Violas", parent = 1, items = { { pos = 0, len = 8, notes = line({60, 62, 64, 62}, Q * 2) } } },
+  { name = "Cellos", parent = 1, items = { { pos = 2, len = 6, notes = line({48, 43, 45, 50}, Q) } } },
+  { name = "Piano", items = { { pos = 0, len = 8, notes = { {0, Q * 4, 60}, {0, Q * 4, 64}, {0, Q * 4, 67}, {0, Q * 4, 36} } } } },
+}, { 1 })
+"""
+
+
+def run(lua_setup, frames=40, events=None):
+    """the editor's script on the fake REAPER for some frames, `events` run before theirs: (lua, MOCK, a Lua error)"""
+    lua = runtime()
+    mock = lua.execute(f'MOCK = dofile([[{MOCK}]]); return MOCK')
+    def listing(path):                                      # (the resource folder's files: MOCK.fs)
+        names = sorted(f for f in os.listdir(path) if os.path.isfile(os.path.join(path, f))) if os.path.isdir(path) else []
+        return lua.table(*names)
+    mock.fs = lua.table_from({"mkdir": lambda path: os.makedirs(path, exist_ok=True), "list": listing})
+    lua.execute(lua_setup)
+    lua.execute(f"MOCK.max_frames = {frames}")
+    lua.execute(f'arg = nil; local f = assert(loadfile([[{SCRIPT}]])); f()')
+    errors = None
+    for frame in range(frames + 5):
+        if events and frame in events:
+            lua.execute(events[frame])
+        fn = mock.deferred
+        if fn is None:
+            break
+        mock.deferred = None
+        try:
+            fn()
+        except Exception as e:  # Lua runtime error
+            errors = str(e)
+            break
+    if mock.atexit:
+        mock.atexit()
+    return lua, mock, errors
+
 
 assert sys.platform == 'darwin'
 out = ROOT / 'tests' / 'out' / 'mac_native'

@@ -10,8 +10,58 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests"))
 from rpp_to_mock import lua_setup  # noqa: E402
-from luaenv import to_py  # noqa: E402
-from test_editing import Session, page_heads  # noqa: E402
+from luaenv import runtime, to_py  # noqa: E402
+
+MOCK = (ROOT / "tests" / "mock_reaper.lua").as_posix()
+SCRIPT = (ROOT / "tests" / "editor.lua").as_posix()
+_glyph_rt = runtime()
+_glyphs = to_py(_glyph_rt.eval('(require("score_glyphs")).glyphs'))
+_music_em = float(_glyph_rt.eval('(require("score_glyphs")).em'))
+_music_ascent = float(_glyph_rt.eval('(require("score_glyphs")).ascent')) / _music_em
+NOTEHEADS = {chr(_glyphs[n]["cp"]) for n in ("noteheadBlack", "noteheadHalf", "noteheadWhole")}
+SCORE_LEFT = 90       # (pages: no names gutter; the note palette, 80 px, then the pages)
+
+
+def music_center(o, name):
+    g = _glyphs[name]
+    sp = o["size"] / _music_em
+    return (o["x"] + (g["x0"] + g["x1"]) * sp / 2,
+            o["y"] + _music_ascent * o["size"] - (g["y0"] + g["y1"]) * sp / 2)
+
+
+class Session:
+    """The real script running against the fake REAPER, one frame at a time."""
+
+    def __init__(self, setup):
+        self.lua = runtime()
+        self.mock = self.lua.execute(f"MOCK = dofile([[{MOCK}]]); return MOCK")
+        self.lua.execute('MOCK.ext["ScoreEditor/radial_menu"] = "0"')
+        self.lua.execute(setup)
+        self.lua.execute("MOCK.max_frames = 1000000")
+        self.lua.execute(f"local f = assert(loadfile([[{SCRIPT}]])); f()")
+
+    def frame(self, snippet=None):
+        if snippet:
+            self.lua.execute(snippet)
+        fn = self.mock.deferred
+        self.mock.deferred = None
+        fn()
+
+    def idle(self, n=2):
+        for _ in range(n):
+            self.frame()
+
+    def heads(self):
+        """screen centres of the drawn noteheads, in reading order: line by line (MOCK.system_at), left to right"""
+        self.idle()
+        self.frame("MOCK.record_frame = MOCK.frames + 1; MOCK.ops = {}; gfx.h = gfx.h + 1")
+        ops = to_py(self.mock.ops) or []
+        pts = [music_center(o, "noteheadBlack") for o in ops if o["op"] == "text" and o["face"] == "Leland"
+               and o["s"] in NOTEHEADS and o["x"] > SCORE_LEFT]      # (not the note palette's icons)
+        if not pts:
+            return pts
+        lines = to_py(self.lua.eval("(function() return { " + ", ".join(f"MOCK.system_at({x:.3f}, {y:.3f})" for x, y in pts) + " } end)()")) or []
+        return [p for _, p in sorted(zip(lines, pts), key=lambda t: (t[0], t[1][0], t[1][1]))]
 
 profile = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == "profile" else None
 setup = (lua_setup(sys.argv[1]) + 'MOCK.ext["ScoreEditor/page"] = "1"; MOCK.native_view(); gfx.w, gfx.h = 1600, 900' + chr(10))
@@ -31,7 +81,7 @@ def heads():
     """the noteheads' screen places"""
     s = Session(setup)
     s.idle(4)
-    hs = page_heads(s)
+    hs = s.heads()
     h = s.lua.eval("gfx.h")
     return [xy for xy in hs if 80 < xy[1] < h - 30 and xy[0] > 260]
 

@@ -1,7 +1,7 @@
 //! The lyrics typed (lyrics.rs): Ctrl+L on a selected note, each syllable kept with its track as it's typed, a hyphen
 //! or an extender on to the next chord (selected), Backspace back through the letters and then the chords, Esc or
 //! another key done with one undo step; the verses by Up and Down; the note menu's removing them, every verse's.
-mod common;
+use crate::common;
 use common::*;
 
 const CTRL_L: i64 = 12;

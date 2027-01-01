@@ -1,7 +1,7 @@
 //! How the selected notes are written (note_acts.rs) and how long they are (value_acts.rs): by the core, one undo step
 //! each. A clarinet in B flat shown at written pitch (concert G major, A major written) and a piano on two staves;
 //! then a flute (two notes tied over the barline from beat 3) and a piano.
-mod common;
+use crate::common;
 use common::*;
 
 /// the notes that fit selected, on that track alone, as the user does in the MIDI editor

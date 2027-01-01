@@ -1,7 +1,7 @@
 //! What's dragged laid out where it goes from the core's last reading, nothing read until it's let go
 //! (press_view.rs's press_live, core.rs's reselect): the note just pressed the one that moves, not the one selected
 //! before; a barline's stretch kept for its bar once let go; a clef change moved onto another note.
-mod common;
+use crate::common;
 use common::*;
 
 /// six bars of a flute's quarters, bass clef from bar 2, the page view

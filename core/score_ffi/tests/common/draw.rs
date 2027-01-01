@@ -109,6 +109,24 @@ impl Session {
             Sent { page: v[0] as i64, x: v[1], y: v[2], id: v[3] as i32, text: w.lines.get(&(v[3] as i32)).cloned().unwrap_or_else(|| panic!("line {} never sent", v[3])) }
         }).collect())
     }
+    /// what the view would draw now, as windows/score_win's offscreen::parse_dump reads it: the scene, its lines, the
+    /// overlay, the view (the score's size: the view's rect) and where the score is in the window
+    pub fn dump(&self) -> String {
+        self.win(|w| {
+            let mut out = vec!["@scene".to_string(), w.scene.clone()];
+            for l in w.scene.lines().filter(|l| l.starts_with("I ")) {
+                let Some(id) = l.split_whitespace().nth(4).and_then(|v| v.parse::<i32>().ok()) else { continue };
+                out.push(format!("@line {id}"));
+                out.push(w.lines.get(&id).cloned().unwrap_or_default());
+            }
+            out.push("@overlay".into());
+            out.push(w.overlay.clone());
+            let r = if w.rect[2] > 0 && w.rect[3] > 0 { w.rect } else { [0, 0, w.w as i32, w.h as i32] };
+            out.push(format!("@view {} {} {} {} {}", w.view[0], w.view[1], w.view[2], r[2], r[3]));
+            out.push(format!("@window {} {} {} {}", r[0], r[1], w.w as i32, w.h as i32));
+            out.join("\n") + "\n"
+        })
+    }
 }
 
 #[derive(Clone, Copy)]

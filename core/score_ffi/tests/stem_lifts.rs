@@ -4,7 +4,7 @@
 //! than a quarter space; a beam dragged past its notes turning their stems; a dynamic pulled down, not sideways; the
 //! bar numbers' height, the project's. (The beam's distance mirrored and back: stem_flips.rs; beams and flags dragged
 //! and deleted: edit_marks.rs.)
-mod common;
+use crate::common;
 use common::*;
 
 /// four beamed eighths, an eighth with a flag, a whole note; mf at the start

@@ -4,7 +4,7 @@
 //! back from Instrument Setup; the MIDI tab's Close all; the page's settings read again, the project's else the
 //! user's. (The menus' items, the dictionary, credits, page setup, transpositions, the lanes and the Link menu:
 //! native_menus.rs, view_dialogs.rs, banner_messages.rs, asks.rs, transposition.rs, midi_lanes.rs, lanes.rs.)
-mod common;
+use crate::common;
 use common::*;
 use score_host::Host;
 

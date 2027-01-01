@@ -7,7 +7,7 @@
 //! tab saved; a notice let go in its time, a message over a question (messages.rs). (The dialog in the view, the
 //! banner, the Setups and the radial menu as the user has them: view_dialogs.rs, banner_messages.rs, setup.rs,
 //! radial.rs.)
-mod common;
+use crate::common;
 use common::*;
 
 /// six bars of a flute's quarters, the page view

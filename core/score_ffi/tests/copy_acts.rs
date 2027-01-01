@@ -3,7 +3,7 @@
 //! its lanes), R again after it; a grand staff's lower staff alone, both staves from the upper one; one voice's notes;
 //! onto a rest; cut; in note input. A flute of quarters (bars 3 and 4 empty, a voice 2 half note in bar 2) and a piano
 //! on two staves (a half note in each hand of bar 1). (Bars and notes copied as the user sees them: edit_copy.rs.)
-mod common;
+use crate::common;
 use common::*;
 
 const COPY: i64 = 3;

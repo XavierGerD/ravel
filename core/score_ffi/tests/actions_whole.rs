@@ -3,7 +3,7 @@
 //! those markings hidden and shown in a step each; a layout action keeping the bars selected and their notes; nothing
 //! done with no score, an error for an action it doesn't know; a bar whose first note is played early keeping its
 //! markings.
-mod common;
+use crate::common;
 use common::*;
 
 fn six_bars(ccs: &[C]) -> Session {

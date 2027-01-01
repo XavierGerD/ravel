@@ -15,8 +15,7 @@ library), each by its content. While all of that is the same it isn't run again;
 so going back to an earlier state runs nothing either. Only passes are kept: what fails, skips itself, or had a
 file change while it ran is run the next time.
 
-  - Comments and layout in Python don't count, nor what an imported suite has for itself alone: a check added
-    to test_editing.py's main() runs test_editing, not the forty suites that import its Session.
+  - Comments and layout in Python don't count, nor what an imported module has for itself alone.
   - A change to the core that changes its library runs every suite that loads it: which of its functions a suite
     needs isn't followed.
   - A suite that runs other programs (test_app, test_mac_native) counts all the native sources as read.

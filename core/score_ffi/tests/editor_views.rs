@@ -2,7 +2,7 @@
 //! after another instrument's edit (core.rs); Focus on staves until its instrument is hidden, and why nothing shows
 //! (shown.rs); the ribbon's "No MIDI profile" warning (core.rs's unplayed_warning); markings selected with a box
 //! found again once one before them is gone.
-mod common;
+use crate::common;
 use common::edit::{events, raw_of};
 use common::*;
 
