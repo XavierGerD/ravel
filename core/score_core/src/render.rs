@@ -370,6 +370,8 @@ pub struct View {
     pub sp: f64,
     pub left: f64,
     pub right: f64,
+    /// a page's line: its end, its last barline's right edge (pixels), where its staff lines, ties,
+    /// slurs and lines going on to the next line stop
     pub line_right: Option<f64>,
     pub top: f64,
     pub bottom: f64,
@@ -616,6 +618,9 @@ pub fn draw_folded(prims: &[Prim], scored: Option<&Layout>, height: f64, v: &Vie
             K::Rect => {
                 let (mut x1, mut x2) = (x_(p.x), x_(p.x + p.w));
                 if let Some(ax) = p.ax { x1 = ax_(ax, p.x); x2 = ax_(ax, p.x + p.w) }
+                // (a staff line running on past the line's last barline: stopped there; what the
+                // paper after it leaves showing, on a line short of the page's width)
+                if let Some(r) = v.line_right.filter(|&r| p.h < 0.5 && p.w > 4.0 * p.h && x1 < r) { x2 = x2.min(r) }
                 let (y1, y2) = (y_(p.y), y_(p.y + p.h));
                 let (wpx, hpx) = (x2 - x1, y2 - y1);
                 if exact {
@@ -706,7 +711,8 @@ pub fn draw_folded(prims: &[Prim], scored: Option<&Layout>, height: f64, v: &Vie
 // ---- a page's line, a page ----
 
 /// where a page line's parts go (pixels at NV_K): its header (prims, width), the names' column,
-/// the content's start (names and header), the image's size, the score's origin, the line's end
+/// the content's start (names and header), the image's size, the score's origin, the line's end (its
+/// last barline's right edge) and where the paper after it starts
 struct Geo {
     sp: f64,
     header: Option<(Vec<Prim>, f64)>,
@@ -715,6 +721,7 @@ struct Geo {
     iw: f64,
     ih: f64,
     ox: f64,
+    end: f64,
     xe: f64,
 }
 fn geo(lay: &Layout, pg: &Pages, sy: &System) -> Geo {
@@ -728,8 +735,9 @@ fn geo(lay: &Layout, pg: &Pages, sy: &System) -> Geo {
     let (iw, ih) = ((pg.paper.inside().0 * k).ceil(), (lay.height * sp).ceil());
     let ox = (sy.names_w + indent + hw.unwrap_or(0.0)) * sp - sy.xa * sp;
     let end_x = lay.measures.get(sy.m2.saturating_sub(1)).map_or(sy.xb, |m| sy.xb.max(m.x + m.w));
-    let xe = (ox + end_x * sp).floor() + 8.0;
-    Geo { sp, header, nw, content, iw, ih, ox, xe }
+    let end = ox + end_x * sp;
+    let xe = end.floor() + 8.0;
+    Geo { sp, header, nw, content, iw, ih, ox, end, xe }
 }
 /// spaces a line's drawing reaches past its own box, above and below (PG.BLEED): markings take no
 /// room (layout::staff_extent), so what sticks out of the line is drawn over the room around it
@@ -742,7 +750,7 @@ impl Geo {
     /// the line's score as it's drawn (into its bleed), and its header
     fn score(&self, sy: &System, diff: bool, export: bool) -> View {
         let (lh, bleed) = self.drawn_h(sy);
-        View { x0: self.ox, y0: 0.0, sp: self.sp, left: self.content, right: self.iw, line_right: Some(self.xe.min(self.iw)), top: -bleed, bottom: lh + bleed, bars: Some((sy.m1, sy.m2)), diff: diff && !export, export }
+        View { x0: self.ox, y0: 0.0, sp: self.sp, left: self.content, right: self.iw, line_right: Some(self.end.min(self.iw)), top: -bleed, bottom: lh + bleed, bars: Some((sy.m1, sy.m2)), diff: diff && !export, export }
     }
     /// (ending where the paper over what's before the bars does, its staff lines meeting theirs)
     fn header_view(&self, export: bool) -> View {
@@ -810,7 +818,7 @@ fn line_into(rec: &mut Rec, lay: &Layout, pg: &Pages, sy: &System, diff: bool, e
 pub fn line_key(lay: &Layout, pg: &Pages, sy: &System, diff: bool) -> u64 {
     let g = geo(lay, pg, sy);
     let mut h = Key::new();
-    for v in [pg.space, lay.left, lay.height, sy.names_w, sy.xb - sy.xa, g.content, g.iw, g.ih, g.xe - g.ox] { h.f(v) }
+    for v in [pg.space, lay.left, lay.height, sy.names_w, sy.xb - sy.xa, g.content, g.iw, g.ih, g.xe - g.ox, g.end - g.ox] { h.f(v) }
     h.u(sy.m1 as u64);
     h.u(sy.m2 as u64);
     h.u(sy.full as u64 | (diff as u64) << 1);
@@ -989,5 +997,39 @@ mod tests {
             let f = Fold::from_bands(&bands, Some(&[false, true, false]), &lay);
             for y in (-80..=240).map(|n| n as f64 / 4.0) { assert!((f.unsmooth(y - f.smooth(y)) - y).abs() < 1e-8, "{y} lost") }
         }
+    }
+
+    /// a page line ending short of the page's width (its bars laid out a little narrower than the
+    /// line's room), not the score's last: its staff lines and a tie on to the next line stop at its
+    /// last barline, not under the paper a little past it (as on a line as wide as the page)
+    #[test]
+    fn a_short_line_s_staff_lines_end_at_its_barline() {
+        use crate::layout::{BarPlace, BARLINE, STAFF_LINE};
+        let rect = |x: f64, y: f64, w: f64, h: f64, bar: Option<usize>| Prim { k: K::Rect, x, y, w, h, bar, ..Prim::default() };
+        let mut prims: Vec<Prim> = (0..5).map(|l| rect(0.0, l as f64 - STAFF_LINE / 2.0, 200.0, STAFF_LINE, None)).collect();
+        prims.extend([(1, 0.0, 60.0), (2, 60.0, 140.0)].map(|(bar, x, w): (usize, f64, f64)| rect(x + w - BARLINE, 0.0, BARLINE, 4.0, Some(bar))));
+        prims.push(Prim { k: K::Tie, x1: 55.0, x2: 65.0, y: 1.5, dir: -1, ..Prim::default() });   // (bar 1's last note to bar 2's first)
+        let lay = Layout { staves: vec![StaffInfo::default()], height: 4.0, width: 200.0, prims, long: vec![0, 1, 2, 3, 4, 7], by_bar: vec![vec![5, 5], vec![6, 6]],
+                           measures: vec![BarPlace { x: 0.0, w: 60.0, ..BarPlace::default() }, BarPlace { x: 60.0, w: 140.0, ..BarPlace::default() }], ..Layout::default() };
+        let line = |m: usize, xa: f64, xb: f64| System { m1: m, m2: m, xa, xb, ..System::default() };
+        let pg = Pages { space: 1.75, systems: vec![line(1, 0.0, 60.0), line(2, 60.0, 200.0)], ..Pages::default() };
+        let drawn = super::line(&lay, &pg, &pg.systems[0], false, &MockFonts);
+        // (its black rects, its paper: x, right edge, height, in mm)
+        let (mut black, mut ink, mut paper, mut tie) = (false, Vec::new(), Vec::new(), f64::MIN);
+        for r in drawn.lines().map(|l| l.split_whitespace().collect::<Vec<_>>()) {
+            let v = |i: usize| r[i].parse::<f64>().unwrap();
+            match r[0] {
+                "C" => black = (1..4).all(|i| v(i) < 0.1),
+                "R" => if black { ink.push((v(1), v(1) + v(3), v(4))) } else { paper.push(v(1)) },
+                "G" => tie = (2..r.len()).step_by(2).map(v).fold(tie, f64::max),
+                _ => {}
+            }
+        }
+        let bar = ink.iter().filter(|r| r.2 > 5.0).map(|r| r.1).fold(f64::MIN, f64::max);
+        let cover = paper.iter().copied().filter(|&x| x > bar - 1.0).fold(f64::MAX, f64::min);
+        assert!(bar > 0.0 && bar < 180.0 && cover > bar, "its barline at {bar}, well short of the page's width; the paper after it at {cover}");
+        let ends: Vec<f64> = ink.iter().filter(|r| r.2 < 0.5).map(|r| r.1.min(cover)).collect();
+        assert!(ends.len() == 5 && ends.iter().all(|&e| (e - bar).abs() < 0.01), "its staff lines to {ends:?}, its barline's edge {bar}");
+        assert!(tie > bar - 1.0 && tie <= bar + 0.01, "its tie on to the next line to {tie}, its barline's edge {bar}");
     }
 }
