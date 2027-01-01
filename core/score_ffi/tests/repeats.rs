@@ -1,6 +1,6 @@
 //! Repeats: repeat barlines, endings, segno, coda and D.S. put from a bar's menu, drawn, clicked,
 //! deleted, undone, and followed in playback (the host's clock moved a tenth of a second a frame).
-mod common;
+use crate::common;
 use common::draw::{Kind, Op};
 use common::*;
 

@@ -3,7 +3,7 @@
 //! page and the staff, its barlines and every staff below it, moved down under them instead). Scroll view and page view;
 //! in the scroll view the second staff's bar (the first staff still makes room over the score for notes rising past its
 //! top).
-mod common;
+use crate::common;
 use common::draw::Kind;
 use common::*;
 use std::collections::{BTreeMap, BTreeSet};

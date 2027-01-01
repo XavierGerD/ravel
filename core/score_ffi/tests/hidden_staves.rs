@@ -2,7 +2,7 @@
 //! not the line's), down and up, after Fit to page too; the room by hand a hidden staff had, taken away when it's shown,
 //! and the old kind of it repaired when opened; clicks and rubber bands over them not reaching a hidden staff; a line
 //! folded up dragged up by its first shown staff; a slur's pin and a trill line's end found where they're drawn.
-mod common;
+use crate::common;
 use common::*;
 use common::place::hidden;
 

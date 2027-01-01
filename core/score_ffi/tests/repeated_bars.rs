@@ -1,7 +1,7 @@
 //! Notes and bars repeated (R) and pasted over: what's kept with them goes with them (a beam's ends, a stem's and an
 //! articulation's offsets, a slur's shape and side, lyrics, hidden markings, stems, spellings, grace notes,
 //! ornaments; a bar's width, its line break, clef changes, octave lines); pasted over, what was there before gone.
-mod common;
+use crate::common;
 use common::*;
 
 /// a project's value written as the core plans it

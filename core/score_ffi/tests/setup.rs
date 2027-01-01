@@ -1,6 +1,6 @@
 //! Instrument Setup (Score > Instrument setup) and the MIDI Setup it opens: the instruments' names, abbreviations and
 //! clefs, their MIDI profiles, a profile made, changed, renamed, deleted, its files.
-mod common;
+use crate::common;
 use common::draw::{Kind, Op};
 use common::*;
 use std::path::{Path, PathBuf};

@@ -1,6 +1,6 @@
 //! Video export's timeline (score_core/src/video.rs) for a score laid out on its pages, by the project's tempo:
 //! a segment a line, in order, timed as the project plays them, the cursor's knots where the notes are.
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::Value;

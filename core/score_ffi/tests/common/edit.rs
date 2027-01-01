@@ -16,6 +16,7 @@ pub fn in_both(test: impl Fn()) {
 }
 #[macro_export]
 macro_rules! both { ($($(#[$a:meta])* fn $name:ident() $body:block)*) => { $($(#[$a])* #[test] fn $name() { common::edit::in_both(|| $body) })* } }
+pub use both;
 
 /// a session to edit in: its instruments on the Sample profile, but those with one of their own
 pub fn edit(mut p: Project) -> Session {

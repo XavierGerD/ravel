@@ -2,7 +2,7 @@
 //! fingering, a breath mark, a pedal, an arpeggio) never moves a staff, a line or a page, whichever staff it's on; a
 //! marking's default distance from its notes; and what sticks out of a line (a tempo mark over it, a pedal under its
 //! last staff) is drawn past the line's box, inside its clip, not cut off.
-mod common;
+use crate::common;
 use common::*;
 
 const BAR: i64 = 9 * 4 * Q;                  // (bar 10's start: the markings' place)

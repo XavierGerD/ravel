@@ -1,7 +1,7 @@
 //! The little Lua left of the Score Editor: its action (Score Editor.lua), which only calls the extension, and the
 //! block in REAPER's __startup.lua, which only registers that action. What the extension does as REAPER starts
 //! (ScoreCore_Startup, app.rs): the toolbar button put back, the editor opened, unless the View tab has them off.
-mod common;
+use crate::common;
 use common::*;
 use std::path::Path;
 

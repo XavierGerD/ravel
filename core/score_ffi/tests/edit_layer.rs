@@ -1,5 +1,5 @@
 //! What's written and what plays: the MIDI changed elsewhere, spellings, slurs and legato, ties.
-mod common;
+use crate::common;
 use common::draw::{Kind, Op};
 use common::edit::*;
 use common::*;

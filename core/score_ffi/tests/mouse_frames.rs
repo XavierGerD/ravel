@@ -1,7 +1,7 @@
 //! The mouse at a frame, done whole by the core (mouse_acts.rs): a note dragged, one step; the wheel, and over a dialog;
 //! the ribbon's tab clicked and right-clicked; a release and a right press in one frame; the radial menu as the window
 //! loses the focus; the scrollbars dragged and pressed.
-mod common;
+use crate::common;
 use common::*;
 
 fn session() -> Session {

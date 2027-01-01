@@ -1,6 +1,6 @@
 //! Notes and their markings edited in the score, and the MIDI that makes: slurs, dynamics, hairpins, articulations,
 //! pedal, intervals, rests, clef changes, a keyboard's two hands.
-mod common;
+use crate::common;
 use common::draw::{glyph, Kind, Op};
 use common::edit::*;
 use common::*;

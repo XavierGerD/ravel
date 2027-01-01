@@ -2,7 +2,7 @@
 //! (docked or floating, from the saved state), its size and scale taken on each frame, docked and floated, its close
 //! the editor's end, which saves its state; everything drawn in it by the view; its mouse, its keys, its menus, the
 //! dialogs and the clipboard; not made: said, the editor over.
-mod common;
+use crate::common;
 use common::*;
 
 fn long() -> Project { flute(48.0, &(1..=96).map(|i| n((i - 1) * Q, i * Q, 60 + ((i * 5) % 12) as i32)).collect::<Vec<_>>()).setting("page", "1") }

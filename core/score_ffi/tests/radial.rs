@@ -3,7 +3,7 @@
 //! (Shift first), as the button and the modifiers are let go together; closed with nothing done by Escape, by a let go
 //! in its middle or without moving, by the window or the score changing under it; the groups each page has; the
 //! regular menu instead, by the View menu.
-mod common;
+use crate::common;
 use common::*;
 
 fn session_with(p: Project, pages: bool) -> Session {

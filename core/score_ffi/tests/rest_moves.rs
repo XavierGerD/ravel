@@ -1,7 +1,7 @@
 //! Rests moved up or down by hand: dragged from line to space to line, Up and Down on the one selected, a bar's rest
 //! too; whole and half rests off the staff on their ledger lines; kept with the staff by tick and voice, one undo step,
 //! and gone with the rest when it's deleted.
-mod common;
+use crate::common;
 use common::draw::{glyph, Kind, Op};
 use common::edit::*;
 use common::*;

@@ -1,6 +1,6 @@
 //! Unmeasured bars: the bars selected made one without a time signature, their notes, the bars after and
 //! what's kept by bar where they were; and measured again.
-mod common;
+use crate::common;
 use common::*;
 
 /// an act, the notice cleared before it: the undo steps it made

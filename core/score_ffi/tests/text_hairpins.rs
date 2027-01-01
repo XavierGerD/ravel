@@ -4,7 +4,7 @@
 //! note menu, switched from the hairpin's right-click menu; a hairpin made again as a wedge, or deleted, is no longer
 //! text; copied with its notes. Its playback: one linear ramp on to the next dynamic, the notes' velocities along it; a
 //! marking there that doesn't go its way a slip, one level on by the last note before it.
-mod common;
+use crate::common;
 use common::edit::{edit, COPY, CTRL_E, PASTE};
 use common::*;
 

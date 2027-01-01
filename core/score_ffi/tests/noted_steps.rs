@@ -1,7 +1,7 @@
 //! An accent flipped (X) on a chord a note's held into; a custom marking that plays a dynamic, an instrument renamed, a
 //! syllable typed, a tempo in dotted quarters: one undo step each; an export over a file already there asked first, a
 //! name with a dot kept; the editor closed while its bars play alone: the solo undone.
-mod common;
+use crate::common;
 use common::*;
 
 fn session(notes: &[N]) -> Session {

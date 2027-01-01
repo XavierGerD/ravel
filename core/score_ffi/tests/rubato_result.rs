@@ -1,6 +1,6 @@
 //! A recorded rubato's result: made closer to the playing or smoother from its banner, its tempo's curve
 //! drawn over the bars, the notes given the recording's fine timing and velocities, the score as written.
-mod common;
+use crate::common;
 use common::*;
 
 const PITCHES: [i32; 8] = [72, 74, 76, 77, 79, 81, 83, 84];

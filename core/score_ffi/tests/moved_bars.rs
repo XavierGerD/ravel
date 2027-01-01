@@ -1,7 +1,7 @@
 //! Bars added or removed outside the editor: the repeats, the keys and the breaks move with the music, and what's kept
 //! by time (clefs, 8va lines, lyrics, slurs, markings moved or hidden, tempo texts), with no undo step of the editor's;
 //! undone and redone in the host, back and forth. And the editor's own bar put in.
-mod common;
+use crate::common;
 use common::*;
 
 /// eight bars of two seconds, an item each four bars, a whole note a bar; an oboe with the last four; a repeat over bars

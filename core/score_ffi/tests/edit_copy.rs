@@ -1,5 +1,5 @@
 //! Bars and notes copied, cut, pasted and repeated; the instruments focused on; notes put on the other staff.
-mod common;
+use crate::common;
 use common::edit::*;
 use common::*;
 

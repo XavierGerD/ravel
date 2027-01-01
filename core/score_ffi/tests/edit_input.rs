@@ -1,7 +1,7 @@
 //! Notes put in by note input, without the window's mouse (core/score_core/src/input_acts.rs): a typed note over what
 //! was there, one of voice 2 added, a grace note, a rest, a note far from any item. And lengths and ties across items
 //! (value_acts.rs): a tie into the next item, a value running into it.
-mod common;
+use crate::common;
 use common::*;
 
 /// a track's items and their notes ("pos+len[ unlooped] start-end:pitch[v2][*]"), the undo steps since, its grace notes

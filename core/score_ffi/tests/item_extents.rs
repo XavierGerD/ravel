@@ -2,7 +2,7 @@
 //! a tempo change where the time map gives a hair under the beat (7.99999999999937 for 8), and an item made longer
 //! from there began its MIDI a tick earlier, its notes on the first tick out of the score. R on the item's bar, a paste
 //! into the bar after it, a note written after it: each makes the item longer, its MIDI where it was.
-mod common;
+use crate::common;
 use common::edit::*;
 use common::*;
 

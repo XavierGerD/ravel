@@ -4,7 +4,7 @@
 //! is said in the dialog itself, kept open to fix (the time signature's, the tempo's and the rit.'s: tempo_edits.rs);
 //! the exports' in a toast; a question's yes (Enter) and Cancel (Esc), clicked or typed (a MIDI profile deleted:
 //! asks.rs, setup.rs), in a card in the middle; a toast over Instrument Setup, clicked there, not what's under it.
-mod common;
+use crate::common;
 use common::draw::Op;
 use common::*;
 

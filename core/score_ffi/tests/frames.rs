@@ -2,7 +2,7 @@
 //! changed and no more; a note dragged laid out where it goes, nothing read till it's let go; every instrument hidden, or
 //! a score that can't be read: said in its place; a pinch with a dialog open; playing with bars selected, then paused;
 //! the layout's own step undone in REAPER.
-mod common;
+use crate::common;
 use common::*;
 use score_host::Host;
 

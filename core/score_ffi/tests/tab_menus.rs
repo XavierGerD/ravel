@@ -1,7 +1,7 @@
 //! The toolbar's four menus (View, Score, Layout, Filter) and the ribbon's buttons (tab_menus.rs): each menu's text on a
 //! score, what's checked and greyed out as things change, an item picked, a button pressed or right-clicked, its own
 //! menu under it, the » list of a narrow window; what's REAPER's (its console, a dialog) asked of it.
-mod common;
+use crate::common;
 use common::edit::{scale, CTRL_A};
 use common::*;
 

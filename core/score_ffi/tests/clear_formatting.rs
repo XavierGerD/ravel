@@ -2,7 +2,7 @@
 //! menu): the breaks after them (line, page, Make into system's bars kept on a line, Make into page's kept on a page),
 //! the room by hand on the lines holding them (Fit to page, Even layout, drags) and their widths by hand; the rest of
 //! the score's kept.
-mod common;
+use crate::common;
 use common::*;
 use std::collections::BTreeSet;
 

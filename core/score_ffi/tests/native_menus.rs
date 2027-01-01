@@ -1,7 +1,7 @@
 //! The editor's popup menus, shown by its extension (ScoreView_ShowMenu): one of each kind (a slur's, a marking's, the
 //! dynamics menu, the custom markings' two, the note's, the bar menu, the ribbon's drop-down), each shown once, as it
 //! begins, its answer done.
-mod common;
+use crate::common;
 use common::edit::{scale, CTRL_E};
 use common::*;
 

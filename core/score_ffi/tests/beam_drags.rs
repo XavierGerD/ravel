@@ -2,7 +2,7 @@
 //! layout still, one undo step, the stems written; a beam across a piano's staves and its ends following the mouse on
 //! lines folded closer or further apart; beams and flags whose notes all cross picked where they're drawn, their ends
 //! dragged, kept with the staff that owns them.
-mod common;
+use crate::common;
 use common::*;
 
 /// a flute's four 16ths

@@ -2,7 +2,7 @@
 //! by hand too), a quarter's stem as long either side, across a piano's staves on lines folded either way; stems
 //! written earlier on chords not selected not defeating a beam's flip, none vanishing; a tied note's pieces in chords
 //! of other directions keeping their stems.
-mod common;
+use crate::common;
 use common::*;
 
 fn x(s: &Session) { s.keys(&['x' as i64]) }

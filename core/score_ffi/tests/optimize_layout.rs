@@ -2,7 +2,7 @@
 //! foot (a grand staff, or a piano's hands on two tracks, one block, its own spacing kept; one-line percussion by its
 //! line; a line's top under staves hidden kept), a page too full squeezed by each gap's share; the lines spread down a
 //! page, or a page's lone line's staves spread to its foot; again: nothing to do, said so.
-mod common;
+use crate::common;
 use common::*;
 use std::collections::BTreeMap;
 

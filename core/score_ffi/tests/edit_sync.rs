@@ -3,7 +3,7 @@
 //! differences (red, with a bar where the note really plays), synced with Push to MIDI / Pull from MIDI. Everything
 //! else of the MIDI is the score's at once: a note deleted, added, transposed or moved far there. Then Humanize, a
 //! track split by articulation, pooled copies, items split and glued in REAPER, and what's read again of a take.
-mod common;
+use crate::common;
 use common::draw::{Kind, Op};
 use file_host::FileHost;
 use common::edit::*;

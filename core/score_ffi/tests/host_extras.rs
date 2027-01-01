@@ -1,6 +1,6 @@
 //! What the editor reads of REAPER's that FileHost hasn't (common/daw.rs): the items selected in REAPER, a track's
 //! effects and its instrument, and the MIDI each frame reads. Bars put in through the host's own time put in.
-mod common;
+use crate::common;
 use common::edit::*;
 use common::*;
 

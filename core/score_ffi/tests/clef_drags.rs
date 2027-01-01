@@ -1,7 +1,7 @@
 //! A clef change dragged onto another note: moved there, as one step; while it's held, the staff's clef and the pitches
 //! it reads shown moved, nothing written yet. Its bar selected and deleted: the clef change with it, in that step; an
 //! empty bar's too, the next bar's kept.
-mod common;
+use crate::common;
 use common::*;
 
 /// eight quarters up a scale, bass clef from the second

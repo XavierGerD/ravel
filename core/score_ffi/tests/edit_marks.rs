@@ -1,5 +1,5 @@
 //! Markings written from the palette and the menus, dragged, flipped and deleted.
-mod common;
+use crate::common;
 use common::draw::{glyph, Kind};
 use common::edit::*;
 use common::*;

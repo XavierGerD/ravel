@@ -1,5 +1,5 @@
 //! Slurs clicked, reshaped, flipped, and what they do to how the notes play; the key; a rest deleted; bars made wider, put in.
-mod common;
+use crate::common;
 use common::draw::{colour, glyph, Kind, Op};
 use common::edit::*;
 use common::*;

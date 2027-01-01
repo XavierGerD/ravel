@@ -2,7 +2,7 @@
 //! on beats or between them, gradual changes, time signatures), two tracks of items; on each, random edits one after
 //! another (a rit. or accel. and a bar's tempo typed in their dialogs, a tempo, a fermata, rubato, a time signature, a
 //! tempo marking deleted), on a bar, the bars or the notes selected. Then what a dialog refuses, and says.
-mod common;
+use crate::common;
 use common::*;
 use std::collections::BTreeMap;
 

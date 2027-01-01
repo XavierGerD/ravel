@@ -1,7 +1,7 @@
 //! The editor's undo (core/score_core/src/undo.rs): an edit's writes made by the core itself kept by its step, nested
 //! steps one, and the layout's settings (history.rs: mirrored on the master track, copied back after an undo or
 //! redo) undone and redone as random histories had them.
-mod common;
+use crate::common;
 use common::*;
 
 /// a flute's six bars of quarters

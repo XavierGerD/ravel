@@ -4,7 +4,7 @@
 //! focuses one; Ctrl+C, X and V (Ctrl+Insert, Shift+Delete, Shift+Insert) through the clipboard. The time signature's,
 //! the tempo's, Page setup's; the custom markings', a written marking's, a rit.'s, the credits', Go to bar's;
 //! Instrument Setup's and MIDI Setup's, over the setup; a press closing one held: nothing under it gets it.
-mod common;
+use crate::common;
 use common::*;
 
 fn session_with(p: Project) -> Session { let s = Session::new(p.size(900.0, 700.0)); s.idle(3); s.win(|w| { w.by_hand = true; w.input = None }); s }
