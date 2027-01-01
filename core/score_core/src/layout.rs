@@ -1986,7 +1986,8 @@ fn draw_bars(d: &mut Draw, staves: &mut [Staff], si: usize, m1: usize, m2: usize
             } else if ev.whole_rest {
                 let (g, voice, (start, end)) = ("restWhole", ev.voice.unwrap_or(1), (m.start, m.start + m.len));
                 let (rw, gg) = (width(g), glyph(g));
-                let cx = if !ml.slices.is_empty() { ml.x + ml.w / 2.0 } else { ml.first_x + 3.5 };
+                // (a bar of rests: 3.5 spaces in, or in the middle of one made narrower, its barline dragged)
+                let cx = if !ml.slices.is_empty() { ml.x + ml.w / 2.0 } else { (ml.first_x + 3.5).min((ml.first_x + ml.x + ml.w - 0.4) / 2.0) };
                 let (sx, rp) = (cx - rw / 2.0, rest_pos(ev, g) + rest_moved(&staves[si].mark_dy, start, voice));
                 let ry = staff_y(top, rp);
                 d.add(glyph_p(g, sx, ry));

@@ -88,6 +88,14 @@ pub struct PageIn {
     pub full_w: f64,
     #[serde(default)]
     pub short_w: f64,
+    /// the room barlines dragged moved (barline_drag.rs), in spaces: a bar's width on its line more than its line
+    /// gives it (by bar, 1-based), the room before a line starting at a bar, after one ending at a bar
+    #[serde(default)]
+    pub bar_room: HashMap<usize, f64>,
+    #[serde(default)]
+    pub line_before: HashMap<usize, f64>,
+    #[serde(default)]
+    pub line_after: HashMap<usize, f64>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -155,6 +163,10 @@ pub struct System {
     pub xa: f64,
     pub xb: f64,
     pub header_w: Option<f64>,
+    /// the room by hand before the line (its first barline dragged: in names_w too, which is all that's before
+    /// its staves) and after it (its last barline dragged), in spaces
+    pub before: f64,
+    pub after: f64,
 }
 impl System {
     /// how far down the line a point laid out so far down is (its bands folded), and back
@@ -197,13 +209,23 @@ fn break_systems(lay: &Layout, line_w: f64, header_w: &dyn Fn(usize) -> f64, nam
 }
 
 /// each bar's extra width that fills its line out (by bar, 1-based); a short last line left so; a
-/// line of bars kept together too wide for it: less (a bar too wide alone left so)
-fn fill(lay: &Layout, systems: &[System]) -> HashMap<usize, f64> {
+/// line of bars kept together too wide for it: less (a bar too wide alone left so). Then the room barlines
+/// dragged moved (room: by bar, 1-based), the line's own before and after it: on a line filled out, a bar's room
+/// comes out of the others' (the rooms, those before and after the line too, coming to nothing: a barline dragged
+/// moves that barline only); what they come to beyond that (bars moved to another line) out of every bar's alike.
+/// On one left short, only what would take it past its room
+fn fill(lay: &Layout, systems: &[System], room: &HashMap<usize, f64>) -> HashMap<usize, f64> {
     let mut extra = HashMap::new();
     for (k, s) in systems.iter().enumerate() {
         let slack = s.room - s.w;
-        if s.w > 0.0 && (slack > 0.0 && (k + 1 < systems.len() || s.w >= FILL_LAST * s.room) || slack < 0.0 && s.m2 > s.m1) {
-            for mi in s.m1..=s.m2 { extra.insert(mi, slack * lay.measures[mi - 1].w / s.w); }
+        let filled = s.w > 0.0 && (slack > 0.0 && (k + 1 < systems.len() || s.w >= FILL_LAST * s.room) || slack < 0.0 && s.m2 > s.m1);
+        let by = |mi: usize| room.get(&mi).copied().filter(|r| r.is_finite()).unwrap_or(0.0);
+        let rest = (s.m1..=s.m2).map(by).sum::<f64>() + s.before + s.after;
+        let over = if filled { rest } else if rest > slack.max(0.0) { rest - slack.max(0.0) } else { 0.0 };
+        for mi in s.m1..=s.m2 {
+            let share = if s.w > 0.0 { lay.measures[mi - 1].w / s.w } else { 0.0 };
+            let e = if filled { slack * share } else { 0.0 } + by(mi) - over * share;
+            if filled || e != 0.0 { extra.insert(mi, e); }
         }
     }
     extra
@@ -476,7 +498,13 @@ pub fn pages(staves: &mut [Staff], measures: &[Measure], opts: &Opts, pin: &Page
         if n == used { break }
         first_page = n;
     }
-    let bar_extra = fill(&first, &systems);
+    // (the room by hand before and after each line: the lines as they'd be without it, then drawn in it)
+    for sy in systems.iter_mut() {
+        let room = |m: &HashMap<usize, f64>, mi: usize| m.get(&mi).copied().filter(|r| r.is_finite()).unwrap_or(0.0).max(0.0);
+        (sy.before, sy.after) = (room(&pin.line_before, sy.m1), room(&pin.line_after, sy.m2));
+        sy.names_w += sy.before;
+    }
+    let bar_extra = fill(&first, &systems, &pin.bar_room);
     let segments: Vec<(usize, usize)> = systems.iter().map(|s| (s.m1, s.m2)).collect();
     let mut hidden_bars = HashMap::new();         // the staves each line hides, by bar (its barlines: the shown ones')
     for sy in &systems {

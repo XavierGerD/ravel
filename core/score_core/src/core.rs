@@ -14,7 +14,8 @@ use crate::pages::{self, PageIn, Pages};
 use crate::util::lua_sort;
 
 /// something being dragged, laid out where it goes (the editor's, press_view.rs's press_live): a
-/// bar's width ("bar": the bar starting at tick, stretched by f), a trill line's end ("trill": the
+/// bar's width ("bar": the bar starting at tick, stretched by f), a barline on the pages ("barline", "line_start",
+/// "line_end": barline_drag.rs's, of the bar starting at tick, f spaces right), a trill line's end ("trill": the
 /// staff's trill at tick, to e), a marking on another note ("mark": from `from` to tick), the room
 /// before a column of notes ("space": the column at tick, f spaces by hand)
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -307,7 +308,7 @@ impl Core {
         }
         let mut lopts = self.lopts.clone();
         if let Some(g) = drag {
-            if g.kind != "bar" && g.kind != "space" {
+            if g.kind != "bar" && g.kind != "space" && crate::barline_drag::Side::of_drag_kind(&g.kind).is_none() {
                 if let Some(i) = g.staff.map(|s| s - 1).filter(|&i| i < staves.len()) {
                     self.undrag = Some((i, staves[i].clone()));
                     self.next_staff += 1;                 // (the dragged copy: a staff of its own)
@@ -319,7 +320,12 @@ impl Core {
         out.model_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let t1 = std::time::Instant::now();
         self.ids = (0..staves.len()).map(|i| self.staff_id(i, &staves)).collect();
-        let page = self.page.as_ref().map(|p| self.page_in(p, &staves));
+        let mut page = self.page.as_ref().map(|p| self.page_in(p, &staves));
+        // (a barline dragged on the pages: the rooms it moves, where it is)
+        if let (Some(pin), Some(g)) = (page.as_mut(), drag) {
+            let starts: Vec<i64> = self.measures.iter().map(|m| m.start).collect();
+            if let (Some(t), Some(f)) = (g.tick, g.f) { crate::barline_drag::dragged(pin, &starts, &g.kind, t, f) }
+        }
         let mut prev = std::mem::take(&mut self.layout);   // (its parts taken again where they can be)
         match &page {
             Some(pin) => {

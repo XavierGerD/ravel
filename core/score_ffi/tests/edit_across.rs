@@ -1,4 +1,5 @@
-//! Notes, slurs and beams across a piano's staves, on lines with more or less room; bar numbers; how close a line dragged may come.
+//! Notes, slurs and beams across a piano's staves, on lines with more or less room; bar numbers; how close a line dragged may come;
+//! a bar selected on both staves from between them.
 use crate::common;
 use common::draw::{Kind, Op, Sent};
 use common::edit::*;
@@ -247,4 +248,53 @@ fn a_line_dragged_far_up() {
     let to = now();
     assert!((-1e-6..0.05).contains(&to.1), "stopped where their notes meet: {was:?} {to:?}");
     assert!(to.0 < to.2, "closer than their boxes: {to:?}");
+}
+
+/// a click between a piano's two staves selects the bar on both, as one grand staff (one track) and as a folder's
+/// two hands; on a staff, that staff's bar only; Shift+click between them, the passage on both up to that bar
+#[test]
+fn a_bar_selected_between_the_staves() {
+    let _one = alone();
+    let quarters = |p: i32| -> Vec<N> { (0..12).map(|i| n(i * Q, (i + 1) * Q, p)).collect() };
+    let bar = |b: i64| -> Vec<i64> { (4 * (b - 1)..4 * b).map(|i| i * Q).collect() };
+    let one = project(vec![track("Piano", vec![item(0.0, 6.0, &[quarters(72), quarters(43)].concat())])]);
+    let two = piano(item(0.0, 6.0, &quarters(72)), &quarters(43));
+    for (name, p, rh, lh) in [("a grand staff", one, 0, 0), ("two hands", two, 1, 2)] {
+        let s = Session::new(p.setting("page", "1"));
+        s.idle(2);
+        let (t1, t2) = { let l = s.layout(); (num(&l["staves"][0]["top"]), num(&l["staves"][1]["top"])) };
+        assert!(t2 - t1 > 5.0, "{name}: two staves, room between them: {t1} {t2}");
+        let gap = (t2 - t1 - 4.0) / 2.0 + 4.0;          // (below the upper staff's top line)
+        let both = |b: i64| if rh == lh { let mut v = [bar(b), bar(b)].concat(); v.sort(); (v, vec![]) } else { (bar(b), bar(b)) };
+        let sel = |s: &Session| if rh == lh { (s.selected(rh), vec![]) } else { (s.selected(rh), s.selected(lh)) };
+        s.click(s.bar_point_at(2, 0.5, 1, gap));
+        assert_eq!(sel(&s), both(2), "{name}: bar 2 on both staves");
+        s.click(s.bar_point_at(2, 0.5, 1, 2.0));
+        assert_eq!(sel(&s), (bar(2), vec![]), "{name}: on the upper staff, its bar only");
+        s.click(s.bar_point_at(1, 0.5, 1, gap));
+        s.click_with(s.bar_point_at(3, 0.5, 1, gap), LMB | SHIFT);
+        let (a, b) = both(1);
+        let (c, d) = both(2);
+        let (e, f) = both(3);
+        let mut all = [a, c, e].concat(); all.sort();
+        let mut low = [b, d, f].concat(); low.sort();
+        assert_eq!(sel(&s), (all, low), "{name}: Shift+click between them, bars 1 to 3 on both");
+    }
+}
+
+/// a click past a line's last barline, on a staff or between a grand staff's: nothing, not the next line's first bar
+#[test]
+fn nothing_selected_past_a_line_s_end() {
+    let _one = alone();
+    let quarters = |p: i32| -> Vec<N> { (0..64).map(|i| n(i * Q, (i + 1) * Q, p)).collect() };
+    let s = Session::new(project(vec![track("Piano", vec![item(0.0, 32.0, &[quarters(72), quarters(43)].concat())])]).setting("page", "1"));
+    s.idle(3);
+    let last = num(&s.pages()["systems"][0]["m2"]) as usize;
+    let (t1, t2) = { let l = s.layout(); (num(&l["staves"][0]["top"]), num(&l["staves"][1]["top"])) };
+    for dy in [2.0, (t2 - t1 + 4.0) / 2.0] {
+        let (x, y) = s.bar_point_at(last, 0.999, 1, dy);       // (its end: where the next line's first bar starts across)
+        s.act("deselect", json!({}));
+        s.click((x + 0.6 * s.space(), y));                  // (past the barline's reach, in the margin)
+        assert!(s.selected(0).is_empty() && s.st()["sel_barline"].is_null(), "{dy} under the top line, just past bar {last}: nothing selected: {:?}", s.selected(0));
+    }
 }

@@ -265,8 +265,20 @@ impl Act<'_> {
         Ok(())
     }
 
-    /// a barline let go after it was dragged: its bar's width as it was laid out (press_view.rs)
+    /// a barline let go after it was dragged: on the pages, the rooms it moved (room: spaces right; side:
+    /// barline_drag.rs's), else its bar's width as it was laid out (by: press_view.rs)
     fn barline(&mut self, op: &Value) -> Result<bool, String> {
+        if let Some(by) = op.get("room").and_then(Value::as_f64).filter(|b| b.is_finite()) {
+            let side = text(op, "side").and_then(crate::barline_drag::Side::of_name).ok_or("act: no side")?;
+            let Some(m) = usize::try_from(need(op, "bar")?).ok().filter(|&m| self.shown && m < self.lay.mticks.len()) else { return Ok(false) };
+            if by == 0.0 { return Ok(false) }
+            let starts: Vec<i64> = self.lay.mticks.iter().map(|t| t.0).collect();
+            self.undo.begin(self.h);
+            self.write(&crate::barline_drag::writes(self.h, &starts, side, m, by));
+            let flags = ITEMS | self.undo.touched();
+            self.undo.end(self.h, self.live, "Score Editor: move barline", flags);
+            return Ok(true);
+        }
         let (bar, by) = (need(op, "bar")?, op.get("by").and_then(Value::as_f64).ok_or("act: no by")?);
         let there = self.shown && usize::try_from(bar).ok()
             .is_some_and(|b| b < self.lay.mticks.len() && self.lay.measures.get(b).is_some_and(|m| m.w > 0.5));

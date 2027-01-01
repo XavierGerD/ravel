@@ -217,6 +217,31 @@ pub fn note_space_text(list: &[(i64, f64)]) -> Vec<u8> {
     let parts: Vec<String> = list.iter().map(|(t, s)| format!("{}:{}", c_g(*t as f64 / TPQ as f64, 10), c_g(*s, 4))).collect();
     parts.join(";").into_bytes()
 }
+/// the room a barline dragged on the pages moves (barline_drag.rs), each by the tick a bar starts at, in spaces, as
+/// note_space has it ("quarters:spaces;..."): a bar's width on its line more (or less) than its line gives it
+/// (BAR_ROOM), the room before a line starting at that bar (LINE_BEFORE), after one ending at that bar (LINE_AFTER)
+pub const BAR_ROOM: &str = "bar_room";
+pub const LINE_BEFORE: &str = "line_before";
+pub const LINE_AFTER: &str = "line_after";
+/// one of those, by tick
+pub fn room(h: &dyn Host, key: &str) -> Vec<(i64, f64)> { note_space_of(&get(h, key)) }
+/// one of those with `by` spaces more at each of these ticks (what comes to nothing left out)
+pub fn add_room(h: &dyn Host, key: &str, by: &[(i64, f64)]) -> Writes {
+    let mut list = room(h, key);
+    for &(tick, s) in by {
+        match list.iter_mut().find(|e| e.0 == tick) { Some(e) => e.1 += s, None => list.push((tick, s)) }
+    }
+    vec![(key.into(), note_space_text(&list))]
+}
+/// those of the bars starting at these ticks let go
+pub fn clear_room(h: &dyn Host, ticks: &[i64]) -> Writes {
+    [BAR_ROOM, LINE_BEFORE, LINE_AFTER].into_iter().filter_map(|k| {
+        let list = room(h, k);
+        let kept: Vec<(i64, f64)> = list.iter().copied().filter(|e| !ticks.contains(&e.0)).collect();
+        (kept.len() != list.len()).then(|| (k.into(), note_space_text(&kept)))
+    }).collect()
+}
+
 /// the room before the notes at tick set (none: as the score spaces them)
 pub fn set_note_space(h: &dyn Host, tick: i64, spaces: Option<f64>) -> Writes {
     let mut list: Vec<(i64, f64)> = note_space(h).into_iter().filter(|e| e.0 != tick).collect();

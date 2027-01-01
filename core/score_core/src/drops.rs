@@ -146,7 +146,11 @@ impl Edits<'_> {
     /// a barline's bar as wide as it was laid out
     fn drop_barline(&mut self, p: &Press) -> Result<bool, String> {
         let (Some(bar), Some(f)) = (p.bar, p.f) else { return Ok(false) };
-        self.guarded(|d| d.desk.act().run(&json!({ "act": "barline", "bar": bar, "by": f })).map(|_| ()))?;
+        let op = match p.room {
+            Some((side, ..)) => json!({ "act": "barline", "bar": bar, "room": f, "side": side.name() }),
+            None => json!({ "act": "barline", "bar": bar, "by": f }),
+        };
+        self.guarded(|d| d.desk.act().run(&op).map(|_| ()))?;
         Ok(true)
     }
 
@@ -313,8 +317,9 @@ pub fn release(desk: &mut dyn Desk, frame: &Value) -> Result<V, String> {
     let (mut r, p, held) = {
         let a = desk.act();
         // (the staff it's let go on, and where)
-        if let Some(at) = Under::of(a.h, a.ed, a.lay, a.staves, a.pages, &frame)?.map(|u| u.place()) {
-            (frame["x"], frame["y"], frame["staff"]) = (json!(at.x), json!(at.y), json!(at.staff));
+        if let Some(u) = Under::of(a.h, a.ed, a.lay, a.staves, a.pages, &frame)? {
+            let at = u.place();
+            (frame["x"], frame["y"], frame["staff"], frame["line"]) = (json!(at.x), json!(at.y), json!(at.staff), json!(u.line_bars()));
         }
         let frame = &frame;
         let (p, held) = (a.ed.press.clone(), a.ed.held.clone());

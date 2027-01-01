@@ -108,12 +108,12 @@ fn repeats() {
     let b = bx(&s, &g[&key("ending", 2)]);
     s.click((b[0] + 6.0, b[1] + 0.6 * (b[3] - b[1])));
     assert_eq!(sel(&s), "repeat 1st ending", "an ending clicked under its line");
-    // (its thick line, on a staff: the barline there is taken too, dragged for the bar's width as before)
+    // (its thick line, on a staff: the barline there is taken too, dragged as the others are)
     let xe = bx(&s, &g[&key("end", 2)])[2] - 0.1 * s.space();
     let at = (xe, top + 8.0);
     s.click(at);
     assert_eq!((sel(&s), s.st()["sel_barline"]["m"].as_i64()), ("repeat repeat end".into(), Some(2)), "a repeat's thick line clicked: the sign and the barline");
-    assert!(steps(&s, || s.drag(at, (at.0 + 40.0, at.1))) == ["bar width"] && kept(&s) == order, "...dragged: the bar's width");
+    assert!(steps(&s, || s.drag(at, (at.0 + 40.0, at.1))) == ["move barline"] && kept(&s) == order, "...dragged: moved");
     s.keys(&[26]);
     s.idle(2);
     let c = s.mark_center(&signs(&s)[&key("jump", 4)]);
