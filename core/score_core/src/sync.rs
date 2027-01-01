@@ -1,7 +1,8 @@
 //! Each take's written layer kept in step with what of the MIDI is the score's (source.lua's
 //! S.sync_layers, ported). A take the editor sees for the first time
 //! gets one from its MIDI (as the score reads it now), or what the track's other takes wrote for
-//! its notes (an item split off, or glued: see `adopt`); afterwards a note deleted in the MIDI
+//! its notes (an item glued from others, or split off another with that one's data copied in that
+//! one's ppq: see `adopt`, `KEEP_GONE`); afterwards a note deleted in the MIDI
 //! leaves it, one added there (or moved further than a 32nd) joins it as it is, a pitch changed
 //! there is its pitch; the performance (exact length, small shifts, velocity, mute) stays as
 //! written. Not while a take is recorded or open in the MIDI editor (it catches up after: a note
@@ -17,19 +18,41 @@ use crate::notes::{self, Rec};
 
 /// what a take keeps for the score (its written layer, spellings, staccato lengths, cross-staff
 /// marks) and where its ppq are in the project (q0: the QN of ppq 0, ppqn: ppq per QN), to find
-/// them in another take
+/// them in another take; and which take it is (its lasting id: REAPER gives a take made as others
+/// go, a glue's, the pointer of one of them); `more`: the rest it keeps by place, as `MORE` lists it
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Snap { pub q0: f64, pub ppqn: f64, pub layer: String, pub spell: String, pub written: String, pub cross: String }
+pub struct Snap { pub q0: f64, pub ppqn: f64, pub layer: String, pub spell: String, pub written: String, pub cross: String, pub id: String,
+                  pub more: Vec<String> }
 
 const SPELL_KEY: &str = "ScoreEditor.spell";
 const CROSS_KEY: &str = "ScoreEditor.cross";
 const ORN_NOTES_KEY: &str = "ScoreEditor.ornnotes";
 
+/// where an entry of one of `MORE`'s keys has its place (ppq)
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    /// tokens "ppq..." for a note, where it starts
+    Note,
+    /// a note's ornament, "ppq:kind:a:b[:end]": a trill line's end a place too
+    Ornament,
+    /// a marking repeated, "cc:ppq"
+    Repeat,
+    /// a custom marking, "ppq|pitch|effect|label[|class]", ';' between them
+    Mark,
+}
+/// the rest of what a take keeps by place, adopted as its written notes are: grace notes, looks (notehead, stem,
+/// beam...), ornaments, the notes an ornament or a keyswitch plays, the velocities Humanize gave, voices, markings
+/// repeated, custom markings. (The notation lanes keep their own copy, on the track: `crate::lanes::adopt`.)
+const MORE: [(&str, Form); 9] = [("ScoreEditor.grace", Form::Note), ("ScoreEditor.notation", Form::Note), ("ScoreEditor.ornament", Form::Ornament),
+    (ORN_NOTES_KEY, Form::Note), ("ScoreEditor.ksnotes", Form::Note), ("ScoreEditor.human", Form::Note), ("ScoreEditor.voice", Form::Note),
+    ("ScoreEditor.mark_repeats", Form::Repeat), ("ScoreEditor.custom_marks", Form::Mark)];
+
 fn snapshot(h: &dyn Host, clip: Clip) -> Snap {
     let q0 = h.clip_qn(clip, 0.0).unwrap_or(0.0);
     let ppqn = h.clip_ppq(clip, q0 + 1.0).unwrap_or(960.0);
     let g = |k: &str| h.clip_get(clip, k).unwrap_or_default();
-    Snap { q0, ppqn, layer: g(notes::LAYER_KEY), spell: g(SPELL_KEY), written: g(notes::WRITTEN_KEY), cross: g(CROSS_KEY) }
+    Snap { q0, ppqn, layer: g(notes::LAYER_KEY), spell: g(SPELL_KEY), written: g(notes::WRITTEN_KEY), cross: g(CROSS_KEY), id: h.clip_id(clip).unwrap_or_default(),
+           more: MORE.iter().map(|(k, _)| g(k)).collect() }
 }
 
 /// a note as the sync reads it (its key pitch: + 128 on voice 2's channel)
@@ -38,12 +61,66 @@ struct N { muted: bool, s: f64, e: f64, pitch: i64, vel: i64 }
 
 fn ints(tok: &str) -> Option<Vec<i64>> { tok.split(':').map(|x| x.parse().ok()).collect() }
 
-/// A take with nothing written for its notes yet, but other takes of its track (or takes gone in
-/// this same change) wrote them: REAPER gives an item split off another, or glued from others, a
-/// copy of the MIDI but not the editor's data. What those wrote for notes of this take (the same
-/// pitch, within tol of where it starts in the project) is moved into it: written records
-/// (returned), and its spellings, staccato lengths and cross-staff marks when it has none.
-fn adopt(h: &dyn Host, clip: Clip, t: &Snap, donors: &[&Snap], notes: &[N], tol: f64) -> Option<Vec<Rec>> {
+/// What other takes of a take's track (or takes gone from it lately) wrote for notes of this take (the same
+/// pitch, within tol of where it starts in the project): written records (None: none), and its spellings,
+/// staccato lengths and cross-staff marks, and the rest of what it keeps by place (`MORE`: for a note that
+/// starts there, within a tick; a marking, in the take). REAPER gives an item glued from others a copy of the
+/// MIDI but none of the editor's data, and an item split off another a copy of the MIDI from there on (its ppq
+/// from its own start) with all the other's data as it was, in the other's ppq. `mine`: the take's own data
+/// isn't its own (a split's copy): each key replaced by what's adopted, none if nothing is, and its notation
+/// lanes dropped (they adopt from their backup, on the track); else each key is set only when it has none.
+fn adopt(h: &dyn Host, clip: Clip, t: &Snap, donors: &[&Snap], here: &Here, tol: f64, mine: bool) -> Option<Vec<Rec>> {
+    let a = adopted(t, donors, here, tol);
+    let lists = [(SPELL_KEY, a.spell.join(" "), &t.spell), (notes::WRITTEN_KEY, a.written.join(" "), &t.written), (CROSS_KEY, a.cross.join(" "), &t.cross)];
+    let more = MORE.iter().zip(&a.more).zip(&t.more).map(|((&(k, f), list), had)| (k, list.join(if f == Form::Mark { ";" } else { " " }), had));
+    for (key, list, had) in lists.into_iter().chain(more) {
+        if mine { if *had != list { h.clip_set(clip, key, &list); } }
+        else if !list.is_empty() && had.is_empty() { h.clip_set(clip, key, &list); }
+    }
+    if mine {
+        for k in [crate::lanes::KEY, crate::lanes::HASH_KEY, crate::lanes::GEN_KEY] { if h.clip_get(clip, k).is_some_and(|v| !v.is_empty()) { h.clip_set(clip, k, ""); } }
+    }
+    (!a.recs.is_empty()).then_some(a.recs)
+}
+/// a take as `adopt` finds places in it: its notes as the sync reads them, where all its MIDI's notes start
+/// (sorted), where it is (its item's start and end, in its ppq)
+struct Here { notes: Vec<N>, starts: Vec<f64>, span: (f64, f64) }
+/// what `adopt` takes from the donors, in the take's ppq (`more`: `MORE`'s, in its order)
+struct Adopted { recs: Vec<Rec>, spell: Vec<String>, written: Vec<String>, cross: Vec<String>, more: Vec<Vec<String>> }
+/// a donor's entries of a key (`form`) at their places in the take (`to`): those for a note of the take (`note`:
+/// where the one that starts there starts) or, a marking, in it (`inside`)
+fn moved(text: &str, form: Form, to: &dyn Fn(f64) -> f64, note: &dyn Fn(f64) -> Option<i64>, inside: &dyn Fn(f64) -> bool) -> Vec<String> {
+    let mut out = Vec::new();
+    match form {
+        Form::Note | Form::Ornament => for tok in text.split_whitespace() {
+            let n = tok.char_indices().position(|(i, c)| !(c.is_ascii_digit() || (i == 0 && c == '-'))).unwrap_or(tok.len());
+            let Some(s) = tok[..n].parse::<f64>().ok().and_then(|p| note(to(p))) else { continue };
+            let mut rest = tok[n..].to_string();
+            if form == Form::Ornament {
+                let mut f: Vec<String> = rest.split(':').map(str::to_owned).collect();
+                if let Some(e) = f.get_mut(4).filter(|e| !e.is_empty()) {
+                    let Ok(p) = e.parse::<f64>() else { continue };
+                    *e = ((to(p) + 0.5).floor() as i64).to_string();
+                }
+                rest = f.join(":");
+            }
+            out.push(format!("{s}{rest}"));
+        },
+        Form::Repeat => for tok in text.split_whitespace() {
+            let Some((cc, p)) = tok.split_once(':') else { continue };
+            let Ok(p) = p.parse::<f64>() else { continue };
+            if inside(to(p)) { out.push(format!("{cc}:{:.3}", to(p))); }
+        },
+        Form::Mark => for rec in text.split(';').filter(|r| !r.is_empty()) {
+            let Some((p, rest)) = rec.split_once('|') else { continue };
+            let Ok(p) = p.parse::<f64>() else { continue };
+            if inside(to(p)) { out.push(format!("{:.3}|{rest}", to(p))); }
+        },
+    }
+    out
+}
+fn adopted(t: &Snap, donors: &[&Snap], here: &Here, tol: f64) -> Adopted {
+    let notes = &here.notes;
     let mut starts: HashMap<i64, Vec<f64>> = HashMap::new();
     for n in notes { starts.entry(n.pitch).or_default().push(n.s); }
     let near = |ppq: f64, pitch: Option<i64>| match pitch {
@@ -51,8 +128,17 @@ fn adopt(h: &dyn Host, clip: Clip, t: &Snap, donors: &[&Snap], notes: &[N], tol:
         None => starts.values().flatten().any(|&ns| (ns - ppq).abs() <= tol),
     };
     let (mut recs, mut spell, mut written, mut cross) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut more = vec![Vec::new(); MORE.len()];
+    // (a note's start within a tick, the nearest; a place in the take, from its start to its end)
+    let note = |ppq: f64| {
+        let i = here.starts.partition_point(|&s| s < ppq - 1.0);
+        here.starts[i..].iter().take_while(|&&s| s <= ppq + 1.0).min_by(|a, b| (*a - ppq).abs().total_cmp(&(*b - ppq).abs())).map(|&s| (s + 0.5).floor() as i64)
+    };
+    let inside = |ppq: f64| ppq >= here.span.0 - 0.5 && ppq < here.span.1;
     for d in donors {
         let at = |ppq: f64| ((d.q0 + ppq / d.ppqn - t.q0) * t.ppqn + 0.5).floor();
+        let to = |ppq: f64| (d.q0 + ppq / d.ppqn - t.q0) * t.ppqn;
+        for ((_, form), (text, list)) in MORE.iter().zip(d.more.iter().zip(more.iter_mut())) { list.extend(moved(text, *form, &to, &note, &inside)); }
         let len = |ppq: f64| (ppq * t.ppqn / d.ppqn + 0.5).floor();
         let f = |n: layer::Num| match n { layer::Num::I(v) => v as f64, layer::Num::F(v) => v };
         for r in layer::decode(d.layer.as_bytes()) {
@@ -80,18 +166,28 @@ fn adopt(h: &dyn Host, clip: Clip, t: &Snap, donors: &[&Snap], notes: &[N], tol:
             }
         }
     }
-    for (key, list, mine) in [(SPELL_KEY, &spell, &t.spell), (notes::WRITTEN_KEY, &written, &t.written), (CROSS_KEY, &cross, &t.cross)] {
-        if !list.is_empty() && mine.is_empty() { h.clip_set(clip, key, &list.join(" ")); }
-    }
-    (!recs.is_empty()).then_some(recs)
+    Adopted { recs, spell, written, cross, more }
 }
 
+/// how many notes have a written record of their own pitch within reach (as match_records pairs them first)
+fn fits(recs: &[Rec], notes: &[N], reach: f64) -> usize {
+    let keys: Vec<(f64, i64)> = recs.iter().map(|r| (r.s, r.p)).collect();
+    let nk: Vec<(f64, i64)> = notes.iter().map(|n| (n.s, n.pitch)).collect();
+    layer::match_records(&keys, &nk, reach).iter().zip(&nk).filter(|(m, n)| m.is_some_and(|i| keys[i].1 == n.1)).count()
+}
+
+/// how many of a track's syncs a take gone from it is kept for, to adopt from: REAPER's timer runs the editor
+/// while an action is still under way (a glue: its items gone a sync before the item glued from them is there)
+const KEEP_GONE: u32 = 8;
+
 /// what the sync keeps from one call to the next: each take's notes' hash and layer when last in
-/// step, and each track's takes as they were (what a new take may adopt, from takes gone since)
+/// step, each track's takes as they were, and those gone from it lately, with how many more of its
+/// syncs they're kept for (what a new take may adopt)
 #[derive(Default)]
 pub struct Sync {
     synced: HashMap<usize, String>,
     seen: HashMap<usize, HashMap<usize, Snap>>,
+    gone: HashMap<usize, Vec<(usize, Snap, u32)>>,
 }
 
 impl Sync {
@@ -116,7 +212,17 @@ impl Sync {
         for &c in &takes { snaps.insert(c.0 as usize, snapshot(h, c)); }
         let mut now_snaps = snaps.clone();
         let tid = track.0 as usize;
-        let gone: Vec<Snap> = self.seen.get(&tid).map(|m| m.iter().filter(|(k, _)| !snaps.contains_key(k)).map(|(_, s)| s.clone()).collect()).unwrap_or_default();
+        // (the takes gone since the last sync, and those gone lately: none that's here again. A take at a
+        // gone one's pointer is another)
+        let here = |k: &usize, s: &Snap| snaps.get(k).is_some_and(|n| n.id == s.id);
+        let mut gone = self.gone.remove(&tid).unwrap_or_default();
+        if let Some(m) = self.seen.get(&tid) {
+            for (&k, s) in m.iter().filter(|(k, s)| !here(k, s) && !s.layer.is_empty()) {
+                gone.retain(|g| g.0 != k || g.1.id != s.id);
+                gone.push((k, s.clone(), KEEP_GONE));
+            }
+        }
+        gone.retain(|g| !here(&g.0, &g.1));
         let mut wrote = 0;
         for &take in &takes {
             if Some(take) == open { continue; }
@@ -125,20 +231,44 @@ impl Sync {
             let snap = &snaps[&id];
             if self.synced.get(&id).map(String::as_str) == Some(&format!("{hash}|{}", snap.layer)) { continue; }
             let all = h.notes(take);
-            let mut orn: std::collections::HashSet<String> = h.clip_get(take, ORN_NOTES_KEY).unwrap_or_default().split_whitespace().map(str::to_owned).collect();
-            orn.extend(crate::keyswitch::written(h, take));
             let ks_pitches = ks(take);
             // (an ornament's notes, a keyswitch's: not the score's)
-            let notes: Vec<N> = all.iter().filter(|n| !orn.contains(&format!("{}:{}", (n.start + 0.5).floor() as i64, n.pitch)) && !ks_pitches.contains(&(n.pitch as i64)))
-                .map(|n| N { muted: n.muted, s: n.start, e: n.end, pitch: layer::kp(n.pitch as i64, n.chan as i64), vel: n.vel as i64 }).collect();
+            let score_notes = || -> Vec<N> {
+                let mut orn: std::collections::HashSet<String> = h.clip_get(take, ORN_NOTES_KEY).unwrap_or_default().split_whitespace().map(str::to_owned).collect();
+                orn.extend(crate::keyswitch::written(h, take));
+                all.iter().filter(|n| !orn.contains(&format!("{}:{}", (n.start + 0.5).floor() as i64, n.pitch)) && !ks_pitches.contains(&(n.pitch as i64)))
+                    .map(|n| N { muted: n.muted, s: n.start, e: n.end, pitch: layer::kp(n.pitch as i64, n.chan as i64), vel: n.vel as i64 }).collect()
+            };
+            let notes = score_notes();
             let tol = notes::tolerance(h, take);
+            let mut starts: Vec<f64> = all.iter().map(|n| n.start).collect();
+            starts.sort_by(f64::total_cmp);
+            let span = h.clip_span(take).map_or((f64::NEG_INFINITY, f64::INFINITY), |(a, b)| ((a - snap.q0) * snap.ppqn, (b - snap.q0) * snap.ppqn));
+            let here = Here { notes, starts, span };
+            let notes = &here.notes;
+            let mut donors: Vec<&Snap> = takes.iter().filter(|&&o| o != take).map(|o| &snaps[&(o.0 as usize)]).filter(|s| !s.layer.is_empty()).collect();
+            donors.extend(gone.iter().map(|g| &g.1));
             let recs = if !snap.layer.is_empty() {
-                notes::read_layer(h, take)
+                let own = notes::read_layer(h, take);
+                // (a layer another take has too: this one's own (a copy of an item, in its own ppq), or a copy
+                // of the one it was split off, in that one's: whichever fits its notes. A split item's notes
+                // are where the other's written notes are in the project, a copy's where its own are. Of
+                // several, the one that fits best, the first (leftmost) of those that fit as well: the
+                // others may be copies too, in its ppq)
+                if donors.iter().any(|d| d.layer == snap.layer) && !notes.is_empty() {
+                    let reach = notes::reach(h, take);
+                    let mine = fits(own.as_deref().unwrap_or(&[]), notes, reach);
+                    let mut twins: Vec<&Snap> = donors.iter().copied().filter(|d| d.layer == snap.layer && (d.q0 - snap.q0).abs() > 1e-9).collect();
+                    twins.sort_by(|a, b| a.q0.total_cmp(&b.q0));
+                    let best = twins.iter().map(|d| (fits(&adopted(snap, &[d], &here, tol).recs, notes, reach), *d))
+                        .fold(None, |b: Option<(usize, &Snap)>, (f, d)| if b.is_none_or(|b| f > b.0) { Some((f, d)) } else { b });
+                    match best { Some((f, d)) if f > mine => adopt(h, take, snap, &[d], &here, tol, true), _ => own }
+                } else { own }
             } else if !all.is_empty() {
-                let mut donors: Vec<&Snap> = takes.iter().filter(|&&o| o != take).map(|o| &snaps[&(o.0 as usize)]).filter(|s| !s.layer.is_empty()).collect();
-                donors.extend(gone.iter().filter(|g| !g.layer.is_empty()));
-                if donors.is_empty() { None } else { adopt(h, take, snap, &donors, &notes, tol) }
+                if donors.is_empty() { None } else { adopt(h, take, snap, &donors, &here, tol, false) }
             } else { None };
+            // (again, with the ornaments' and keyswitches' notes it may have adopted)
+            let notes = score_notes();
             let wmap = notes::staccato_map(h, take);
             let human = crate::edits::humanize::given(h, take);
             let written_len = |n: &N| match wmap.get(&format!("{}:{}", (n.s + 0.5).floor() as i64, n.pitch)) {
@@ -185,6 +315,9 @@ impl Sync {
             now_snaps.insert(id, snapshot(h, take));         // (the others still adopt from it as it was)
         }
         self.seen.insert(tid, now_snaps);
+        for g in &mut gone { g.2 -= 1; }
+        gone.retain(|g| g.2 > 0);
+        if !gone.is_empty() { self.gone.insert(tid, gone); }
         wrote
     }
 }
@@ -196,8 +329,9 @@ mod tests {
     use std::cell::RefCell;
 
     // one track, one clip at the project's start (960 ticks a quarter)
-    struct One { notes: RefCell<Vec<Note>>, ext: RefCell<HashMap<String, String>> }
+    struct One { notes: RefCell<Vec<Note>>, ext: RefCell<HashMap<String, String>>, guid: RefCell<String> }
     impl Host for One {
+        fn clip_id(&self, _: Clip) -> Option<String> { Some(self.guid.borrow().clone()) }
         fn clip_get(&self, _: Clip, k: &str) -> Option<String> { self.ext.borrow().get(k).cloned().filter(|v| !v.is_empty()) }
         fn clip_set(&self, _: Clip, k: &str, v: &str) -> bool { self.ext.borrow_mut().insert(k.into(), v.into()); true }
         fn midi_hash(&self, _: Clip) -> Option<String> { None }
@@ -216,7 +350,7 @@ mod tests {
 
     #[test]
     fn the_layer_in_step_with_the_midi() {
-        let h = One { notes: RefCell::new(vec![note(0.0, 960.0, 60, 100), note(960.0, 1920.0, 62, 90)]), ext: RefCell::new(HashMap::new()) };
+        let h = One { notes: RefCell::new(vec![note(0.0, 960.0, 60, 100), note(960.0, 1920.0, 62, 90)]), ext: RefCell::new(HashMap::new()), guid: RefCell::new("{A}".into()) };
         let (t, c) = (Track(std::ptr::null_mut()), Clip(1 as *mut std::ffi::c_void));
         let mut s = Sync::default();
         assert_eq!(s.track(&h, t, None), 1);
@@ -245,4 +379,37 @@ mod tests {
         s.track(&h, t, None);
         assert_eq!(h.ext.borrow()[notes::LAYER_KEY], "v1 0:60:1920:100");
     }
+
+    #[test]
+    fn a_glued_take_at_a_gone_one_s_pointer() {
+        // (the second note written on the beat, played late)
+        let h = One { notes: RefCell::new(vec![note(0.0, 960.0, 60, 100), note(990.0, 1900.0, 62, 90)]), ext: RefCell::new(HashMap::new()), guid: RefCell::new("{A}".into()) };
+        h.ext.borrow_mut().insert(notes::LAYER_KEY.into(), "v1 0:60:960:100 960:62:960:90".into());
+        let t = Track(std::ptr::null_mut());
+        let mut s = Sync::default();
+        s.track(&h, t, None);
+        assert_eq!(h.ext.borrow()[notes::LAYER_KEY], "v1 0:60:960:100 960:62:960:90", "performance: as written");
+        // (glued with the next item: a new take, at the old one's pointer, with none of its data)
+        *h.guid.borrow_mut() = "{B}".into();
+        h.ext.borrow_mut().clear();
+        h.notes.borrow_mut().push(note(1920.0, 2880.0, 64, 80));
+        s.track(&h, t, None);
+        assert_eq!(h.ext.borrow()[notes::LAYER_KEY], "v1 0:60:960:100 960:62:960:90 1920:64:960:80", "the take gone's written notes adopted: the second on the beat still");
+    }
+
+    #[test]
+    fn a_take_s_data_at_its_places_in_another() {
+        // (a take split off another at its ppq 960: notes at 0 and 960 of its own, it ends at 3840 of its own)
+        let to = |p: f64| p - 960.0;
+        let note = |p: f64| [0.0, 960.0].iter().find(|&&s| (s - p).abs() <= 1.0).map(|&s| s as i64);
+        let inside = |p: f64| (-0.5..3840.0).contains(&p);
+        let m = |text: &str, form: Form| moved(text, form, &to, &note, &inside).join(if form == Form::Mark { ";" } else { " " });
+        assert_eq!(m("960:a 1920:a 1500:a", Form::Note), "0:a 960:a", "grace flags: those for a note there");
+        assert_eq!(m("960/2:u 1921:xd 0:d", Form::Note), "0/2:u 960:xd", "looks, voice 2's too: a tick off, the note's start");
+        assert_eq!(m("960:76 1920:74:88", Form::Note), "0:76 960:74:88", "an ornament's or keyswitch's notes, Humanize's velocities");
+        assert_eq!(m("960:tl:2:2:2880:1 1920:mo:2:2", Form::Ornament), "0:tl:2:2:1920:1 960:mo:2:2", "ornaments, a trill line's end");
+        assert_eq!(m("15:960.000 24:4800.000 11:100.500", Form::Repeat), "15:0.000", "repeated markings: those in the take");
+        assert_eq!(m("2880.000|77|none|x;-5.000|60||y;4000|61|sfz|a%3Bb|big", Form::Mark), "1920.000|77|none|x;3040.000|61|sfz|a%3Bb|big", "custom markings");
+    }
 }
+

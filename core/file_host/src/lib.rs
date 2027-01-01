@@ -300,6 +300,10 @@ impl FileHost {
     fn time(&self) -> f64 { self.clock.get().unwrap_or_else(|| self.began.elapsed().as_secs_f64()) }
     /// the clock set by hand (a test's; None: the real one)
     pub fn set_clock(&self, t: Option<f64>) { self.clock.set(t) }
+    /// every value a clip keeps, by key (what REAPER copies into an item split off it)
+    pub fn clip_values(&self, c: Clip) -> Vec<(String, Vec<u8>)> {
+        self.clip(c, |_, _, i| i.store.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()
+    }
     /// renders asked for kept (and each one's file written, empty) instead of refused: there's no mixer here
     pub fn keep_renders(&self) { self.renders.borrow_mut().get_or_insert_with(Vec::new); }
     /// ...those kept so far

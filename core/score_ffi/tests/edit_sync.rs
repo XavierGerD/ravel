@@ -481,11 +481,12 @@ fn deleted_notes_stay_deleted() {
 }
 
 // ---- split and glued items ----
-// REAPER gives an item split off another (or glued from others) a copy of the MIDI but none of the Score Editor's data:
-// what the track's other takes wrote for those notes (written values, spellings, staccato lengths) comes along, so the
-// score doesn't change
+// REAPER gives an item glued from others a copy of the MIDI but none of the Score Editor's data, and an item split off
+// another a copy of the MIDI from there on (its ppq from its own start) with all of the other's data as it was (in the
+// other's ppq: its written notes a split's length late). What the track's other takes wrote for those notes (written
+// values, spellings, staccato lengths) comes along, so the score doesn't change
 
-/// an item split at a time: the right part a new item, its MIDI REAPER's copy
+/// an item split at a time: the right part a new item, its MIDI REAPER's copy, and the left part's data (REAPER 7.86)
 fn split(s: &Session, t: usize, i: usize, at: f64) { split_on(s.h, s.daw, s.track(t), i, at) }
 fn split_on(h: &FileHost, daw: &Daw, t: Track, i: usize, at: f64) {
     let it = daw.items(t).unwrap()[i].clone();
@@ -494,26 +495,29 @@ fn split_on(h: &FileHost, daw: &Daw, t: Track, i: usize, at: f64) {
     let (keep, right): (Vec<N>, Vec<N>) = notes_of(h, clip).into_iter().partition(|n| n.s < off);
     let ccs = h.ccs(clip);
     let (_, new) = h.midi_item_new(t, at, it.pos + it.len).unwrap();
+    for (k, v) in h.clip_values(clip) { h.clip_set_bytes(new, &k, &v); }
     set_notes(h, new, &right.iter().map(|n| N { s: n.s - off, e: n.e - off, ..*n }).collect::<Vec<_>>());
     for c in ccs.iter().filter(|c| c.ppq as i64 >= off - 1) { h.cc_insert(new, &score_host::Cc { ppq: c.ppq - off as f64, ..c.clone() }); }
     for (k, c) in ccs.iter().enumerate().rev() { if c.ppq as i64 >= off - 1 { h.cc_delete(clip, k as i32); } }
     set_notes(h, clip, &keep);
     h.item_set(it.id, "D_LENGTH", at - it.pos);
 }
-/// items i and i + 1 glued: one new item
+/// items i and i + 1 glued: one new item. REAPER's timer runs the editor while it glues: a frame with the two items
+/// gone and the glued one not there yet
 fn glue(s: &Session, t: usize, i: usize) {
     let items = s.daw.items(s.track(t)).unwrap();
     let (a, b) = (items[i].clone(), items[i + 1].clone());
     let off = ((s.h.time_qn(b.pos).unwrap() - s.h.time_qn(a.pos).unwrap()) * Q as f64).round() as i64;
     let (ca, cb) = (a.take.unwrap().0, b.take.unwrap().0);
-    let (_, g) = s.h.midi_item_new(s.track(t), a.pos, b.pos + b.len).unwrap();
     let mut notes = notes_of(s.h, ca);
     notes.extend(notes_of(s.h, cb).iter().map(|n| N { s: n.s + off, e: n.e + off, sel: false, ..*n }));
-    set_notes(s.h, g, &notes);
-    for c in s.h.ccs(ca) { s.h.cc_insert(g, &c); }
-    for c in s.h.ccs(cb) { s.h.cc_insert(g, &score_host::Cc { ppq: c.ppq + off as f64, ..c }); }
+    let ccs: Vec<score_host::Cc> = s.h.ccs(ca).into_iter().chain(s.h.ccs(cb).into_iter().map(|c| score_host::Cc { ppq: c.ppq + off as f64, ..c })).collect();
     s.daw.remove(ca);
     s.daw.remove(cb);
+    s.idle(1);
+    let (_, g) = s.h.midi_item_new(s.track(t), a.pos, b.pos + b.len).unwrap();
+    set_notes(s.h, g, &notes);
+    for c in &ccs { s.h.cc_insert(g, c); }
 }
 /// bar 2 played freely in the MIDI (G5 late, A5 short, B5 soft), A5 spelled G##, C6 staccato
 fn prepared() -> Session {
@@ -549,6 +553,87 @@ fn split_and_glued_items() {
     let before = spelled(&s, 0);
     let s = s.reopen(|h, daw| split_on(h, daw, h.track_at(0).unwrap(), 0, 2.0));
     assert_eq!(spelled(&s, 0), before, "split while the editor's closed, then opened: the score unchanged");
+}
+
+#[test]
+fn glued_while_the_editor_runs() {
+    let _one = alone();
+    // (bar 2 its own item, played freely in the MIDI: G5 late, A5 short, B5 soft; A5 spelled G##)
+    let s = edit_pushed(project(vec![track("Flute", vec![item(0.0, 2.0, &quarters(0, &SCALE[..4])), item(2.0, 2.0, &quarters(0, &SCALE[4..]))])]));
+    roll(&s, 0, 1, |n| { n[0].s = 30; n[1].e = 1460; n[2].vel = 60 });
+    s.h.clip_set(s.clips(0)[1], &format!("{EXT}spell"), "960:81:4");
+    s.idle(3);
+    let before = spelled(&s, 0);
+    assert_eq!(before.iter().map(|n| (n.0, n.3, n.4)).collect::<Vec<_>>()[4..], [(3840, true, -1), (4800, true, 4), (5760, true, -1), (6720, false, -1)], "bar 2 as written, played freely, A5 spelled");
+    glue(&s, 0, 0);
+    s.idle(3);
+    assert_eq!(spelled(&s, 0), before, "glued (a frame between the items going and the glued one coming): the score unchanged");
+}
+
+/// the score as it reads a track: each note (where, pitch, written length, spelling, look, grace flag, ornament, voice...)
+/// and each marking (its kind, place, name)
+fn reading(s: &Session, t: usize) -> (Vec<Value>, Vec<String>) {
+    s.front();
+    let r = ask(unsafe { score_ffi::ScoreCore_SourceNotes(s.track(t).0) }, "ScoreCore_SourceNotes");
+    let notes = list(&r).iter().map(|n| { let mut o = n.clone(); for k in ["item", "index", "sel"] { o.as_object_mut().unwrap().remove(k); } o }).collect();
+    let marks = s.marks(json!({})).iter().map(|m| format!("{} {} {} {}", m["kind"], m["tick"], m["label"], m["ev"]["artic"])).collect();
+    (notes, marks)
+}
+
+#[test]
+fn split_and_glued_with_all_a_note_keeps() {
+    let _one = alone();
+    let s = edit_pushed(scale());
+    let on = |i: usize, name: &str, facts: Value| {
+        s.piano_roll(0, |v| for n in v.iter_mut() { n.sel = n.s == i as i64 * Q && n.p == SCALE[i] });
+        s.act(name, facts);
+        s.idle(2);
+    };
+    // (bar 1's marked, bar 2's: each its own, a split at bar 2 to keep apart)
+    on(1, "ornament", json!({ "kind": "tr" }));
+    on(2, "grace", json!({}));
+    on(3, "custom", json!({ "text": "x", "effect": "none" }));
+    on(0, "look", json!({ "kind": "stem", "value": "d" }));
+    on(4, "look", json!({ "kind": "stem", "value": "u" }));
+    on(5, "ornament", json!({ "kind": "mo" }));
+    on(6, "artic", json!({ "name": "x", "states": [[25, 8]] }));
+    on(7, "state", json!({ "name": "x", "cc": 18, "value": 12 }));
+    s.piano_roll(0, |v| for n in v.iter_mut() { n.sel = false });
+    s.idle(3);
+    let before = reading(&s, 0);
+    // (the written records: one a note the score has, none for an ornament's notes)
+    let records = |s: &Session| (0..s.clips(0).len()).map(|i| s.clip_data(0, i, "layer").split_whitespace().skip(1).count()).sum::<usize>();
+    assert_eq!(records(&s), before.0.len(), "a record a note");
+    let has = |m: &str| before.1.iter().any(|x| x.contains(m));
+    assert!(has("\"orn\" 960 \"tr\"") && has("\"orn\" 4800 \"mo\"") && has("\"text\" 2880 \"x\"") && has("[\"accent\"]") && has("\"text\" 6720 \"pizz.\""), "marked: {:?}", before.1);
+    assert!(before.0.iter().any(|n| n["grace"] == "a") && before.0.iter().any(|n| n["s"] == 3840 && n["look"] == "u"), "a grace note, a stem up: {:?}", before.0);
+    split(&s, 0, 0, 2.0);
+    s.idle(3);
+    let after = reading(&s, 0);
+    assert_eq!(after.0, before.0, "split at bar 2: each note as it was");
+    assert_eq!(after.1, before.1, "split at bar 2: each marking as it was");
+    assert_eq!(records(&s), before.0.len(), "split at bar 2: a record a note, none for the mordent's");
+    glue(&s, 0, 0);
+    s.idle(3);
+    let glued = reading(&s, 0);
+    assert_eq!(glued.0, before.0, "glued again: each note as it was");
+    assert_eq!(glued.1, before.1, "glued again: each marking as it was");
+    assert_eq!(records(&s), before.0.len(), "glued again: a record a note, none for the trill's or the mordent's");
+}
+
+#[test]
+fn an_item_copied_keeps_its_data() {
+    let _one = alone();
+    let s = prepared();
+    // (REAPER's duplicate: a new item after it, its MIDI and all its data as they are, in its own ppq)
+    let it = s.daw.items(s.track(0)).unwrap()[0].clone();
+    let clip = it.take.unwrap().0;
+    let (_, copy) = s.h.midi_item_new(s.track(0), it.pos + it.len, it.pos + 2.0 * it.len).unwrap();
+    for (k, v) in s.h.clip_values(clip) { s.h.clip_set_bytes(copy, &k, &v); }
+    set_notes(s.h, copy, &notes_of(s.h, clip));
+    s.idle(3);
+    assert_eq!(layer(&s, 0, 1), layer(&s, 0, 0), "a copy of an item: its written notes its own, as they were");
+    assert_eq!((s.clip_data(0, 1, "spell"), s.clip_data(0, 1, "written")), (s.clip_data(0, 0, "spell"), s.clip_data(0, 0, "written")), "...its spellings, its staccato lengths");
 }
 
 #[test]

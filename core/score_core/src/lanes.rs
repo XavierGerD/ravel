@@ -161,7 +161,8 @@ pub fn write(h: &dyn Host, clip: Clip, store: &Store) -> bool {
 // ---- the track backup ----
 //
 // A glue made while the editor is closed loses the glued takes' data (the probe, 2026-11-08), and a
-// split gives the new item none. So every store written is also kept on its track
+// split gives the new item a copy of the other's store, in the other's ppq (REAPER 7.86), which the
+// sync drops (sync::adopt): the new item has none. So every store written is also kept on its track
 // (ScoreEditor.lanes_backup), in project ticks (quarter notes x 960) rather than the clip's: one
 // entry a clip, its id (the take's GUID), its span, its notes and its lanes' events. A clip with
 // no store adopts from the entries over it whose notes there are its own (a glue's or a split's:
