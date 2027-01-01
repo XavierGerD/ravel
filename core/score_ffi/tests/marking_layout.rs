@@ -7,14 +7,15 @@ use common::*;
 
 const BAR: i64 = 9 * 4 * Q;                  // (bar 10's start: the markings' place)
 
-/// 90 bars on 3 pages: the flute's quarter notes in the staff, the oboe's whole notes; their CCs and takes' data
+/// 90 bars on 3 pages: the flute's quarter notes in the staff, the oboe's whole notes; their CCs and takes' data. Stems
+/// of 3.5 spaces: the flute's reach past its staff, the dynamics under them
 fn session(fl_ccs: &[C], ob_ccs: &[C], fl_data: Option<(&str, String)>) -> Session {
     let fl: Vec<N> = (0..90).flat_map(|b| (0..4).map(move |q| n(b * 4 * Q + q * Q, b * 4 * Q + (q + 1) * Q, 72 + (q % 3) as i32))).collect();
     let ob: Vec<N> = (0..90).map(|b| n(b * 4 * Q, (b + 1) * 4 * Q, 67)).collect();
     let mut f = item(0.0, 180.0, &fl).ccs(fl_ccs);
     if let Some((k, v)) = fl_data { f = f.data(k, &v) }
     let s = Session::new(project(vec![track("Flute", vec![f]), track("Oboe", vec![item(0.0, 180.0, &ob).ccs(ob_ccs)])])
-        .setting("space", "5").setting("page", "1").setting("notation_lanes", "0").size(1400.0, 1000.0));
+        .setting("space", "5").setting("page", "1").setting("notation_lanes", "0").setting("stem_len", "3.5").size(1400.0, 1000.0));
     s.idle(4);
     s
 }

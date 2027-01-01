@@ -124,8 +124,8 @@ fn holds(s: &Session) -> Vec<i64> { let mut v: Vec<i64> = breaks(&s).split_white
 #[test]
 fn make_into_page() {
     let _one = alone();
-    // (60 bars: two pages and a bit, six lines a page)
-    let s = session(bars(60));
+    // (60 bars: two pages and a bit, six lines a page; stems of 3.5 spaces, or the page made of bars 5-48 isn't too full)
+    let s = session(bars(60).setting("stem_len", "3.5"));
     let plain = systems(&s);
     assert!(plain.iter().map(|l| l.2).max() == Some(2) && plain[0].2 == 1, "{plain:?}");
     s.click(point(&s, 4, 2));
@@ -184,7 +184,7 @@ fn far_too_many_lines_for_a_page() {
     // closer, a space apart at the least, instead of the lines over each other)
     let part = |p: i32| -> Vec<N> { (0..30).map(|b| n(b * 4 * Q, b * 4 * Q + Q, p)).collect() };
     let s = session(project(["Flute", "Oboe", "Clarinet", "Bassoon"].iter().zip([76, 69, 62, 48]).map(|(name, p)| track(name, vec![item(0.0, 60.0, &part(p))])).collect())
-        .setting("space", "5").setting("page", "1").size(2000.0, 1000.0));
+        .setting("space", "5").setting("page", "1").setting("stem_len", "3.5").size(2000.0, 1000.0));   // (stems of 3.5 spaces: the lines too tall for the page)
     let plain = systems(&s);
     s.act("make_page", json!({ "m1": 0, "m2": 29 }));
     s.idle(1);

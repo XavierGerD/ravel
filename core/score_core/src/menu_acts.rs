@@ -43,6 +43,9 @@ const PAGE_PROBLEM: &str = "Enter staff size from 3 to 12 mm, and spacing values
 const PAPER_PROBLEM: &str = "Write the paper as A4, Letter, A3, Tabloid, Legal or A5, with landscape after it if it lies on its side, or its width and height in mm, e.g. 230 x 305.";
 const MARGIN_PROBLEM: &str = "Enter margins from 3 to 40 mm.";
 const CUE_PROBLEM: &str = "Enter the cue notes' size as a part of a note's, from 0.2 to 1 (0.5: half).";
+/// the engraving's settings (Engraving settings...), kept as the page's are
+const ENGRAVING_SETTINGS: [(&str, f64); 1] = [("stem_len", 2.5)];
+const STEM_PROBLEM: &str = "Enter the beams' and flags' distance from the notehead from 2 to 6 spaces (3.5: an octave).";
 /// where the bar numbers are shown (Page setup's slider): as the project keeps it, its stop's name
 const BAR_NUMBERS: [(&str, &str); 3] = [("", "Every bar"), ("system", "Start of each line"), ("none", "Hidden")];
 const TRANSPOSITION_PROBLEM: &str = "Enter a whole number of semitones, + up or - down (a B-flat instrument: 2).";
@@ -301,13 +304,31 @@ impl Edits<'_> {
         if picked != numbers_at { a.write_one("bar_numbers", BAR_NUMBERS[picked].0.as_bytes()) }
         Ok(true)
     }
-    /// the page's settings as the project keeps them, else the user's: when the editor opens (seed: the
+    /// how far a stem's beam or flag is from its notehead by default, typed: the project's, and the user's for new ones
+    fn engraving(&mut self, op: &Value) -> Result<bool, String> {
+        let mut a = self.desk.act();
+        let Some(t) = typed(op) else {
+            let fields = json!([["Beam and flag distance from the notehead (spaces, 2 to 6)", c_g(a.ed.stem_len, 6), 80]]);
+            return self.ask(json!({ "act": "engraving", "facts": {}, "title": "Engraving settings", "fields": fields }))
+        };
+        // (left as it is where nothing's typed)
+        let stem = field(&t, 0);
+        let Some(stem) = (if stem.trim().is_empty() { Some(a.ed.stem_len) } else { tonumber(stem.as_bytes()).map(Num::f).filter(|s| (2.0..=6.0).contains(s)) })
+            else { return self.problem(STEM_PROBLEM) };
+        let v = c_g(stem, 6);
+        a.ed.change("stem_len", Field::Num(stem))?;
+        a.h.setting_set(SECTION, "stem_len", &v);
+        a.write_one("stem_len", v.as_bytes());
+        Ok(true)
+    }
+
+    /// the page's and the engraving's settings as the project keeps them, else the user's: when the editor opens (seed: the
     /// project then given those it doesn't have) and after an undo
     fn page_settings(&mut self, op: &Value) -> Result<bool, String> {
         let seed = op.get("seed").is_some_and(|v| v == true);
         let mut a = self.desk.act();
         a.ed.change("spacing", Field::Num(1.0))?;
-        for (key, default) in PAGE_SETTINGS {
+        for &(key, default) in PAGE_SETTINGS.iter().chain(&ENGRAVING_SETTINGS) {
             let mut v = a.h.project_get_bytes(SECTION, key).unwrap_or_default();
             if seed && v.is_empty() {
                 let now = match a.ed.get(key) { Some(Field::Num(x)) => x, _ => default };
@@ -446,6 +467,7 @@ impl Edits<'_> {
             "dictionary" => self.dictionary(op),
             "credits" => self.credits(op),
             "page_setup" => self.page_setup(op),
+            "engraving" => self.engraving(op),
             "page_settings" => self.page_settings(op),
             "staff_data" => self.staff_data(op),
             "midi_lane" => self.midi_lane(op),

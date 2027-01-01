@@ -31,7 +31,7 @@ const SIGN_OVER_TEMPO: f64 = 4.5;
 const SIGN_H: f64 = 2.1;
 pub const BEAM: f64 = 0.5;
 pub const BEAM_GAP: f64 = 0.75;
-pub const STEM_LEN: f64 = 3.5;
+pub const STEM_LEN: f64 = 2.5;
 /// a beam going on past a page line's start or end: how far it reaches past its stem there
 const STUB: f64 = 1.5;
 pub const FLAG_SCALE: f64 = 0.75;
@@ -140,6 +140,8 @@ pub struct Opts {
     pub staff_extents: HashMap<String, (f64, f64)>,
     /// a cue's notes, to the staff's (none: CUE_SCALE)
     pub cue_scale: Option<f64>,
+    /// a stem's beam or flag, how far from its notehead by default (spaces; none: STEM_LEN)
+    pub stem_len: Option<f64>,
     /// the tracks whose staves show a MIDI lane (their notes' velocities), by track
     pub lanes: HashSet<String>,
     /// ...those whose lane is a controller's, not the velocities: its number and its points, by track
@@ -217,6 +219,7 @@ impl Opts {
         o.bar_numbers = v.get("bar_numbers").and_then(Value::as_str).unwrap_or("all").to_string();
         o.bar_numbers_dy = v.get("bar_numbers_dy").and_then(Value::as_f64).unwrap_or(0.0);
         o.cue_scale = v.get("cue_scale").and_then(Value::as_f64);
+        o.stem_len = v.get("stem_len").and_then(Value::as_f64);
         if let Some(Value::Object(m)) = v.get("staff_extents") {
             o.staff_extents = m.iter().filter_map(|(k, e)| {
                 Some((k.clone(), (e.get(0)?.as_f64()?, e.get(1)?.as_f64()?)))
@@ -942,7 +945,9 @@ fn staff_extent(st: &mut Staff) -> (f64, f64) {
                 ink_hi = ink_hi.max(top + 1);
                 ink_lo = ink_lo.min(bot - 1);
                 let stem = ev.layout_stem.or(ev.stem);
-                if stem == Some("up") { top += 8 } else if stem == Some("down") { bot -= 8 }
+                // (the stem's reach in steps: 6 at the default 2.5 spaces, 8 at 3.5)
+                let reach = (st.stem_len * 2.0).ceil() as i64 + 1;
+                if stem == Some("up") { top += reach } else if stem == Some("down") { bot -= reach }
                 hi = hi.max(top);
                 lo = lo.min(bot);
             }
@@ -1241,7 +1246,7 @@ fn time_glyph(d: char) -> &'static str {
 ///
 /// prev: the last layout, its parts taken again (moved over) where what they're drawn from is the same
 pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Option<&mut Layout>) -> Layout {
-    for st in staves.iter_mut() { st.cue_scale = opts.cue_scale.unwrap_or(CUE_SCALE) }
+    for st in staves.iter_mut() { st.cue_scale = opts.cue_scale.unwrap_or(CUE_SCALE); st.stem_len = opts.stem_len.unwrap_or(STEM_LEN) }
     let ns = staves.len();
     // vertical placement
     let mut extents: Vec<(f64, f64)> = staves.iter_mut().map(|st| {
@@ -1486,7 +1491,7 @@ pub fn layout(staves: &mut [Staff], measures: &[Measure], opts: &Opts, prev: Opt
     let sections = staves.iter().map(|s| format!("{}:{}:{}", s.folder.as_deref().unwrap_or("nil"), s.brace.unwrap_or(1), s.clef))
         .collect::<Vec<_>>().join("|");
     let numbers = format!("{}:{}", if opts.bar_numbers.is_empty() { "all" } else { &opts.bar_numbers }, opts.bar_numbers_dy);
-    let sections = format!("{sections}|cue {}", opts.cue_scale.unwrap_or(CUE_SCALE));   // (another cue size: drawn again)
+    let sections = format!("{sections}|cue {}|stem {}", opts.cue_scale.unwrap_or(CUE_SCALE), opts.stem_len.unwrap_or(STEM_LEN));   // (another cue size, stem length: drawn again)
     let place = Place { tops: tops.clone(), tempos: tempos.to_vec(), height, above1, number_first: opts.number_first, repeats: opts.repeats.clone(), numbers, sections,
                         bars: measures.len() };
     let mut prev = prev.filter(|p| p.parts.is_some() && !p.skipped && p.place.as_ref().map_or(false, |q| same_frame(q, &place))
@@ -2207,6 +2212,7 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, refs: &[EvRef]
     let fingered = ev0.fingered > 0;
     let ck = if ev0.cue { staves[si].cue_scale } else { 1.0 };         // (a cue's: small)
     let (bt, bg) = beam_size(ck);
+    let stem_len = staves[si].stem_len;
     if fingered && ev0.stem.is_none() { return draw_whole_tremolo(d, staves, si, refs, top, ties, timemap) }
     // (a quarter's strokes clear of its stems and under their ends: to the stems, they'd be an 8th's beams)
     let floating = fingered && ev0.written_base() < 2 * TPQ;
@@ -2282,9 +2288,9 @@ fn draw_beam_group(d: &mut Draw, staves: &mut [Staff], si: usize, refs: &[EvRef]
             let x = ev.x.unwrap();
             xs[k] = if up { x + ev.hw - STEM } else { x };
             nat[k] = if up {
-                (staff_y(gtop, ev.notes[ev.notes.len() - 1].pos) - STEM_LEN * ck - extra).min(staff_y(gtop, 4))
+                (staff_y(gtop, ev.notes[ev.notes.len() - 1].pos) - stem_len * ck - extra).min(staff_y(gtop, 4))
             } else {
-                (staff_y(gtop, ev.notes[0].pos) + STEM_LEN * ck + extra).max(staff_y(gtop, 4))
+                (staff_y(gtop, ev.notes[0].pos) + stem_len * ck + extra).max(staff_y(gtop, 4))
             };
         }
         let dx = xs[n - 1] - xs[0];
@@ -2644,8 +2650,8 @@ fn draw_chord_of(d: &mut Draw, st: &Staff, si: usize, r: EvRef, beam_tip: Option
                 let natural = if ev.cross.is_some() { if hi - 4 >= 4 - lo { "down" } else { "up" } }
                     else { ev.layout_stem.unwrap_or(stem) };
                 let extra = if beams >= 2 { 0.75 * cs * (beams - 1) as f64 } else { 0.0 };
-                let tp = if natural == "up" { (y_hi - STEM_LEN * cs).min(staff_y(top, 4)) - extra }
-                    else { (y_lo + STEM_LEN * cs).max(staff_y(top, 4)) + extra };
+                let tp = if natural == "up" { (y_hi - st.stem_len * cs).min(staff_y(top, 4)) - extra }
+                    else { (y_lo + st.stem_len * cs).max(staff_y(top, 4)) + extra };
                 if stem == natural { tp } else { y_lo + y_hi - tp }
             }
         };

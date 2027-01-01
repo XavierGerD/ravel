@@ -471,6 +471,8 @@ pub struct Staff {
     pub ped_row: Option<f64>,
     /// its cues' size, to a note's (layout::Opts's cue_scale)
     pub cue_scale: f64,
+    /// a stem's beam or flag, how far from its notehead by default (spaces; layout::Opts's stem_len)
+    pub stem_len: f64,
 }
 
 impl Staff {

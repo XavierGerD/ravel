@@ -73,6 +73,7 @@ pub const ITEMS: &[Item] = &[
     it("make_page", "Make into page", "Page", Toggle, "layout", "Page", "separator-horizontal"),
     it("clear_format", "Clear formatting", "Clear", Action, "layout", "Page", "eraser"),
     it("page_setup", "Page setup...", "Page setup", Action, "layout", "Page", "file-cog"),
+    it("engraving", "Engraving settings...", "Engraving", Action, "layout", "Page", "sliders-horizontal"),
     it("hide_staves", "Hide empty staves", "Hide empty", Action, "layout", "Staves", "eye-off"),
     it("show_staff", "Show a hidden staff", "Show staff", Sub, "layout", "Staves", "eye"),
     it("unhide_staves", "Unhide staves", "Unhide all", Toggle, "layout", "Staves", "list-plus"),
@@ -127,6 +128,7 @@ pub const ICONS: &[(&str, char)] = &[
     ("replace", '\u{e3db}'),
     ("separator-horizontal", '\u{e1c8}'),
     ("shrink", '\u{e220}'),
+    ("sliders-horizontal", '\u{e29a}'),
     ("square-dashed", '\u{e1cb}'),
     ("stretch-horizontal", '\u{e27c}'),
     ("type", '\u{e198}'),
@@ -169,7 +171,7 @@ const MENUS: &[(&str, &[&str])] = &[
     ("view", &["radial_menu", "palette", "focus", "part", "go_to_bar", "-",
                "settings", "-", "manual"]),
     ("score", &["credits", "setup", "transposed", "dictionary", "-", "import", "export", "export_parts"]),
-    ("layout", &["optimize", "fit_page", "make_system", "make_page", "clear_format", "page_setup", "hide_staves", "show_staff"]),
+    ("layout", &["optimize", "fit_page", "make_system", "make_page", "clear_format", "page_setup", "engraving", "hide_staves", "show_staff"]),
     ("filter", &["select_all", "select_page", "select_system", "select_instrument", "-", "filter_by"]),
     ("midi", &["diff", "push", "pull", "humanize", "quantize", "-", "close_lanes"]),
 ];
@@ -616,8 +618,8 @@ mod tests {
         let b = bar(&f, &s, &MockFonts);
         assert_eq!(b.h, TAB_H + RIBBON_H);
         let items: Vec<_> = b.boxes.iter().filter_map(|x| match &x.hit { Hit::Item(i) => Some(i.as_str()), _ => None }).collect();
-        assert_eq!(items, ["optimize", "fit_page", "make_system", "make_page", "clear_format", "page_setup", "hide_staves",
-                           "show_staff", "unhide_staves"]);
+        assert_eq!(items, ["optimize", "fit_page", "make_system", "make_page", "clear_format", "page_setup", "engraving",
+                           "hide_staves", "show_staff", "unhide_staves"]);
         assert!(b.more.is_empty());
         assert_eq!(b.boxes.iter().filter(|x| matches!(x.hit, Hit::Tab(_))).count(), TABS.len());
         assert_eq!(b.hint, "", "nothing under the mouse, no warning: no hint");

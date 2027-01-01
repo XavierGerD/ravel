@@ -127,8 +127,9 @@ fn a_piano_on_two_tracks_as_one_block() {
 #[test]
 fn a_squeezed_grand_staff_kept_as_drawn() {
     let _one = alone();
-    // (a page too full: its 28 bars made into one page, room by hand inside the piano on every line)
-    let s = session(hands(28, 56.0));
+    // (a page too full: its 28 bars made into one page, room by hand inside the piano on every line; stems of 3.5
+    // spaces, or it isn't)
+    let s = session(hands(28, 56.0).setting("stem_len", "3.5"));
     let natural = lines(&s);
     s.act("make_page", json!({ "m1": 0, "m2": 27 }));
     s.idle(3);

@@ -239,6 +239,7 @@ pub fn settings(h: &dyn Host, ed: &mut Editor, inputs: &[(String, Input)], rd: &
         default_staff_gap: Some(ed.default_staff_gap),
         folder_gap: Some(ed.default_group_gap),
         cue_scale: Some(ed.cue_scale),
+        stem_len: Some(ed.stem_len),
         bar_numbers: lossy(&text(h, "bar_numbers")),
         bar_numbers_dy: tonumber(&text(h, "bar_numbers_dy")).and_then(finite).unwrap_or(0.0),
         staff_extents: ed.staff_extents.clone(),
