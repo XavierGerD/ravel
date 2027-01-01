@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 
 use crate::editor::{Editor, Field::{Bool, Nil, Num}};
 use crate::glyphs::{dyn_width, glyph};
-use crate::layout::{BEAM_GAP, FLAG_SCALE};
+use crate::layout::{Layout, BEAM_GAP, FLAG_SCALE};
+use crate::model::{value_of, Staff};
 use crate::paint::recorded;
 use crate::render::Fonts;
 use crate::theory::TPQ;
@@ -107,6 +108,9 @@ pub struct Frame {
     pub voice: i64,
     /// rests entered (note input on)
     pub rest: bool,
+    /// outside note input, the dots of what's selected (the notes, a rest) the dot buttons show in place of the
+    /// next notes' (-1: not all the same; none: nothing selected)
+    pub picked_dots: Option<i64>,
 }
 
 impl Frame {
@@ -125,6 +129,7 @@ impl Frame {
             tuplet: ed.tuplet.unwrap_or(0.0) as i64,
             voice: ed.voice.unwrap_or(1.0) as i64,
             rest: ed.input && ed.rest_next,
+            picked_dots: None,
         };
         if !(f.mx >= 0.0 && f.mx < f.width() && f.my >= f.top) { (f.mx, f.my) = (-1.0, -1.0) }
         f
@@ -153,8 +158,8 @@ impl Frame {
     fn active(&self, i: &Item) -> bool {
         match i.kind {
             Kind::Value(d) => self.input && self.dur == d,
-            Kind::Dot => self.dots == 1,
-            Kind::DoubleDot => self.dots == 2,
+            Kind::Dot => self.picked_dots.unwrap_or(self.dots) == 1,
+            Kind::DoubleDot => self.picked_dots.unwrap_or(self.dots) == 2,
             Kind::Triplet => self.tuplet == 3,
             Kind::Voice(v) => self.voice == v,
             Kind::Rest => self.rest,
@@ -399,10 +404,27 @@ pub fn press(item: &Item, selection: bool, dyn_target: bool, ed: &mut Editor) ->
     })
 }
 
+/// the dots of what's selected, as the dot buttons show them outside note input: the selected notes' (a note tied
+/// across pieces: each piece's), else the rest picked; -1 where they're not all the same; none: nothing selected
+pub fn picked_dots(ed: &Editor, lay: &Layout, staves: &[Staff]) -> Option<i64> {
+    let mut dots = staves.iter().flat_map(|s| &s.measures).flat_map(|m| &m.events)
+        .filter(|e| e.chord && e.notes.iter().any(|n| n.sel == Some(true))).map(|e| e.dots);
+    let first = match dots.next() {
+        Some(d) => d,
+        None => {
+            let r = ed.mark.as_ref().and_then(|m| lay.marks.get(m.i.checked_sub(1)?)).filter(|m| m.kind == "rest")?;
+            let len = (r.t2? - r.tick?).round() as i64;
+            return Some(value_of(len).map_or(0, |v| v.1));
+        }
+    };
+    Some(if dots.all(|d| d == first) { first } else { -1 })
+}
+
 impl Editor {
-    /// the palette at this frame, recorded at the window's pixels (the same as the last one: its text again)
-    pub fn draw_palette(&mut self, op: &Value, fonts: &dyn Fonts) -> Result<&str, String> {
-        let f = Frame::of(op, self);
+    /// the palette at this frame, recorded at the window's pixels (the same as the last one: its text again);
+    /// picked_dots: the dots of what's selected (picked_dots)
+    pub fn draw_palette(&mut self, op: &Value, fonts: &dyn Fonts, picked_dots: Option<i64>) -> Result<&str, String> {
+        let f = Frame { picked_dots: picked_dots.filter(|_| !self.input), ..Frame::of(op, self) };
         if self.palette_drawn.as_ref().is_none_or(|d| d.0 != f) {
             let text = recorded(&draw(&f, fonts), 0.0, f.top, f.width(), f.h - f.top)?;
             self.palette_drawn = Some((f, text));
@@ -495,14 +517,14 @@ mod tests {
     fn drawn_again_when_it_shows_something_else() {
         let mut ed = Editor { input: true, dur: 480.0, ..Editor::default() };
         let op = |mx: f64, my: f64| json!({ "mx": mx, "my": my, "view": { "ui": 1, "toolbar": 94, "h": 1000 } });
-        let first = ed.draw_palette(&op(-1.0, -1.0), &MockFonts).unwrap().to_string();
+        let first = ed.draw_palette(&op(-1.0, -1.0), &MockFonts, None).unwrap().to_string();
         assert!(first.starts_with("K 0.000 94.000 80.000 906.000\n") && first.ends_with("U\n"), "kept to its place: {first}");
         let kept = ed.palette_drawn.clone();
-        assert_eq!(ed.draw_palette(&op(300.0, 200.0), &MockFonts).unwrap(), first, "the mouse elsewhere: the same");
+        assert_eq!(ed.draw_palette(&op(300.0, 200.0), &MockFonts, None).unwrap(), first, "the mouse elsewhere: the same");
         assert_eq!(ed.palette_drawn, kept);
-        assert_ne!(ed.draw_palette(&op(20.0, 110.0), &MockFonts).unwrap(), first, "the button under the mouse");
+        assert_ne!(ed.draw_palette(&op(20.0, 110.0), &MockFonts, None).unwrap(), first, "the button under the mouse");
         ed.dur = 960.0;
-        assert_ne!(ed.draw_palette(&op(-1.0, -1.0), &MockFonts).unwrap(), first, "another value typed next");
+        assert_ne!(ed.draw_palette(&op(-1.0, -1.0), &MockFonts, None).unwrap(), first, "another value typed next");
     }
 
     #[test]
@@ -535,6 +557,38 @@ mod tests {
         let (x, y, _, _) = f.boxed(&rows, &items()[0]);
         let g = at(&Editor { voice: None, ..Editor::default() }, x + 1.0, y + 1.0);
         assert_eq!(draw(&g, &MockFonts).iter().filter(|o| o[0] == "rrect" && o[6] == "neutral_900").count(), 1);
+    }
+
+    #[test]
+    fn the_dots_of_what_is_selected() {
+        use crate::layout::MarkRec;
+        use crate::model::{Bar, Event, Note};
+        use crate::sel_mark::Mark;
+        let chord = |dots: i64, sel: bool| Event { chord: true, dots, notes: vec![Note { sel: Some(sel), ..Note::default() }], ..Event::default() };
+        let staff = |evs: Vec<Event>| vec![Staff { measures: vec![Bar { events: evs, ..Bar::default() }], ..Staff::default() }];
+        let mut ed = Editor::default();
+        let mut lay = Layout::default();
+        assert_eq!(picked_dots(&ed, &lay, &staff(vec![chord(1, false)])), None, "nothing selected");
+        assert_eq!(picked_dots(&ed, &lay, &staff(vec![chord(1, true), chord(0, false)])), Some(1), "a dotted note");
+        assert_eq!(picked_dots(&ed, &lay, &staff(vec![chord(2, true), chord(2, true)])), Some(2));
+        assert_eq!(picked_dots(&ed, &lay, &staff(vec![chord(1, true), chord(0, true)])), Some(-1), "not all the same");
+        // (a dotted quarter rest picked)
+        lay.marks = vec![MarkRec { kind: "rest".into(), tick: Some(960.0), t2: Some(2400.0), ..MarkRec::default() }];
+        ed.mark = Some(Mark { i: 1, kind: "rest".into(), staff: Some(1), tick: Some(960.0), label: None, voice: Some(1) });
+        assert_eq!(picked_dots(&ed, &lay, &staff(vec![])), Some(1), "a dotted rest");
+        // the dot lit for the selected note's, not the next notes' (outside note input only)
+        let dot = items().iter().find(|i| i.kind == Kind::Dot).unwrap();
+        let double = items().iter().find(|i| i.kind == Kind::DoubleDot).unwrap();
+        let f = Frame { picked_dots: Some(1), ..at(&Editor { dots: 2.0, ..Editor::default() }, -1.0, -1.0) };
+        assert!(f.active(dot) && !f.active(double));
+        assert!(!Frame { picked_dots: Some(-1), ..f.clone() }.active(dot));
+        let mut ed = Editor { dots: 2.0, ..Editor::default() };
+        let op = json!({ "mx": -1, "my": -1, "view": { "ui": 1, "toolbar": 94, "h": 1000 } });
+        ed.draw_palette(&op, &MockFonts, Some(1)).unwrap();
+        assert_eq!(ed.palette_drawn.as_ref().unwrap().0.picked_dots, Some(1));
+        ed.input = true;
+        ed.draw_palette(&op, &MockFonts, Some(1)).unwrap();
+        assert_eq!(ed.palette_drawn.as_ref().unwrap().0.picked_dots, None, "in note input: the next notes' dots");
     }
 
     #[test]
