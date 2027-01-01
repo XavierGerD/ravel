@@ -3,7 +3,7 @@
 //! isn't there; a page or several; an 8va going on over a line said again; with the macOS extension PDF and PNG pages,
 //! none made; no score; every part at once (a hidden one not, two of a name told apart, a part's own page breaks), the
 //! score left as it was. (The panel, the subsets and their files: pages.rs.)
-mod common;
+use crate::common;
 use common::*;
 use std::path::Path;
 

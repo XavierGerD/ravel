@@ -424,7 +424,7 @@ mod tests {
         assert_eq!(items().len(), 13 + 6 + 12 + 5);
         assert_eq!(rows_before(), [0, 7, 10, 16]);
         let f = at(&Editor::default(), -1.0, -1.0);
-        // (tests/test_editing.py's pal(): centres at 20.5 / 58.5, rows 30 apart, groups 13 apart)
+        // (the Lua's: centres at 20.5 / 58.5, rows 30 apart, groups 13 apart)
         let rows = rows_before();
         let sharp = items().iter().find(|i| i.kind == Kind::Acc(1, "sharp")).unwrap();
         let (x, y, w, h) = f.boxed(&rows, sharp);

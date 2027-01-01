@@ -1312,8 +1312,11 @@ dependencies = [
 name = "score_win"
 version = "0.4.1"
 dependencies = [
+ "file_host",
+ "png",
  "score_core",
  "score_ffi",
+ "score_host",
  "score_scene",
  "serde_json",
  "windows 0.58.0",

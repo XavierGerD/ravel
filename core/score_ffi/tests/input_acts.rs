@@ -2,7 +2,7 @@
 //! view, a letter's note in the key, in voice 2, a grace note, a rest, a click's note joined to a chord; what's heard
 //! and what isn't; step input played on a MIDI keyboard. A flute of quarters in G major (bar 2 a half note and a half
 //! rest), a piano on two staves.
-mod common;
+use crate::common;
 use common::*;
 
 fn session() -> Session {

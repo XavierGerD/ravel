@@ -2,7 +2,7 @@
 //! Import..., with their questions; a file's profiles added or brought up to date, the instruments of the same names
 //! given theirs (one undo step), played by them once Instrument Setup closes (another); a file that isn't one. (The file
 //! chosen in REAPER's dialog is the app's: app.rs; here the act it runs.)
-mod common;
+use crate::common;
 use common::draw::Op;
 use common::*;
 use std::path::{Path, PathBuf};

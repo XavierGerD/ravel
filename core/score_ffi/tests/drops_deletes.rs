@@ -2,7 +2,7 @@
 //! one undo step each. A custom marking or an articulation dragged onto another note is that note's; a slur's pin
 //! dragged keeps its shape; a voice 2 hairpin's end moves its own voice's dynamics. Delete on a marking selected, on
 //! a box of them, on those Filter by selected, on a tied note's second head, on a bar with a clef change.
-mod common;
+use crate::common;
 use common::*;
 
 fn select(s: &Session, of: impl Fn(usize) -> bool) { s.piano_roll(0, |v| for (i, n) in v.iter_mut().enumerate() { n.sel = of(i + 1) }) }

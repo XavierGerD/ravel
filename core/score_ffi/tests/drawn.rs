@@ -513,3 +513,19 @@ fn how_close_lines_may_come() {
     let room = num(&call!(ScoreCore_Spacing, json!({ "k": 2 })));
     assert!(room < -1.5, "{room}");
 }
+
+/// what the view is sent, dumped for windows/score_win's drawing (its tests/drawn_pixels.rs, examples/render and host):
+/// the scene, each line it places by its id, the overlay, the view in the view's rect and that rect in the window
+#[test]
+fn what_the_view_is_sent_dumped() {
+    let _one = alone();
+    let s = Session::new(long().setting("page", "1").data("credit_title", "Symphony No. 1"));
+    s.idle(4);
+    let (dump, sent) = (s.dump(), s.sent());
+    let (scene, overlay, view, rect, size) = s.win(|w| (w.scene.clone(), w.overlay.clone(), w.view, w.rect, (w.w, w.h)));
+    assert!(!sent.is_empty() && dump.starts_with(&format!("@scene\n{scene}\n")), "the scene first");
+    for l in &sent { assert!(dump.contains(&format!("\n@line {}\n{}\n", l.id, l.text)), "line {} with its drawing", l.id) }
+    assert!(dump.contains(&format!("\n@overlay\n{overlay}\n")), "the overlay");
+    assert!(dump.ends_with(&format!("\n@view {} {} {} {} {}\n@window {} {} {} {}\n", view[0], view[1], view[2], rect[2], rect[3], rect[0], rect[1], size.0, size.1)),
+            "the view, then the window: {}", dump.lines().rev().take(2).collect::<Vec<_>>().join(" / "));
+}

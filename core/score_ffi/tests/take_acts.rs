@@ -2,7 +2,7 @@
 //! channel 2 once read; Push and Pull from the ribbon, a staff's menu and a note's; a bar put in after the edit cursor's
 //! bar; a MIDI profile picked (its staccato's CC gone and back); a keyboard's track split from its staff's menu.
 //! (A bar put in after the bar selected: host_extras.rs; the hands' split itself: edit_hands.rs.)
-mod common;
+use crate::common;
 use common::draw::Op;
 use common::edit::{events, raw_of};
 use common::*;

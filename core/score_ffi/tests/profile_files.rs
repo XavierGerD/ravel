@@ -3,7 +3,7 @@
 //! the user's; a file named apart from its profile saved and deleted as that file; the editor's own not deleted;
 //! fp's and a tremolo's rules typed. (Names refused, the list's order, Rename and Delete: profile_files.rs's tests;
 //! notes and the other rules typed: midi_rules.rs's; the profiles' menu and MIDI Setup: setup.rs.)
-mod common;
+use crate::common;
 use common::*;
 use score_core::{midi_rules, profile_files as pf, profiles};
 

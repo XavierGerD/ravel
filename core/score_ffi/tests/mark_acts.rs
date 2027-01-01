@@ -3,7 +3,7 @@
 //! hairpins (as text and back), slurs and the pedal, ornaments and trill lines in the key, grace notes; nothing done
 //! with nothing selected or no score; a dynamic it doesn't know said. In G major, a flute (its fourth note tied over
 //! the barline) and a piano on two staves, the MIDI read as it is.
-mod common;
+use crate::common;
 use common::*;
 
 const FL: [(i64, i32); 5] = [(0, 72), (960, 74), (1920, 76), (2880, 78), (5760, 79)];
