@@ -100,6 +100,27 @@ fn repeated() {
     assert_eq!(from_to(&s, 0, 2 * BAR, 9 * BAR), bar(2 * BAR, &[86, 86, 88]), "in note input: the caret after it");
 }
 
+fn a_tied_note_s_piece_repeated() {
+    // (F5 on beat 4 over the barline to a quarter, then G5)
+    let first: Vec<(i64, i64, i32)> = vec![(0, Q, 72), (Q, 2 * Q, 74), (2 * Q, 3 * Q, 76)];
+    let tied = || edit(flute(8.0, &[n(0, Q, 72), n(Q, 2 * Q, 74), n(2 * Q, 3 * Q, 76), n(3 * Q, 5 * Q, 77), n(5 * Q, 6 * Q, 79)]));
+    let then = |more: &[(i64, i64, i32)]| [first.clone(), more.to_vec()].concat();
+    let s = tied();
+    s.pick(4);
+    s.typed("r");
+    assert_eq!((s.played(0), s.selected(0)), (then(&[(3 * Q, 5 * Q, 77), (5 * Q, 6 * Q, 77)]), vec![5 * Q]), "its second piece: a quarter after it, over the G");
+    drop(s);
+    let s = tied();
+    s.pick(3);
+    s.typed("r");
+    assert_eq!(s.played(0), then(&[(3 * Q, 4 * Q, 77), (4 * Q, 5 * Q, 77), (5 * Q, 6 * Q, 79)]), "its first: a quarter over the second");
+    drop(s);
+    let s = tied();
+    s.pick_to(3, 4);
+    s.typed("r");
+    assert_eq!(s.played(0), then(&[(3 * Q, 5 * Q, 77), (5 * Q, 7 * Q, 77)]), "both: the tied note whole");
+}
+
 fn repeated_over_notes_played_early() {
     // (a right hand's bar, its first eighths on the lower staff, repeated over a bar played a little early, as
     // humanized MIDI is: the bar it goes over gone whole, the bar after it kept)

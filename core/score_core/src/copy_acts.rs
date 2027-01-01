@@ -17,10 +17,10 @@ use serde_json::{json, Value};
 
 use crate::actions::need;
 use crate::clipboard::{self, Data, ProjectData};
-use crate::deletes::part_notes;
+use crate::deletes::{part_notes, Piece};
 use crate::desk::Edits;
 use crate::editor::Field;
-use crate::edits::{self, Copied, Keep, Out};
+use crate::edits::{self, Copied, CopiedNote, Keep, Out};
 use crate::input::READ_CCS;
 use crate::passage::{self, Lines};
 use crate::query;
@@ -52,6 +52,17 @@ fn replaced(part: Option<i64>, shift: i64, voice: Option<i64>) -> Keep {
     Some((0..16 * 128).map(|k| if own.as_ref().is_none_or(|o| o[k] == b'1') && crate::layer::second(k as i64 / 128) == (v == 2) { b'1' } else { b'0' }).collect())
 }
 
+/// a tied note's piece copied on its own, as a note of its own (n: the note, len: the piece's QN, the copy's
+/// span): the piece's written value; played from the note's own start in its first piece, to its own
+/// end in its last; its staccato and ornament its first piece's (as the note's articulations, at its start)
+fn as_piece(n: &mut CopiedNote, len: f64) {
+    let (first, last) = (n.dq > -1e-9, n.dq + n.len < len + 1e-9);
+    let start = if first { n.off } else { 0.0 };
+    let stop = if first && n.staccato { start + n.played * len / n.len } else if last && !n.staccato { n.dq + n.off + n.played } else { len };
+    *n = CopiedNote { dq: 0.0, len, off: start, played: stop - start, staccato: first && n.staccato,
+                      ornament: if first { n.ornament.take() } else { None }, ..n.clone() };
+}
+
 pub(crate) fn many(n: impl TryInto<i64>, what: &str) -> String {
     let n = n.try_into().unwrap_or(0);
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
@@ -59,9 +70,9 @@ pub(crate) fn many(n: impl TryInto<i64>, what: &str) -> String {
 
 impl Edits<'_> {
     /// the staves' notes a copy takes, by staff (1-based), and the bars it takes or its notes' one voice;
-    /// from and to (QN). None: nothing selected
+    /// from and to (QN); a tied note's piece selected on its own: that piece alone. None: nothing selected
     #[allow(clippy::type_complexity)]
-    fn to_take(&mut self) -> Result<Option<(BTreeMap<usize, Vec<(Clip, usize)>>, Option<i64>, Option<i64>, f64, f64)>, String> {
+    fn to_take(&mut self) -> Result<Option<(BTreeMap<usize, Vec<(Clip, usize)>>, Option<i64>, Option<i64>, f64, f64, Option<Piece>)>, String> {
         // (each note's noteheads in the score, a tied note's in time order)
         let a = self.desk.act();
         if !a.shown { return Ok(None) }
@@ -85,7 +96,8 @@ impl Edits<'_> {
         let mut by: BTreeMap<usize, Vec<(Clip, usize)>> = BTreeMap::new();
         let mut seen: HashSet<(Clip, usize)> = HashSet::new();
         let mut add = |by: &mut BTreeMap<usize, Vec<(Clip, usize)>>, staff: usize, n: (Clip, usize)| if seen.insert(n) { by.entry(staff).or_default().push(n) };
-        let (bars, mut voice, q1, mut q2);
+        let (bars, mut voice, mut q1, mut q2);
+        let mut piece = None;
         if let (Some(r), Some(starts)) = (range, starts) {
             self.use_voice(1);
             (bars, voice, q1, q2) = (Some(r.m2 - r.m1 + 1), None, qn(r.t1), qn(r.t2));
@@ -95,6 +107,7 @@ impl Edits<'_> {
             let takes = self.takes();
             let rows = self.selected(&takes);
             let Some(first) = rows.first() else { return Ok(None) };
+            piece = self.piece(&takes)?;
             let of = |chan: i64| if crate::layer::second(chan) { 2 } else { 1 };
             (bars, voice, q1, q2) = (None, Some(of(first.chan)), first.qs, first.qs);
             for n in &rows {
@@ -103,31 +116,36 @@ impl Edits<'_> {
                 let n = (takes[n.t], n.index);
                 if let Some(p) = pieces.get(&n) { add(&mut by, p[0].1, n) }
             }
+            if let Some(p) = &piece { (q1, q2) = (p.from / TPQ as f64, p.to / TPQ as f64) }
         }
-        // (their grace notes go with them)
+        // (their grace notes go with them; a piece's, its own)
         let a = self.desk.act();
         let mut graces = Vec::new();
         for (&staff, notes) in &by {
             for &(i, _) in notes.iter().filter_map(|n| pieces.get(n)).flatten() {
                 let (si, r) = a.lay.hits[i].ev;
+                let at = a.staves[si].ev(r).tick as f64;
+                if piece.as_ref().is_some_and(|p| at < p.from || at >= p.to) { continue }
                 for id in a.staves[si].ev(r).graces.iter().flatten().filter_map(|g| g.id.as_ref()) {
                     if let (Some(Some(take)), Ok(index)) = (names.get(&id.take), usize::try_from(id.index)) { graces.push((staff, (*take, index))) }
                 }
             }
         }
         for (staff, n) in graces { add(&mut by, staff, n) }
-        Ok((!by.is_empty()).then_some((by, bars, voice, q1, q2)))
+        Ok((!by.is_empty()).then_some((by, bars, voice, q1, q2, piece)))
     }
 
     /// the selection, as a copy takes it, and where from (None: nothing selected)
     fn take_selection(&mut self) -> Result<Option<(Taken, From)>, String> {
-        let Some((by, bars, voice, q1, q2)) = self.to_take()? else { return Ok(None) };
+        let Some((by, bars, voice, q1, q2, piece)) = self.to_take()? else { return Ok(None) };
         let (first, count) = (*by.keys().next().ok_or("copy: no staff")?, by.values().map(Vec::len).sum());
         let (t1, t2) = (tick(q1), tick(q2));
         let mut parts = Vec::new();
         for (si, notes) in by {
             let Some(s) = self.staff(Some(si)) else { continue };
-            let copied = self.copied(s.track, &notes, q1, q2, voice)?;
+            let mut copied = self.copied(s.track, &notes, q1, q2, voice)?;
+            // (the piece's note first: its grace notes were taken after it)
+            if let (Some(_), Some(n)) = (&piece, copied.notes.first_mut()) { as_piece(n, q2 - q1) }
             let a = self.desk.act();
             parts.push(Part { off: si - first, copied, lines: passage::copy(a.h, s.track, &a.lay.staves[si - 1], t1, t2),
                               layout: clipboard::copy(a.h, s.track, s.part.unwrap_or(0), t1, t2)? });
