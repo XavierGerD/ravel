@@ -438,7 +438,7 @@ impl Act<'_> {
 /// a cell of Instrument Setup's pressed), setup_name, setup_abbr and setup_clef (track: its GUID), and on
 /// the instrument MIDI Setup is open for midi_profile, midi_new, midi_duplicate, midi_rename, midi_delete, profiles_import, profiles_export
 /// (sure: confirmed; name, file), midi_type (id: a marking) and midi_rule (id, t: the rule's type); export,
-/// export_to and exported (export.rs's); import_from (path: import_acts.rs's); onto_grid (track, item, notes): tools/repair_tick_offsets.lua's. The answer:
+/// export_to and exported (export.rs's); import_from (path: import_acts.rs's). The answer:
 /// { edited } (the score to be read again), with busy (a note is heard, or a recording goes on: the
 /// frames to step it), ask ({ act, facts, title, fields = { { label, text,
 /// extra width }... } }: what has to be typed first, for the act to be done with), pick ({ act, facts,
@@ -452,7 +452,6 @@ pub fn run(desk: &mut dyn Desk, op: &Value) -> Result<Value, String> {
     let act = text(op, "act").unwrap_or("");
     if act == "menu_item" { return crate::score_menus::picked(desk, op) }
     let mut d = Edits::new(desk);
-    if act == "onto_grid" { d.onto_grid(op)?; return Ok(json!({ "edited": true })) }     // (a tool's: its error told there)
     let done = match act {
         "delete_notes" => d.delete_notes(),
         "delete_mark" => d.delete_selected_mark(),

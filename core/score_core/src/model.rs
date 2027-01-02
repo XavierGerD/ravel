@@ -1826,61 +1826,6 @@ pub fn event_value(ev: &Event) -> Value {
     Value::Object(m)
 }
 
-pub fn staff_value(st: &Staff) -> Value {
-    let mut m = Map::new();
-    put(&mut m, "name", &st.name);
-    put(&mut m, "clef", &st.clef);
-    put(&mut m, "key", st.key);
-    opt(&mut m, "minor", &st.minor);
-    opt(&mut m, "group", &st.group);
-    opt(&mut m, "folder", &st.folder);
-    opt(&mut m, "octave_mark", &st.octave_mark);
-    opt(&mut m, "track", &st.track);
-    put(&mut m, "part", st.part);
-    put(&mut m, "shift", st.shift);
-    opt(&mut m, "perc_pitch", &st.perc_pitch);
-    put(&mut m, "clef_changes", st.clef_changes.iter().map(|c| json!({ "tick": c.tick, "clef": c.clef })).collect::<Vec<_>>());
-    put(&mut m, "measures", st.measures.iter().map(|b| {
-        let mut bm = Map::new();
-        put(&mut bm, "events", b.events.iter().map(event_value).collect::<Vec<_>>());
-        put(&mut bm, "key", b.key);
-        flag(&mut bm, "key_change", b.key_change);
-        put(&mut bm, "clef", &b.clef);
-        flag(&mut bm, "clef_change", b.clef_change);
-        put(&mut bm, "clefs", b.clefs.iter().map(|(t, tk, c)| json!({ "t": t, "tick": tk, "clef": c })).collect::<Vec<_>>());
-        Value::Object(bm)
-    }).collect::<Vec<_>>());
-    opt(&mut m, "trans", &st.trans);
-    put(&mut m, "texts", st.texts.iter().map(|tx| {
-        let mut tm = Map::new();
-        put(&mut tm, "tick", tx.tick);
-        put(&mut tm, "text", &tx.text);
-        put(&mut tm, "ev", event_value(st.ev(tx.ev)));
-        put(&mut tm, "cc", tx.cc);
-        put(&mut tm, "value", tx.value);
-        opt(&mut tm, "voice", &tx.voice);
-        opt(&mut tm, "custom_mark", &tx.custom_mark);
-        Value::Object(tm)
-    }).collect::<Vec<_>>());
-    put(&mut m, "slurs", st.slurs.iter().map(|s| {
-        let mut sm = Map::new();
-        put(&mut sm, "first", event_value(st.ev(s.first)));
-        put(&mut sm, "last", event_value(st.ev(s.last)));
-        put(&mut sm, "long", s.long);
-        put(&mut sm, "t1", s.t1);
-        opt(&mut sm, "t2", &s.t2);
-        Value::Object(sm)
-    }).collect::<Vec<_>>());
-    put(&mut m, "dynamics", &st.dynamics);
-    put(&mut m, "hairpins", &st.hairpins);
-    opt(&mut m, "dynamics2", &st.dynamics2);
-    opt(&mut m, "hairpins2", &st.hairpins2);
-    put(&mut m, "pedals", &st.pedals);
-    opt(&mut m, "brace", &st.brace);
-    opt(&mut m, "grand_part", &st.grand_part);
-    Value::Object(m)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

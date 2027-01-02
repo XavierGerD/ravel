@@ -1295,7 +1295,7 @@ pub fn remove_mark(h: &dyn Host, env: &mut dyn Env, ctx: &Ctx, takes: &[Clip], t
             if cc == CC_LENGTH {                            // (the notes there play their whole value again)
                 let f = factor(env, clip, text as i64);
                 let notes: Vec<Sel> = env.stage(clip).notes.iter().enumerate()
-                    .map(|(index, n)| Sel { t: 0, index, s: n.s, e: n.e, pitch: n.pitch as i64, chan: 0, vel: 0, qs: 0.0, qe: 0.0 }).collect();
+                    .map(|(index, n)| Sel { t: 0, index, s: n.s, e: n.e, pitch: n.pitch as i64, chan: 0, vel: 0, qs: 0.0 }).collect();
                 for n in notes.iter().filter(|n| (n.s - at).abs() <= win) {
                     let w = written_of(&map, n);
                     set_played(env, &mut map, clip, n, w, f);

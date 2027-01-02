@@ -288,7 +288,7 @@ fn voice_chords(h: &dyn Host, env: &mut dyn Env, clip: Clip, t: usize, lo: f64, 
     let mut notes = Vec::new();
     for (i, &(_, muted, s, e, c, p)) in notes_of(env, clip).iter().enumerate() {
         if !muted && s >= lo - 0.5 && s < hi - 0.5 && at_key(&graces, round(s)).is_none() && v2(s, c, p) == chan2 {
-            notes.push(Sel { t, index: i, s, e, pitch: p, chan: c, vel: 0, qs: 0.0, qe: 0.0 });
+            notes.push(Sel { t, index: i, s, e, pitch: p, chan: c, vel: 0, qs: 0.0 });
         }
     }
     lua_sort(&mut notes, |a, b| a.s < b.s);
@@ -400,7 +400,7 @@ pub(super) fn chord_span(h: &dyn Host, env: &mut dyn Env, clip: Clip, ppq: f64, 
     for (i, &(_, _, s, e, _, pitch)) in notes_of(env, clip).iter().enumerate() {
         if (s - ppq).abs() <= win {
             s1 = Some(match s1 { Some(x) if x <= s => x, _ => s });
-            let n = Sel { t: 0, index: i, s, e, pitch, chan: 0, vel: 0, qs: 0.0, qe: 0.0 };
+            let n = Sel { t: 0, index: i, s, e, pitch, chan: 0, vel: 0, qs: 0.0 };
             let x = s + written_of(map, &n);
             if x > e1 { e1 = x }
         } else if s > ppq + win && nxt.is_none_or(|x| s < x) {
@@ -436,7 +436,7 @@ pub fn plain_note(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], s: f64, new: 
         let f = factor(env, clip, text as i64);
         for (i, &(_, _, ns, ne, c, p)) in notes_of(env, clip).iter().enumerate() {
             if (ns - s).abs() <= 2.0 && layer::second(c) == chan2 {
-                let n = Sel { t: 0, index: i, s: ns, e: ne, pitch: p, chan: c, vel: 0, qs: 0.0, qe: 0.0 };
+                let n = Sel { t: 0, index: i, s: ns, e: ne, pitch: p, chan: c, vel: 0, qs: 0.0 };
                 set_played(env, &mut m, clip, &n, ne - ns, f);
             }
         }
@@ -568,7 +568,7 @@ pub fn apply_lengths(h: &dyn Host, env: &mut dyn Env, takes: &[Clip]) -> Result<
         let mut map = written_map(h, env, clip);
         let events = [false, true].map(|v2| lane_cc(h, env, clip, CC_LENGTH, v2));
         for (i, &(_, muted, s, e, chan, pitch)) in notes_of(env, clip).iter().enumerate() {
-            let n = Sel { t: 0, index: i, s, e, pitch, chan, vel: 0, qs: 0.0, qe: 0.0 };
+            let n = Sel { t: 0, index: i, s, e, pitch, chan, vel: 0, qs: 0.0 };
             let written = written_of(&map, &n);
             let f = factor(env, clip, lane_value(&events[layer::second(chan) as usize], s + 2.0) as i64);
             let played = (written * f.unwrap_or(1.0) + 0.5).floor().max(1.0);

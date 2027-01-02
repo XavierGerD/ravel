@@ -227,9 +227,7 @@ pub fn pedal_regions(events: Option<&[Cc]>) -> Vec<Region> { regions(events, |v|
 /// legato regions from CC19
 pub fn legato_regions(events: Option<&[Cc]>) -> Vec<Region> { regions(events, |v| v != 0) }
 
-// ---- dynamics by name, marking repeats, a lane's value (np.lua's N.dynamic_value, N.mark_repeats,
-// N.mark_repeat_at, N.mark_repeats_string, N.value_at; the Lua's callers
-// still use the Lua's) ----
+// ---- dynamics by name, marking repeats (np.lua's N.dynamic_value, N.mark_repeats, N.mark_repeat_at) ----
 
 /// the CC value written for a dynamic marking ("mf": 80); None for one not in the table
 pub fn dynamic_value(name: &str) -> Option<i64> { DYNAMICS.iter().find(|d| d.0 == name).map(|d| d.1) }
@@ -279,32 +277,9 @@ pub fn mark_repeat_at(repeats: &[Repeat], cc: f64, ppq: f64) -> bool {
     repeats.iter().any(|r| r.cc == cc && r.ppq.is_some_and(|p| (p - ppq).abs() < 0.5))
 }
 
-/// the repeats as the take keeps them, sorted (by CC, then ppq) in place as the Lua sorts them:
-/// "cc:ppq" with three decimals, spaces between. Compared as Lua's `<` compares (minus zero equal
-/// to zero); equal ones keep their order here, where the Lua's sort leaves it to chance (it only
-/// shows between a 0 and a -0 at one CC: "0.000" and "-0.000", read back the same)
-pub fn mark_repeats_string(repeats: &mut [Repeat]) -> String {
-    use std::cmp::Ordering::Equal;
-    let ppq = |r: &Repeat| r.ppq.unwrap_or(f64::NAN);
-    repeats.sort_by(|a, b| a.cc.partial_cmp(&b.cc).unwrap_or(Equal).then(ppq(a).partial_cmp(&ppq(b)).unwrap_or(Equal)));
-    repeats.iter().map(|r| format!("{}:{}", r.cc as i64, c_fixed3(r.ppq.unwrap_or(0.0)))).collect::<Vec<_>>().join(" ")
-}
-
 /// x as C's printf("%.3f") writes it: the exact binary value rounded to three decimals, a tie to
 /// the even digit; minus zero as "-0.000"
 pub fn c_fixed3(x: f64) -> String {
     format!("{x:.3}")
 }
 
-/// a CC lane's value at tick t (0 before its first event); events up to `tol` ticks after t count
-/// (switches are often written a hair late)
-pub fn value_at(events: Option<&[Cc]>, t: i64, tol: i64) -> i64 {
-    let Some(ev) = events else { return 0 };
-    let limit = t + tol;
-    let mut v = 0;
-    for e in ev {
-        if e.t > limit { break }
-        v = e.v;
-    }
-    v
-}

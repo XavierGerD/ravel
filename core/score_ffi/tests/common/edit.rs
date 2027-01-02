@@ -158,11 +158,6 @@ impl Session {
     pub fn hit(&self, tick: i64, pitch: i32) -> Value { self.find(json!({})).into_iter().find(|h| h["ev"]["tick"] == tick && h["note"]["pitch"] == pitch).unwrap_or_else(|| panic!("no {pitch} at {tick}")) }
     /// the kind of the marking selected ("": none)
     pub fn picked(&self) -> String { let i = self.st()["sel_mark"].clone(); if i.is_null() { return String::new() } self.marks(json!({})).iter().find(|m| m["i"] == i).map_or(String::new(), |m| str_of(&m["kind"])) }
-    /// a glyph drawn, clicked in its middle
-    pub fn click_glyph(&self, o: &Op, name: &str) {
-        let (m, u) = (score_core::glyphs::glyph(name), o.size / 4.0);
-        self.click((o.x + (m.x0 + m.x1) / 2.0 * u, o.base() - (m.y0 + m.y1) / 2.0 * u));
-    }
     pub fn last_undo(&self) -> String { self.undo().pop().unwrap_or_default() }
     /// the numbers over tuplets, the words in italics
     pub fn italics(&self) -> Vec<String> { let mut v: Vec<String> = self.score_ops().into_iter().filter(|o| o.is(Kind::Text) && o.italic).map(|o| o.s).collect(); v.sort(); v }

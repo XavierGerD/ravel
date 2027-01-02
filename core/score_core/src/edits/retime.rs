@@ -66,7 +66,7 @@ fn legato_regions(events: &[(usize, f64, i32)]) -> Vec<(f64, Option<f64>)> {
 struct SN { index: usize, muted: bool, s: f64, e: f64, pitch: i64 }
 impl SN {
     fn key(&self) -> String { note_key(self.s, self.pitch, 0) }
-    fn sel(&self) -> Sel { Sel { t: 0, index: self.index, s: self.s, e: self.e, pitch: self.pitch, chan: 0, vel: 0, qs: 0.0, qe: 0.0 } }
+    fn sel(&self) -> Sel { Sel { t: 0, index: self.index, s: self.s, e: self.e, pitch: self.pitch, chan: 0, vel: 0, qs: 0.0 } }
 }
 
 /// what play_into and release share: the take, its notes' lengths, what the step means them to be
@@ -241,7 +241,7 @@ struct Work { kind: Vec<u8>, up: Num, down: Num, line: bool, key: Option<Num>, m
 #[derive(Clone, Copy)]
 struct ON { index: usize, s: f64, e: f64, chan: i64, pitch: i64, vel: i64, w: f64 }
 impl ON {
-    fn sel(&self) -> Sel { Sel { t: 0, index: self.index, s: self.s, e: self.e, pitch: self.pitch, chan: self.chan, vel: self.vel, qs: 0.0, qe: 0.0 } }
+    fn sel(&self) -> Sel { Sel { t: 0, index: self.index, s: self.s, e: self.e, pitch: self.pitch, chan: self.chan, vel: self.vel, qs: 0.0 } }
 }
 
 fn int_of(n: Num) -> Result<i64, String> { dfmt(n) }
@@ -516,7 +516,7 @@ fn slur_to_next(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], g: &mut cc::Gro
     let first = &g.notes[0];
     let mine = voice2(first.s, first.chan, first.pitch);
     let all: Vec<Sel> = env.stage(clip).notes.iter().enumerate().filter(|(_, n)| !n.muted)
-        .map(|(index, n)| Sel { t: g.t, index, s: n.s, e: n.e, pitch: n.pitch as i64, chan: n.chan as i64, vel: n.vel as i64, qs: 0.0, qe: 0.0 })
+        .map(|(index, n)| Sel { t: g.t, index, s: n.s, e: n.e, pitch: n.pitch as i64, chan: n.chan as i64, vel: n.vel as i64, qs: 0.0 })
         .collect();
     let (mut nxt, mut found): (Option<f64>, Vec<Sel>) = (None, Vec::new());
     for n in all {
@@ -646,7 +646,7 @@ pub fn set_trill_line(h: &dyn Host, env: &mut dyn Env, takes: &[Clip], up: Num, 
 fn as_written(h: &dyn Host, env: &mut dyn Env, clip: Clip, a: f64, b: f64, chan2: bool) -> Result<(), String> {
     let mut m = written_map(h, env, clip);
     let notes: Vec<Sel> = env.stage(clip).notes.iter().enumerate()
-        .map(|(index, n)| Sel { t: 0, index, s: n.s, e: n.e, pitch: n.pitch as i64, chan: n.chan as i64, vel: 0, qs: 0.0, qe: 0.0 }).collect();
+        .map(|(index, n)| Sel { t: 0, index, s: n.s, e: n.e, pitch: n.pitch as i64, chan: n.chan as i64, vel: 0, qs: 0.0 }).collect();
     let lengths = Lengths::of(h, env, clip, chan2);
     for n in notes.iter().filter(|n| n.s >= a - 1.0 && n.s < b) {
         let w = written_of(&m, n);

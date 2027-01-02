@@ -14,7 +14,7 @@ use crate::model::{Event, EvRef, Measure, Note, Staff};
 use crate::repeats::{self, Repeats};
 use crate::theory::{self as t, TPQ};
 use crate::time_symbols::Sym;
-use crate::util::{idiv, imod, lua_sort};
+use crate::util::imod;
 
 pub const BAR_PAD: f64 = 4.0;
 pub const STAFF_LINE: f64 = 0.11;
@@ -723,22 +723,6 @@ fn key_change_glyphs(old: i64, new: i64, clef: &str) -> Vec<(&'static str, i64)>
     }
     out.extend(t::key_signature(new, clef));
     out
-}
-
-/// a round bracket of height h centred on yc: its strip's two edges
-pub fn paren(x: f64, yc: f64, h: f64, open: bool) -> (Vec<f64>, Vec<f64>) {
-    let (mut a, mut b) = (Vec::new(), Vec::new());
-    let steps = 14;
-    for i in 0..=steps {
-        let tt = i as f64 / steps as f64;
-        let bulge = (std::f64::consts::PI * tt).sin();
-        let cx = if open { x + 0.4 - 0.34 * bulge } else { x + 0.34 * bulge };
-        let th = 0.035 + 0.11 * bulge;
-        let y = yc - h / 2.0 + h * tt;
-        a.push(cx - th / 2.0); a.push(y);
-        b.push(cx + th / 2.0); b.push(y);
-    }
-    (a, b)
 }
 
 fn brace_shape(x: f64, y1: f64, y2: f64) -> (Vec<f64>, Vec<f64>, f64) {
@@ -3300,9 +3284,6 @@ pub fn layout_value(l: &Layout, staves: &[Staff]) -> Value {
     }).collect()));
     Value::Object(m)
 }
-
-#[allow(dead_code)]
-fn unused(_: &[usize]) { let _ = (idiv, lua_sort::<i64, fn(&i64, &i64) -> bool>); }
 
 #[cfg(test)]
 mod tests {
