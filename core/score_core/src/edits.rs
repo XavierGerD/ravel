@@ -128,7 +128,7 @@ pub struct Fit { pub t: usize, pub stop: f64, pub unloop: bool }
 /// a selected note (E.selected's): its take (in the takes given), index, ticks, pitch, channel,
 /// velocity, and where it starts and ends in QN
 #[derive(Clone, Debug)]
-pub struct Sel { pub t: usize, pub index: usize, pub s: f64, pub e: f64, pub pitch: i64, pub chan: i64, pub vel: i64, pub qs: f64, pub qe: f64 }
+pub struct Sel { pub t: usize, pub index: usize, pub s: f64, pub e: f64, pub pitch: i64, pub chan: i64, pub vel: i64, pub qs: f64 }
 
 /// a value given for each selected note (a function of the Lua's: the key at each note), by
 /// (take, index)
@@ -163,8 +163,7 @@ pub fn selected(h: &dyn Host, env: &dyn Env, takes: &[Clip]) -> Vec<Sel> {
         for (index, &(sel, s, e, chan, pitch, vel)) in notes.iter().enumerate() {
             if !sel { continue }
             let qs = h.clip_qn(clip, s).unwrap_or(0.0);
-            let qe = h.clip_qn(clip, e).unwrap_or(0.0);
-            out.push(Sel { t, index, s, e, pitch, chan, vel, qs, qe });
+            out.push(Sel { t, index, s, e, pitch, chan, vel, qs });
         }
     }
     lua_sort(&mut out, |a, b| if a.qs != b.qs { a.qs < b.qs } else { a.pitch < b.pitch });
@@ -258,7 +257,7 @@ fn written_of(m: &WMap, n: &Sel) -> f64 {
 /// only where it has a written layer
 pub(crate) fn written_end(h: &dyn Host, clip: Clip, notes: impl FnOnce() -> Vec<(f64, i64, i64)>, s: f64, e: f64, pitch: i64, chan: i64) -> f64 {
     let m = layered(h, clip, notes);
-    s + written_of(&m, &Sel { t: 0, index: 0, s, e, pitch, chan, vel: 0, qs: 0.0, qe: 0.0 })
+    s + written_of(&m, &Sel { t: 0, index: 0, s, e, pitch, chan, vel: 0, qs: 0.0 })
 }
 /// where a selected note is written (ppq): its record's start, else its own
 fn written_start(h: &dyn Host, env: &mut dyn Env, clip: Clip, n: &Sel) -> f64 {
@@ -891,7 +890,7 @@ fn fit_item(h: &dyn Host, takes: &[Clip], out: &mut Out, t: usize, e: f64) -> Re
 
 /// a note found on a stage (its take's place in those given; chan: as the Lua's table has it)
 fn found(t: usize, index: usize, n: &notes::Note, chan: i64) -> Sel {
-    Sel { t, index, s: n.s, e: n.e, pitch: n.pitch as i64, chan, vel: n.vel as i64, qs: 0.0, qe: 0.0 }
+    Sel { t, index, s: n.s, e: n.e, pitch: n.pitch as i64, chan, vel: n.vel as i64, qs: 0.0 }
 }
 
 /// a note a longer value takes over (taken_over's): where it ends as written, where the value ends
@@ -1739,7 +1738,7 @@ pub fn copy(h: &dyn Host, view: &mut LaneView, track: Track, refs: &[(Clip, usiz
         let key = note_key(s, pitch, chan);
         let rec = r.map.lay.as_ref().and_then(|l| l.get(&key));
         let ws = rec.map_or(s, |x| x.s);
-        let w = written_of(&r.map, &Sel { t: 0, index, s, e, pitch, chan, vel: n.vel as i64, qs: 0.0, qe: 0.0 });
+        let w = written_of(&r.map, &Sel { t: 0, index, s, e, pitch, chan, vel: n.vel as i64, qs: 0.0 });
         let (wq, qs) = (qn_of(h, clip, ws)?, qn_of(h, clip, s)?);
         let look = look_key(s, chan);
         let ornament = match at_key(&r.orns, round(s)) {

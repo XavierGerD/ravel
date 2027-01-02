@@ -457,7 +457,6 @@ mod tests {
     fn cards(r: &Value) -> Vec<[f64; 4]> {
         r["draw"].as_array().unwrap().iter().filter(|o| o[0] == "rrect" && o[7] == true && o[5] == 8.0).map(|o| [1, 2, 3, 4].map(|i| o[i].as_f64().unwrap())).collect()
     }
-    fn button<'a>(r: &'a Value, id: &str) -> &'a Value { r["buttons"].as_array().unwrap().iter().find(|b| b["id"] == id).unwrap() }
 
     #[test]
     fn the_notices() {

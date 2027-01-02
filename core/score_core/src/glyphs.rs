@@ -5,8 +5,6 @@
 pub struct Glyph { pub cp: u32, pub adv: f64, pub x0: f64, pub y0: f64, pub x1: f64, pub y1: f64 }
 
 pub const EM: f64 = 4.0;
-pub const ASCENT: f64 = 8.0480;
-pub const DESCENT: f64 = 8.0480;
 
 pub fn glyph(name: &str) -> &'static Glyph {
     match name {
@@ -152,7 +150,6 @@ pub fn by_cp(cp: u32) -> Option<&'static Glyph> {
 }
 
 pub const DYN_EM: f64 = 2.5;
-pub const DYN_ASCENT: f64 = 2.0000;
 pub const METRO_EM: f64 = 2.2;
 
 pub fn dyn_adv(ch: char) -> Option<f64> {

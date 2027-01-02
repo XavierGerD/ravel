@@ -13,9 +13,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use score_host::{Clip, Staged, Track};
-use serde_json::{json, Value};
+use serde_json::json;
 
-use crate::actions::need;
 use crate::clipboard::{self, Data, ProjectData};
 use crate::deletes::{part_notes, Piece};
 use crate::desk::Edits;
@@ -25,9 +24,6 @@ use crate::input::READ_CCS;
 use crate::passage::{self, Lines};
 use crate::query;
 use crate::theory::TPQ;
-
-/// the grid of a repaired item's notes, in ticks (onto_grid)
-const GRID: i64 = 8;
 
 fn qn(tick: i64) -> f64 { tick as f64 / TPQ as f64 }
 fn tick(q: f64) -> i64 { (q * TPQ as f64 + 0.5).floor() as i64 }
@@ -282,38 +278,6 @@ impl Edits<'_> {
         self.clear(track, q1, q2, keep, None)?;
         let take = self.take_for(track, q1, q2)?;
         self.edit(&[take], &[], |h, env, _| edits::paste(h, env, take, q1, q2, copied, dynamics, keep)).map(|_| ())
-    }
-
-    /// tools/repair_tick_offsets.lua's: an item's notes (their places in its take) a tick before the
-    /// grid put onto it, the item pasted over itself (what it keeps of them goes along, its lanes stay);
-    /// those just before its start (2 ticks at most: silent, not in the score) deleted
-    pub(crate) fn onto_grid(&mut self, op: &Value) -> Result<(), String> {
-        let notes = op.get("notes").and_then(Value::as_array).into_iter().flatten().map(|v| v.as_u64().map(|i| i as usize))
-            .collect::<Option<Vec<_>>>().ok_or("act: a note's place")?;
-        let h = self.desk.act().h;
-        let track = h.track_at(need(op, "track")? as i32).ok_or("act: no such track")?;
-        let item = need(op, "item")? as i32;
-        let take = h.track_items(track).into_iter().find(|e| e.0 == item).map(|e| e.1).ok_or("act: no such item")?;
-        let (q1, q2) = h.clip_span(take).ok_or("act: no such item")?;
-        if !notes.is_empty() {
-            self.use_voice(1);
-            let notes: Vec<_> = notes.into_iter().map(|i| (take, i)).collect();
-            // (the item's own span, exactly: pasted over, it isn't made longer)
-            let mut copied = self.copied(track, &notes, q1, q2, None)?;
-            let onto = |dq: &mut f64| { let t = tick(q1 + *dq); if t.rem_euclid(GRID) == GRID - 1 { *dq = qn(t + 1) - q1 } };
-            for n in &mut copied.notes { onto(&mut n.dq) }
-            for m in &mut copied.marks { onto(&mut m.dq) }
-            self.undo("paste", |d| { d.unselect(&[take])?; d.put(track, &copied, q1, q1 + (q2 - q1), &None) })?;
-        }
-        let h = self.desk.act().h;                             // (found now: the paste renumbered the notes)
-        let hidden: Vec<(Clip, i64)> = h.notes(take).iter().enumerate()
-            .filter(|(_, n)| h.clip_qn(take, n.start).is_some_and(|q| q < q1 - 1e-9 && q > q1 - 2.5 / TPQ as f64)).map(|(i, _)| (take, i as i64)).collect();
-        if !hidden.is_empty() {
-            self.desk.select(&[take], &hidden);
-            self.undo("delete notes", |d| d.edit(&[take], &[], |h, env, _| edits::delete(h, env, &[take])))?;
-        }
-        self.desk.act().h.select_all(take, false);
-        Ok(())
     }
 
     /// an act of this file's by its name (None: not one of them): whether the score is to be read

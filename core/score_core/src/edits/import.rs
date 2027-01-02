@@ -235,7 +235,7 @@ fn shorten(h: &dyn Host, env: &mut dyn Env, clip: Clip) -> Result<(), String> {
     let mut map = written_map(h, env, clip);
     let lanes = [false, true].map(|v2| cc::lane_cc(h, env, clip, CC_LENGTH, v2));
     let notes: Vec<Sel> = env.stage(clip).notes.iter().enumerate()
-        .map(|(index, n)| Sel { t: 0, index, s: n.s, e: n.e, pitch: n.pitch as i64, chan: n.chan as i64, vel: 0, qs: 0.0, qe: 0.0 }).collect();
+        .map(|(index, n)| Sel { t: 0, index, s: n.s, e: n.e, pitch: n.pitch as i64, chan: n.chan as i64, vel: 0, qs: 0.0 }).collect();
     for n in &notes {
         let v = lane_value(&lanes[layer::second(n.chan as i64) as usize], n.s + 2.0);
         if let Some(f) = cc::factor(env, clip, v as i64) { let w = n.e - n.s; set_played(env, &mut map, clip, n, w, Some(f)) }

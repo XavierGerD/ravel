@@ -1,8 +1,6 @@
 //! The Score Editor's score engine in Rust: the model (notes to bars of
 //! chords and rests), the layout (bars and staves placed, the drawing's prims, the clickable
-//! notes and markings) and the pages, ported from hosts/reaper/scripts/ScoreEditor/score/*.lua. What it makes must
-//! match the Lua's item for item: tools/golden.py writes the Lua's, examples/golden this crate's,
-//! tools/golden_compare.py compares them.
+//! notes and markings) and the pages, first ported from the Lua editor's score/*.lua.
 
 pub mod actions;
 pub mod asks;
